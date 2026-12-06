@@ -3,6 +3,7 @@ import os
 import json
 import subprocess
 import time
+from datetime import date
 
 import pytest
 
@@ -552,3 +553,125 @@ def test_a_session_that_leaves_a_verdict_is_recorded_as_investigated(isolated):
 def test_a_session_with_no_verdict_still_counts_as_no_pull_request(isolated):
     s = _end_with_verdict(isolated, None)
     assert s["current"] is None and s["attempts"][FINDING["id"]]["outcome"] == "no pull request"
+
+
+# --- evidence inside the worktree, no live-folder access, blocked sessions -----------------------------------------------------
+ERR = {"id": "error:net_advanced.py:36:KeyError", "kind": "repeating error", "weight": 2,
+       "what": "net_advanced.py line 36 KeyError on 4 of the last 7 days (9 times, job net_advanced)"}
+
+
+def _logs(tmp_path, monkeypatch, day="2026-12-05"):
+    import config
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    monkeypatch.setattr(config, "LOG_DIR", logs)
+    (logs / f"net_advanced_{day}.log").write_text(
+        f"{day} 10:00:00,123 ERROR[net_advanced.py:36 KeyError] boom for me@example.com token=abc123\n"
+        "Traceback (most recent call last):\n  File \"x.py\", line 1\nKeyError: 'a'\n"
+        f"{day} 10:00:01,000 INFO[other.py:5] fine\n"
+        f"{day} 11:00:00,000 ERROR[other.py:9 ValueError] unrelated\n")
+    return logs
+
+
+def test_evidence_is_written_into_the_worktree_scrubbed_and_ignored_by_git(tmp_path, monkeypatch):
+    _logs(tmp_path, monkeypatch)
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    f = Fake({"journalctl": (0, "Dec 06 job started\nDec 06 owner@example.com failed\n")})
+    d = si.write_evidence(ERR, wt, f, today=date(2026, 12, 6))
+    assert d == wt / si.EVIDENCE_DIR and (d / ".gitignore").read_text().strip() == "*"
+    logs = (d / "log-lines.txt").read_text()
+    assert "KeyError: 'a'" in logs and "unrelated" not in logs
+    assert "me@example.com" not in logs and "abc123" not in logs and "<email>" in logs
+    assert "owner@example.com" not in (d / "journal.txt").read_text()
+    assert "net_advanced: 1 time" in (d / "stats.txt").read_text()
+    assert f.ran("journalctl --user -u net_advanced -n 80 --no-pager")
+    assert "OFF LIMITS" not in (d / "README.txt").read_text() and "off limits" in (d / "README.txt").read_text()
+    assert subprocess.run(["git", "init", "-q", str(wt)]).returncode == 0
+    assert subprocess.run(["git", "-C", str(wt), "status", "--porcelain"], capture_output=True, text=True).stdout.strip() == ""
+
+
+def test_evidence_is_size_capped_and_survives_missing_logs(tmp_path, monkeypatch):
+    import config
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path / "nologs")
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    d = si.write_evidence(ERR, wt, Fake({"journalctl": (0, "x\n" * 100_000)}), today=date(2026, 12, 6))
+    assert (d / "journal.txt").stat().st_size <= si.EVIDENCE_MAX_BYTES
+    assert "log lines unavailable" in (d / "README.txt").read_text() and (d / "problem.txt").exists()
+
+
+def test_evidence_for_a_failed_unit_reads_that_units_journal(tmp_path):
+    f = Fake({"journalctl": (0, "line")})
+    si.write_evidence({"id": "selfcheck:failed_netmon-x.service", "kind": "failed check", "what": "failed_netmon-x.service"}, tmp_path, f)
+    assert f.ran("-u netmon-x ")
+
+
+def test_session_start_writes_evidence_before_launch_and_prompt_points_at_it():
+    on()
+    f = Fake({"claude --bg": (0, "abc123")})
+    si.tick(now=time.mktime((2026, 12, 6, 9, 0, 0, 0, 0, -1)), run_cmd=f, find=lambda: [FINDING])
+    wt = si.load_state()["current"]["worktree"]
+    prompt = f.ran("claude --bg")[0][-1]
+    assert f"{wt}/{si.EVIDENCE_DIR}/" in prompt and "OFF LIMITS" in prompt and str(si.APP_DIR) in prompt
+
+
+def test_live_folder_is_denied_not_prompted_and_other_prompt_commands_are_allowed():
+    cmd = si.claude_command("p", "n")
+    allow, deny = cmd[cmd.index("--allowedTools") + 1].split(","), cmd[cmd.index("--disallowedTools") + 1].split(",")
+    app = str(si.APP_DIR)
+    assert cmd[cmd.index("--permission-mode") + 1] == "dontAsk"  # never prompt: nobody can answer a prompt in a background session
+    assert f"Read(/{app}/**)" in deny and f"Bash(*{app}/data*)" in deny and f"Bash(*{app}/logs*)" in deny
+    assert f"Bash({app}/.venv/bin/python*)" in allow          # the pytest run the prompt asks for
+    for needed in ("Bash(git *)", "Bash(gh pr create*)", "Bash(journalctl*)", "Read", "Edit", "Write",
+                   "Bash(cd *)", "Bash(cat*)", "Bash(head*)", "Bash(tail*)"):  # read-only helpers: a prompt for them hangs the session
+        assert needed in allow
+    # every command the prompt tells the session to run is covered by an allow rule
+    prompt = si.prompt_for(FINDING, "selfimprove/x", "/w")
+    for word in ("journalctl --user", "git push", "gh pr create", f"{app}/.venv/bin/python -m pytest"):
+        assert word in prompt
+
+
+def _blocked_run(age, since, monkeypatch, waiting="permission prompt", tool="unknown"):
+    monkeypatch.setattr(si, "quiet_for", lambda cur, now: 10)
+    monkeypatch.setattr(si, "pending_tool", lambda cur: tool)
+    on()
+    start_current("selfimprove/x")
+    s = si.load_state()
+    s["current"]["started"] = time.time() - age
+    if since is not None:
+        s["current"]["blocked_since"] = time.time() - since
+    si.save_state(s)
+    row = {"name": "selfimprove-x", "status": "waiting", "waitingFor": waiting, "state": "blocked"}
+    fake = Fake({"claude agents": (0, json.dumps([row]))})
+    s = si.load_state()
+    si._step(s, time.time(), fake, None, None)
+    return s, fake
+
+
+def test_session_blocked_on_a_permission_prompt_is_stopped_with_a_clear_log_line(monkeypatch):
+    s, fake = _blocked_run(900, si.BLOCKED_S + 30, monkeypatch, tool="Bash {\"command\": \"ls /live/data\"}")
+    assert s["current"] is None and s["attempts"][FINDING["id"]]["outcome"] == "blocked"
+    assert any(c[:2] == ["claude", "stop"] for c in fake.calls)
+    assert "blocked on a permission prompt: Bash" in si.LOG_FILE.read_text()
+
+
+def test_a_fresh_permission_wait_is_timed_not_stopped_yet(monkeypatch):
+    s, fake = _blocked_run(900, None, monkeypatch)
+    assert s["current"] is not None and s["current"]["blocked_since"] and not fake.ran("claude stop")
+
+
+def test_blocked_timer_resets_when_the_session_moves_on(monkeypatch):
+    s, _ = _blocked_run(900, si.BLOCKED_S + 30, monkeypatch, waiting="input")
+    assert s["current"] is not None and "blocked_since" not in s["current"]
+
+
+def test_pending_tool_reads_the_last_tool_use_and_scrubs_it(tmp_path, monkeypatch):
+    d = tmp_path / ".claude" / "projects" / "p"
+    d.mkdir(parents=True)
+    line = json.dumps({"message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "ls /x mail me@example.com"}}]}})
+    (d / "abcdef12-0000.jsonl").write_text('{"type":"x"}\n' + line + "\n")
+    monkeypatch.setattr(si.Path, "home", lambda: tmp_path)
+    out = si.pending_tool({"session": "abcdef12"})
+    assert out.startswith("Bash") and "ls /x" in out and "example.com" not in out
+    assert si.pending_tool({"session": ""}) == "unknown"

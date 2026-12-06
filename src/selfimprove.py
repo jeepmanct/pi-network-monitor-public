@@ -40,6 +40,12 @@ VERDICT_FILE = ".selfimprove-verdict.txt"   # a session that finds nothing worth
 LINK_ERROR_TYPES = {"ConnectionError", "ConnectTimeout", "ReadTimeout", "Timeout", "NewConnectionError", "MaxRetryError", "gaierror"}
 IDLE_GRACE_S = 600                  # a session that is idle (or gone) with no pull request this long after it started is finished
 STALL_S = 1800                      # a session reported busy or waiting whose transcript has not changed this long is stuck (no one is there to answer a prompt)
+BLOCK_GRACE_S = 120                 # look at what the session is doing this soon after it started (idle/gone still wait for IDLE_GRACE_S)
+BLOCKED_S = 300                     # a session waiting on a permission prompt this long is stopped: nobody is there to answer it
+EVIDENCE_DIR = ".selfimprove-evidence"      # read-only facts written into the worktree before launch, so the session never needs the live folder
+EVIDENCE_MAX_BYTES = 40_000                 # per file
+EVIDENCE_OCCURRENCES = 5                    # error occurrences (with their traceback) kept
+EVIDENCE_TRACE_LINES = 30
 TEST_TIMEOUT_S = 1500
 HEALTH_TRIES, HEALTH_SLEEP = 12, 10
 FAILED_LABEL = "failed deploy"
@@ -224,6 +230,99 @@ def pick(found, s, now):
     return None
 
 
+# --- evidence: what the session needs, copied INTO its worktree ---------------------------------------------------------------
+# A background session has nobody to answer a permission prompt, and reading the live folder (logs, db) is outside its worktree, so it
+# would wait forever. Instead the launcher writes the facts it needs here, scrubbed and size capped, and the live folder is off limits.
+_SCRUB = [(re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), "<email>"),
+          (re.compile(r"(?i)\b(password|passwd|token|secret|api[_-]?key|authorization|cookie)\b(\s*[=:]\s*)\S+"), r"\1\2<redacted>"),
+          (re.compile(r"\b[A-Za-z0-9_\-]{32,}\b"), "<redacted>")]
+
+
+def scrub(text):
+    for rx, sub in _SCRUB:
+        text = rx.sub(sub, text)
+    return text
+
+
+def _cap(text, limit=EVIDENCE_MAX_BYTES):
+    raw = scrub(text).encode("utf-8", "replace")
+    return raw.decode("utf-8", "ignore") if len(raw) <= limit else raw[-limit:].decode("utf-8", "ignore")
+
+
+def evidence_log_lines(finding, today=None):
+    """For an `error:FILE:LINE:TYPE` finding: the last few matching log entries with their traceback, plus counts per day and job."""
+    parts = finding["id"].split(":")
+    if parts[0] != "error" or len(parts) < 3 or not parts[2].isdigit():
+        return "", ""
+    import review_digest as rd
+    want_file, want_line = parts[1], int(parts[2])
+    days = rd._recent(today or date.today(), rd.ERROR_DAYS)
+    entries, per_day = [], {}
+    for path in sorted(config.LOG_DIR.glob("*.log")):
+        name = rd.LOG_NAME.match(path.name)
+        if not name or name[2] not in days:
+            continue
+        keep = 0
+        for line in path.read_text(errors="replace").splitlines():
+            m = rd.ERROR_LINE.match(line)
+            if m:
+                keep = 0
+                if m[2] == want_file and int(m[3]) == want_line:
+                    entries.append([f"[{path.name}]", line])
+                    per_day[(m[1], name[1])] = per_day.get((m[1], name[1]), 0) + 1
+                    keep = EVIDENCE_TRACE_LINES
+            elif keep > 0 and not re.match(r"^\d{4}-\d\d-\d\d ", line):
+                entries[-1].append(line)
+                keep -= 1
+            else:
+                keep = 0
+    logs = "\n\n".join("\n".join(e) for e in entries[-EVIDENCE_OCCURRENCES:])
+    stats = "\n".join(f"{d} job {j}: {n} time(s)" for (d, j), n in sorted(per_day.items()))
+    return logs, stats
+
+
+def evidence_unit(finding):
+    """The systemd user unit worth reading the journal of, or ''."""
+    m = re.match(r"(?:selfcheck:failed_|slow:)([a-z0-9_.@-]+)$", finding["id"])
+    if m:
+        return m[1].removesuffix(".service")
+    m = re.search(r"\bjob ([a-z0-9_]+)\)?$", finding.get("what", ""))
+    return m[1] if m else ""
+
+
+def write_evidence(finding, worktree, run_cmd=run, today=None):
+    """Writes WORKTREE/.selfimprove-evidence/ (git-ignored by its own .gitignore). Never raises: a missing piece is noted in the README."""
+    d = Path(worktree) / EVIDENCE_DIR
+    notes = []
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        (d / ".gitignore").write_text("*\n")
+        (d / "problem.txt").write_text(_cap(f"{finding['kind']}: {finding['what']}\nid: {finding['id']}\n"))
+        try:
+            logs, stats = evidence_log_lines(finding, today)
+            if logs:
+                (d / "log-lines.txt").write_text(_cap(logs))
+                (d / "stats.txt").write_text(_cap(stats + "\n"))
+            elif finding["id"].startswith("error:"):
+                notes.append("log lines unavailable (no matching entries in the last week)")
+        except Exception as e:
+            notes.append(f"log lines unavailable ({type(e).__name__})")
+        unit = evidence_unit(finding)
+        if unit:
+            r = run_cmd(["journalctl", "--user", "-u", unit, "-n", "80", "--no-pager"], timeout=30)
+            if r.returncode == 0 and (r.stdout or "").strip():
+                (d / "journal.txt").write_text(_cap(r.stdout))
+            else:
+                notes.append(f"no journal lines for unit {unit}")
+        have = sorted(p.name for p in d.iterdir() if p.name not in (".gitignore", "README.txt"))
+        (d / "README.txt").write_text("Read-only facts for this problem, copied here for you by the launcher (scrubbed, size capped).\n"
+                                      "Everything you need is in this folder. The live copy of the monitor is off limits and not needed.\n"
+                                      f"Files: {', '.join(have) or 'none'}\n" + "".join(f"Note: {n}\n" for n in notes))
+    except OSError as e:
+        log(f"evidence for {finding['id']} could not be written: {e}")
+    return d
+
+
 # --- starting a session -----------------------------------------------------------------------------------------------------
 def prompt_for(finding, branch, worktree):
     py = APP_DIR / ".venv" / "bin" / "python"
@@ -239,12 +338,15 @@ Rules (a separate program checks them; breaking one just means a person has to r
 - Changes can only go live without a person when they are: {', '.join(gate.UI_FILES)} wording/CSS, graph and report rendering, removal of unused code/imports, or performance caching.
 - Never touch alerts or alert rules, evidence/abuse reports, mail or notifications, sharing/sign-in/gateway, backups/restore, data files,
   systemd units, requirements, install scripts, or anything named selfimprove. Add no dependencies and change no stored data format.
-- Never touch the live copy of this app (the live copy). Do not merge, deploy, restart services or run `netmon update`.
+- The live copy {APP_DIR} is OFF LIMITS and you do not need it: do not read, list, grep or run anything in it (that would stop on a
+  permission prompt that nobody can answer). Everything you need about the problem is in {worktree}/{EVIDENCE_DIR}/ (start with README.txt:
+  the problem, the matching log lines and traceback, per-day counts, recent journal lines). It is not committed; do not add it to git.
+  Do not merge, deploy, restart services or run `netmon update`.
 - If the fix does not fit these limits, still make the best small fix you can; do not widen it.
 - If, after looking, NO code change is the right answer (for example the errors only happen while the internet is down, the problem has gone away,
   or the only fix would be in code you may not touch), do not open a pull request. Write one to three plain sentences saying what you found and why
   nothing should change into the file {worktree}/{VERDICT_FILE} (do not commit it), then stop. That file is how a person sees you did look.
-- The monitor's services are systemd USER units. Read their logs with one plain command: `journalctl --user -u NAME -n 50 --no-pager`
+- The monitor's services are systemd USER units. If the evidence folder is not enough, read their logs with one plain command: `journalctl --user -u NAME -n 50 --no-pager`
   (no pipes, no `;`, no systemctl: a command that includes a denied part is refused whole). Plain `journalctl -u NAME` shows nothing.
 
 {tests_rules}Steps: measure the problem first (a number: timing, count, error rate; say how); make the fix; run the FULL suite with
@@ -262,11 +364,19 @@ WORK_NAME = "netmon-si-work"
 def claude_command(prompt, name):
     deny = ["Bash(gh pr merge*)", "Bash(git push origin master*)", "Bash(git push * master*)", "Bash(git push --force*)",
             "Bash(netmon *)", "Bash(*bin/netmon*)", "Bash(systemctl*)", "Bash(sudo*)", "Bash(rm -rf*)",
-            "Bash(journalctl*--vacuum*)", "Bash(journalctl*--rotate*)", "Bash(journalctl*--flush*)", "Bash(journalctl*--relinquish*)"]
-    allow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash(git *)", "Bash(gh pr create*)", "Bash(gh pr view*)",
+            "Bash(journalctl*--vacuum*)", "Bash(journalctl*--rotate*)", "Bash(journalctl*--flush*)", "Bash(journalctl*--relinquish*)",
+            # the live folder: denied outright (a prompt would hang a session nobody can answer); the pytest python under .venv stays allowed
+            f"Read(/{APP_DIR}/**)", f"Edit(/{APP_DIR}/**)", f"Write(/{APP_DIR}/**)",
+            f"Bash(*{APP_DIR}/data*)", f"Bash(*{APP_DIR}/logs*)", f"Bash(*{APP_DIR}/netmon.conf*)", f"Bash(*{APP_DIR}/src*)", f"Bash(*{APP_DIR}/web*)"]
+    allow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash(git *)", "Bash(gh pr create*)", "Bash(gh pr view*)", "Bash(gh pr list*)", "Bash(gh pr diff*)", "Bash(gh pr checks*)",
              f"Bash({APP_DIR}/.venv/bin/python*)", "Bash(ls*)", "Bash(grep*)", "Bash(wc*)", "Bash(time*)", "Bash(curl http://localhost*)",
-             "Bash(journalctl*)"]  # read logs only: the vacuum/rotate/flush options are denied above
-    return ["claude", "--bg", "--name", name, "--permission-mode", "acceptEdits",
+             "Bash(journalctl*)",
+             # read-only shell helpers sessions chain with `cd` and `;` (without these the first `cd ...; cat evidence` hangs on a permission prompt);
+             # the live-folder deny rules above still apply to every one of them
+             "Bash(cd *)", "Bash(cat*)", "Bash(head*)", "Bash(tail*)"]  # read logs only: the vacuum/rotate/flush options are denied above
+    # dontAsk: anything not in the allow list is refused outright instead of raising a prompt nobody can answer (a prompt hangs the session
+    # until the loop kills it, which is what every run on 2026-12-06 died of); the session sees the refusal and tries another way
+    return ["claude", "--bg", "--name", name, "--permission-mode", "dontAsk",
             "--allowedTools", ",".join(allow), "--disallowedTools", ",".join(deny), "--", prompt]
 
 
@@ -287,6 +397,7 @@ def start_session(s, finding, now, run_cmd=run):
         r = run_cmd(cmd, timeout=120)
         if r.returncode != 0:
             raise RuntimeError(f"{' '.join(cmd[3:5])} failed: {(r.stderr or '')[-200:]}")
+    write_evidence(finding, worktree, run_cmd)
     r = run_cmd(claude_command(prompt_for(finding, branch, worktree), f"selfimprove-{ident}"), cwd=str(worktree), timeout=60)
     if r.returncode != 0:
         run_cmd(["git", "-C", str(APP_DIR), "worktree", "remove", "--force", str(worktree)])
@@ -580,6 +691,12 @@ def process_current(s, now, run_cmd=run, test_runner=None, health=health_checks)
 
 def session_state(cur, run_cmd=run):
     """'busy', 'waiting', 'idle' (finished its turn), 'gone' (not listed any more) or None when `claude agents` cannot be read."""
+    row = session_row(cur, run_cmd)
+    return (row.get("status") or None) if isinstance(row, dict) else row
+
+
+def session_row(cur, run_cmd=run):
+    """The session's row from `claude agents` (a dict), 'gone' when it is not listed, None when the list cannot be read."""
     name = "selfimprove-" + cur["branch"].removeprefix(gate.BRANCH_PREFIX)
     r = run_cmd(["claude", "agents", "--json", "--cwd", cur["worktree"]], timeout=30)
     if r.returncode != 0:
@@ -590,7 +707,7 @@ def session_state(cur, run_cmd=run):
         return None
     for row in rows if isinstance(rows, list) else []:
         if row.get("name") == name:
-            return row.get("status") or None
+            return row
     return "gone"
 
 
@@ -601,6 +718,31 @@ def quiet_for(cur, now):
         return None
     files = list((Path.home() / ".claude" / "projects").glob(f"*/{sid}*.jsonl"))
     return now - max(f.stat().st_mtime for f in files) if files else None
+
+
+def is_blocked(row):
+    """True when `claude agents` says the session is waiting on a permission prompt (nobody can answer it)."""
+    return isinstance(row, dict) and "permission" in str(row.get("waitingFor") or "").lower()
+
+
+def pending_tool(cur):
+    """Best effort: what the session last tried to run (tool and input, scrubbed, short), read from its transcript."""
+    sid = cur.get("session") or ""
+    if not re.fullmatch(r"[0-9a-f]{6,}", sid):
+        return "unknown"
+    try:
+        files = list((Path.home() / ".claude" / "projects").glob(f"*/{sid}*.jsonl"))
+        if not files:
+            return "unknown"
+        last = ""
+        for line in max(files, key=lambda f: f.stat().st_mtime).read_text(errors="replace").splitlines()[-200:]:
+            if '"tool_use"' in line:
+                for c in (json.loads(line).get("message") or {}).get("content") or []:
+                    if isinstance(c, dict) and c.get("type") == "tool_use":
+                        last = f"{c.get('name')} {json.dumps(c.get('input'))}"
+        return scrub(last)[:200] or "unknown"
+    except (OSError, ValueError, AttributeError, TypeError):
+        return "unknown"
 
 
 def read_verdict(cur):
@@ -638,10 +780,21 @@ def _step(s, now, run_cmd, test_runner, health):
         note(s, "waiting", f"cannot read pull requests: {e}", now)
         return
     if not pr:
-        state = session_state(cur, run_cmd) if now - cur["started"] > IDLE_GRACE_S else None
+        row = session_row(cur, run_cmd) if now - cur["started"] > BLOCK_GRACE_S else None
+        state = (row.get("status") or None) if isinstance(row, dict) else row
+        if state in ("idle", "gone") and now - cur["started"] <= IDLE_GRACE_S:
+            state = None
+        if is_blocked(row):
+            cur.setdefault("blocked_since", now)
+        else:
+            cur.pop("blocked_since", None)
         quiet = quiet_for(cur, now) if state in ("busy", "waiting") else None
         if state in ("idle", "gone"):
             end_without_pr(s, cur, "no pull request", f"the session for {cur['branch']} finished without opening a pull request", now, run_cmd)
+        elif cur.get("blocked_since") is not None and now - cur["blocked_since"] > BLOCKED_S:
+            what = pending_tool(cur)
+            run_cmd(["claude", "stop", cur["session"]], timeout=60)
+            end_without_pr(s, cur, "blocked", f"blocked on a permission prompt: {what} ({cur['branch']}); stopped it", now, run_cmd)
         elif quiet is not None and quiet > STALL_S:
             run_cmd(["claude", "stop", cur["session"]], timeout=60)
             end_without_pr(s, cur, "stalled", f"the session for {cur['branch']} was {state} but silent for {int(quiet // 60)} minutes; stopped it", now, run_cmd)
