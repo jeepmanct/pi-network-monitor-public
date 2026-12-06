@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Alerts</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-1-wash: rgba(42,120,214,0.10);
+    --good: #0ca30c; --warning: #c98a00; --critical: #d03b3b; --critical-wash: rgba(208,59,59,0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767; --critical-wash: rgba(230,103,103,0.14);
+    }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767; --critical-wash: rgba(230,103,103,0.14); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } h2 { font-size: 1.05rem; margin: 1.8rem 0 0.4rem; }
+  .subtitle, .caption { color: var(--text-secondary); font-size: 0.85rem; }
+  a.back { color: var(--series-1); text-decoration: none; font-size: 0.9rem; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1rem; }
+  .banner { display: flex; align-items: center; gap: 0.6rem; font-weight: 600; }
+  .banner.bad { color: var(--critical); }
+  .dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--good); flex: none; }
+  .bad .dot { background: var(--critical); }
+  input, select, button { font: inherit; color: var(--text-primary); background: var(--surface-1);
+         border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.6rem; }
+  input[type=number] { width: 5.5rem; } input[type=time] { width: 7.5rem; }
+  button { cursor: pointer; } button:hover { border-color: var(--series-1); }
+  .row { display: flex; flex-wrap: wrap; gap: 0.8rem 1.4rem; align-items: center; }
+  .row label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; }
+  .row .off { color: var(--text-muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+  th, td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--gridline); vertical-align: middle; }
+  th { color: var(--text-secondary); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.03em; }
+  tr:last-child td { border-bottom: 0; }
+  tr.firing { background: var(--critical-wash); }
+  tr.disabled td { opacity: 0.55; }
+  .pill { display: inline-block; padding: 0.05rem 0.6rem; border-radius: 999px; font-size: 0.76rem; border: 1px solid var(--border); }
+  .pill.firing { color: var(--critical); border-color: var(--critical); }
+  .pill.ok { color: var(--good); border-color: var(--good); }
+  .pill.wait { color: var(--text-muted); }
+  .sev-critical { color: var(--critical); } .sev-warning { color: var(--warning); }
+  .sub { color: var(--text-muted); font-size: 0.78rem; }
+  .hist { list-style: none; margin: 0; padding: 0; }
+  .hist li { padding: 0.45rem 0; border-bottom: 1px solid var(--gridline); font-size: 0.88rem; }
+  .hist li:last-child { border-bottom: 0; }
+  #msg { margin: 0.6rem 0; min-height: 1.3em; font-size: 0.9rem; color: var(--text-secondary); }
+  .tablewrap { overflow-x: auto; }
+  label:has(#rcOff), label:has(#rcOnUrl) { display: flex; flex: 1 1 100%; align-items: center; gap: 0.5rem; }
+  #rcOff, #rcOnUrl { flex: 1; min-width: 0; width: 100%; }
+  /* phones: each rule is a small block instead of a row that runs off the side */
+  html.nv-mobile #rules thead { display: none; }
+  html.nv-mobile #rules tr { display: grid; grid-template-columns: 1.6rem 1fr auto; gap: 0.3rem 0.5rem; padding: 0.7rem 0; border-bottom: 1px solid var(--gridline); }
+  html.nv-mobile #rules td { border: 0; padding: 0; min-width: 0; }
+  html.nv-mobile #rules td:nth-child(n+4) { grid-column: 2 / 4; }
+  html.nv-mobile #rules td:nth-child(4)::before { content: "Now: "; color: var(--text-secondary); }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Alerts</h1><div class="subtitle">Checked every minute. You're told when a rule trips and again when it clears.</div></div>
+  </header>
+
+  <div class="card"><div class="banner" id="banner"><span class="dot"></span><span>Loading…</span></div></div>
+  <div class="card" style="margin-top:.7rem">
+    <div class="row">
+      <b>Snooze</b>
+      <button data-snooze="60">1 hour</button><button data-snooze="240">4 hours</button><button data-snooze="morning">Until morning</button><button data-snooze="0" id="snoozeOff">Cancel</button>
+      <span class="caption" id="snoozeNote">Mutes warnings, outage and new-device messages. Critical alerts still come through.</span>
+    </div>
+  </div>
+  <div id="msg"></div>
+
+  <h2>Where alerts go</h2>
+  <div class="card">
+    <div class="row">
+      <label id="lblNtfy"><input type="checkbox" id="chNtfy"> Phone push (ntfy) <span class="sub" id="ntfyNote"></span></label>
+      <label id="lblEmail"><input type="checkbox" id="chEmail"> Email <span class="sub" id="emailNote"></span></label>
+      <button id="testBtn">Send test alert</button>
+    </div>
+    <div class="row" style="margin-top:.8rem">
+      <label><input type="checkbox" id="quietOn"> Quiet hours</label>
+      <label>from <input type="time" id="quietStart"></label>
+      <label>to <input type="time" id="quietEnd"></label>
+      <span class="caption">Warnings wait until quiet hours end; critical alerts always come through.</span>
+    </div>
+    <div class="row" style="margin-top:.8rem">
+      <label>Remind me every <input type="number" id="renotify" min="0" max="168" step="1"> hours while a problem continues <span class="sub">(0 = don't repeat)</span></label>
+    </div>
+    <div class="row" style="margin-top:.8rem">
+      <label><input type="checkbox" id="digestOn"> Send low-priority alerts as one daily summary at <input type="number" id="digestHour" min="0" max="23" step="1" style="width:4.5rem"> :00</label>
+      <span class="caption">Applies to alerts marked "info" (for example jitter and short drops).</span>
+    </div>
+    <div class="row" style="margin-top:.8rem">
+      <label><input type="checkbox" id="weeklyOn"> Send a weekly summary on Monday morning</label>
+      <span class="caption">Uptime against the week before, the outages, their causes and what to do.</span>
+    </div>
+    <div class="row" style="margin-top:.8rem">
+      <label>If an outage is still going after <input type="number" id="escalate" min="0" max="1440" step="5" style="width:5rem"> minutes, send a louder alert <span class="sub">(0 = never)</span></label>
+      <button id="saveSettings">Save</button>
+    </div>
+  </div>
+
+  <h2>Automatic router restart</h2>
+  <div class="card" id="recoveryCard">
+    <div class="caption" style="margin-bottom:.6rem">Off by default. With a smart plug on the router (Tasmota, Shelly and similar take plain web addresses), the Pi can switch it off and on when an outage has lasted too long and the router or the provider side is stuck. It never repeats within the cool-down and stops after the daily limit. Only addresses on your own network are accepted.</div>
+    <div class="row"><label><input type="checkbox" id="rcOn"> Restart the router automatically</label>
+      <label>after <input type="number" id="rcAfter" min="3" max="240" style="width:4.5rem"> minutes down</label>
+      <label><input type="checkbox" id="rcProv"> also when only the provider side looks broken</label></div>
+    <div class="row" style="margin-top:.6rem"><label>Plug "off" address <input type="text" id="rcOff" placeholder="http://192.168.1.60/cm?cmnd=Power%20Off"></label></div>
+    <div class="row" style="margin-top:.6rem"><label>Plug "on" address <input type="text" id="rcOnUrl" placeholder="http://192.168.1.60/cm?cmnd=Power%20On"></label></div>
+    <div class="row" style="margin-top:.6rem"><label>Wait <input type="number" id="rcSecs" min="3" max="120" style="width:4.5rem"> seconds off</label>
+      <label>cool-down <input type="number" id="rcCool" min="5" max="1440" style="width:4.5rem"> min</label>
+      <label>at most <input type="number" id="rcMax" min="1" max="10" style="width:4rem"> a day</label>
+      <button id="rcSave">Save</button><button id="rcTest">Restart router now</button></div>
+    <div class="sub" id="rcLog" style="margin-top:.5rem"></div>
+  </div>
+
+  <h2>Rules</h2>
+  <div class="card tablewrap"><div id="rules"></div></div>
+
+  <h2>Recent alerts</h2>
+  <div class="card"><ul class="hist" id="history"><li class="caption">None yet.</li></ul></div>
+</div>
+
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let data = null;
+
+function authHeader(reprompt) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function api(path, opts, retrying) {
+  const a = authHeader(!!retrying); if (!a) throw new Error('Sign-in cancelled');
+  const r = await fetch(API + path, { ...(opts || {}), headers: { 'Content-Type': 'application/json', Authorization: a } });
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return api(path, opts, true); }
+  let body = null; try { body = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((body && body.output) || `HTTP ${r.status}`);
+  return body;
+}
+const say = (t, bad) => { const m = document.getElementById('msg'); m.textContent = t || ''; m.style.color = bad ? 'var(--critical)' : ''; };
+function ago(ts) { const s = Date.now() / 1000 - ts; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; }
+function num(v, unit) { if (v == null) return '–'; const t = Math.abs(v) >= 10 || Number.isInteger(v) ? Math.round(v) : v.toFixed(1); return unit && !'%°C'.includes(unit) ? `${t} ${unit}` : `${t}${unit || ''}`; }
+
+function render() {
+  const firing = data.rules.filter(r => r.status === 'firing');
+  const sn = data.snooze_until, b = document.getElementById('banner');
+  document.getElementById('snoozeNote').textContent = sn
+    ? `Snoozed until ${new Date(sn * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. Critical alerts still come through.`
+    : 'Mutes warnings, outage and new-device messages. Critical alerts still come through.';
+  document.getElementById('snoozeOff').style.display = sn ? '' : 'none';
+  b.className = 'banner' + (firing.length ? ' bad' : '');
+  b.innerHTML = firing.length ? `<span class="dot"></span><span>${firing.length} active: ${esc(firing.map(r => r.name).join(', '))}</span>` : '<span class="dot"></span><span>All clear</span>';
+
+  const s = data.settings, av = data.available;
+  document.getElementById('chNtfy').checked = s.channels.ntfy && av.ntfy; document.getElementById('chNtfy').disabled = !av.ntfy;
+  document.getElementById('ntfyNote').textContent = av.ntfy ? '' : '(not set up: run "netmon notify-setup")';
+  document.getElementById('chEmail').checked = s.channels.email && av.email; document.getElementById('chEmail').disabled = !av.email;
+  document.getElementById('emailNote').textContent = av.email ? '' : '(not set up: see Settings > Email)';
+  document.getElementById('quietOn').checked = s.quiet_enabled;
+  document.getElementById('quietStart').value = s.quiet_start; document.getElementById('quietEnd').value = s.quiet_end;
+  document.getElementById('renotify').value = s.renotify_hours;
+  document.getElementById('digestOn').checked = !!s.digest_enabled; document.getElementById('digestHour').value = s.digest_hour;
+  document.getElementById('escalate').value = s.escalate_min; document.getElementById('weeklyOn').checked = s.weekly_enabled !== false;
+
+  document.getElementById('rules').innerHTML = `<table><thead><tr><th>On</th><th>Rule</th><th>Status</th><th>Now</th><th>Alert when</th><th>Severity</th></tr></thead><tbody>` +
+    data.rules.map(r => {
+      const state = !r.enabled ? '' : r.needs_plan ? '<span class="pill wait">needs plan speed</span>' : r.status === 'firing' ? `<span class="pill firing">firing</span><div class="sub">${ago(r.since)}</div><button data-ack="${esc(r.id)}" data-on="${r.acked ? 0 : 1}" style="margin-top:.25rem;font-size:.75rem;padding:.1rem .5rem">${r.acked ? 'Acknowledged ✓ (undo)' : 'Acknowledge'}</button>` : r.value == null ? '<span class="pill wait">no data</span>' : '<span class="pill ok">ok</span>';
+      const editable = r.watch ? `<span class="sub">after ${r.threshold} min unreachable · <a href="devices.html">manage</a></span>` : r.pct_of_plan != null
+        ? `below <input type="number" min="1" max="100" data-id="${r.id}" data-k="pct_of_plan" value="${r.pct_of_plan}"> % of plan`
+        : `${r.op === '>' ? 'above' : 'below'} <input type="number" min="0" step="any" data-id="${r.id}" data-k="threshold" value="${r.threshold}"> ${esc(r.unit)}`;
+      const lasting = r.watch ? '' : `<div class="sub">only if it lasts <input type="number" min="0" max="240" step="1" style="width:4rem" data-id="${r.id}" data-k="for_min" value="${r.for_min || 0}"> min</div>`;
+      return `<tr class="${r.status === 'firing' ? 'firing' : ''} ${r.enabled ? '' : 'disabled'}">
+        <td>${r.watch ? '' : `<input type="checkbox" data-id="${r.id}" data-k="enabled" ${r.enabled ? 'checked' : ''}>`}</td>
+        <td>${esc(r.name)}<div class="sub">${esc(r.text)}${r.window_min ? ` (${r.window_min} min window)` : ''}</div></td>
+        <td>${state}</td><td>${r.enabled && r.value != null ? num(r.value, r.unit) : '–'}</td><td>${editable}${lasting}</td>
+        <td>${r.watch ? esc(r.severity) : `<select data-id="${r.id}" data-k="severity">${['info', 'warning', 'critical'].map(v => `<option ${v === r.severity ? 'selected' : ''}>${v}</option>`).join('')}</select>`}</td></tr>`;
+    }).join('') + '</tbody></table>';
+
+  document.getElementById('history').innerHTML = data.history.length
+    ? data.history.map(h => `<li><b class="sev-${h.severity}">${esc({ resolved: 'Resolved', reminder: 'Reminder', escalated: 'Escalated', grouped: 'Grouped with outage' }[h.kind] || 'Alert')}: ${esc(h.name)}</b> <span class="sub">${ago(h.time)}</span><div class="sub">${esc(h.text)}</div></li>`).join('')
+    : '<li class="caption">None yet. That\'s good.</li>';
+}
+
+async function load() { try { data = await api('/alerts'); render(); say(''); } catch (e) { say('Could not load: ' + e.message, true); } }
+
+document.querySelectorAll('[data-snooze]').forEach(btn => btn.addEventListener('click', async () => {
+  let m = btn.dataset.snooze;
+  if (m === 'morning') { const t = new Date(); t.setHours(7, 0, 0, 0); if (t <= new Date()) t.setDate(t.getDate() + 1); m = Math.round((t - new Date()) / 60000); }
+  try { await api('/alerts/snooze', { method: 'POST', body: JSON.stringify({ minutes: +m }) }); say(+m ? 'Snoozed.' : 'Snooze cancelled.'); await load(); }
+  catch (err) { say(err.message, true); }
+}));
+document.getElementById('rules').addEventListener('click', async e => {
+  const b = e.target.closest('[data-ack]'); if (!b) return;
+  try { await api('/alerts/ack/' + b.dataset.ack, { method: 'POST', body: JSON.stringify({ ack: b.dataset.on === '1' }) }); await load(); }
+  catch (err) { say(err.message, true); }
+});
+document.getElementById('rules').addEventListener('change', async e => {
+  const el = e.target; if (!el.dataset.id) return;
+  const v = el.type === 'checkbox' ? el.checked : el.value;
+  try { await api('/alerts/rules/' + el.dataset.id, { method: 'POST', body: JSON.stringify({ [el.dataset.k]: v }) }); say('Saved.'); await load(); }
+  catch (err) { say(err.message, true); await load(); }
+});
+document.getElementById('saveSettings').addEventListener('click', async () => {
+  try {
+    await api('/alerts/settings', { method: 'POST', body: JSON.stringify({
+      channels: { ntfy: document.getElementById('chNtfy').checked, email: document.getElementById('chEmail').checked },
+      quiet_enabled: document.getElementById('quietOn').checked, quiet_start: document.getElementById('quietStart').value || '23:00',
+      quiet_end: document.getElementById('quietEnd').value || '07:00', renotify_hours: +document.getElementById('renotify').value || 0,
+      digest_enabled: document.getElementById('digestOn').checked, digest_hour: +document.getElementById('digestHour').value || 0,
+      escalate_min: +document.getElementById('escalate').value || 0, weekly_enabled: document.getElementById('weeklyOn').checked }) });
+    say('Settings saved.'); await load();
+  } catch (e) { say(e.message, true); }
+});
+document.getElementById('testBtn').addEventListener('click', async e => {
+  e.target.disabled = true; say('Sending…');
+  try { const r = await api('/alerts/test', { method: 'POST' }); say(r.output); } catch (err) { say(err.message, true); }
+  e.target.disabled = false;
+});
+async function loadRecovery() {
+  try {
+    const r = await api('/recovery');
+    document.getElementById('rcOn').checked = r.enabled; document.getElementById('rcAfter').value = r.after_min; document.getElementById('rcProv').checked = r.on_provider;
+    document.getElementById('rcOff').value = r.off_url; document.getElementById('rcOnUrl').value = r.on_url; document.getElementById('rcSecs').value = r.off_seconds;
+    document.getElementById('rcCool').value = r.cooldown_min; document.getElementById('rcMax').value = r.max_per_day;
+    document.getElementById('rcLog').textContent = r.log.length ? 'Recent restarts: ' + r.log.map(e => new Date(e.t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' (' + e.reason + ')').join('; ') : 'No automatic restarts yet.';
+  } catch (e) {}
+}
+document.getElementById('rcSave').addEventListener('click', async () => {
+  try {
+    await api('/recovery', { method: 'POST', body: JSON.stringify({ enabled: document.getElementById('rcOn').checked, after_min: +document.getElementById('rcAfter').value, on_provider: document.getElementById('rcProv').checked,
+      off_url: document.getElementById('rcOff').value, on_url: document.getElementById('rcOnUrl').value, off_seconds: +document.getElementById('rcSecs').value, cooldown_min: +document.getElementById('rcCool').value, max_per_day: +document.getElementById('rcMax').value }) });
+    say('Router restart settings saved.'); await loadRecovery();
+  } catch (e) { say(e.message, true); }
+});
+document.getElementById('rcTest').addEventListener('click', async () => {
+  if (!confirm('Cut power to the router for a few seconds now? The internet will be down for a couple of minutes.')) return;
+  try { say('Restarting…'); const r = await api('/recovery/cycle', { method: 'POST', body: JSON.stringify({ confirm: true }) }); say(r.output); await loadRecovery(); }
+  catch (e) { say(e.message, true); }
+});
+loadRecovery();
+load(); setInterval(load, 30000);
+</script>
+</body>
+</html>

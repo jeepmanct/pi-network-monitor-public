@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+"""ISP evidence report: a dated, plain PDF of what your connection actually did
+- outages with timestamps, speed against the plan you pay for, latency and
+packet loss, and exactly how it was measured - suitable for a support case or
+a service-credit request.
+
+    evidence.py [days]        writes data/evidence/isp-evidence-<date>-<days>d.pdf
+or imported by monitor_api.py for the download button on the Report & Export page.
+"""
+import json
+import logging
+import re
+import statistics
+import sys
+from datetime import datetime
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+import requests
+
+import blipmon
+import config
+import insights
+import modem_stats
+import multi_speed
+import netsettings
+import outage_diag
+import router_analysis
+from network_id import get_label, get_network_id
+
+LETTER = (612, 792)
+
+
+# ----------------------------------------------------------------- data access
+def _query(sql):
+    r = requests.get(config.INFLUX_QUERY_URL, params={"db": config.INFLUX_DB, "q": sql, "epoch": "s"}, timeout=15)
+    r.raise_for_status()
+    try:
+        s = r.json()["results"][0]["series"][0]
+    except (KeyError, IndexError):
+        return []
+    return [dict(zip(s["columns"], row)) for row in s["values"]]
+
+
+def _iso_query(sql):
+    """Same, but with ISO timestamps (what insights.py expects)."""
+    r = requests.get(config.INFLUX_QUERY_URL, params={"db": config.INFLUX_DB, "q": sql}, timeout=15)
+    r.raise_for_status()
+    try:
+        s = r.json()["results"][0]["series"][0]
+    except (KeyError, IndexError):
+        return []
+    return [dict(zip(s["columns"], row)) for row in s["values"]]
+
+
+def timer_seconds(unit, default):
+    try:
+        text = (config.SYSTEMD_USER_DIR / f"{unit}.timer").read_text()
+        total = 0
+        for amount, u in re.findall(r"(\d+)\s*(min|s)?", re.search(r"OnUnitActiveSec=(.*)", text).group(1)):
+            total += int(amount) * (60 if u == "min" else 1)
+        return total or default
+    except Exception:
+        return default
+
+
+def modem_section(nid, where, one):
+    """Latest cable-modem reading plus the period's error count, or None if no modem is monitored here."""
+    try:
+        with open(modem_stats.SNAPSHOT) as f:
+            snap = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if snap.get("network_id") not in (None, nid):
+        return None
+    unc = one(f"SELECT sum(value) AS v FROM modem_uncorrected_delta {where}").get("v")
+    bad_now = one(f"SELECT max(value) AS v FROM modem_levels_bad {where}").get("v")
+    return {"summary": snap["summary"], "time": snap["time"], "uncorrected_period": unc, "levels_bad_period": bad_now}
+
+
+def add_router_lines(outages, days, nid):
+    """Sets o["router"]: the distinct internet-link lines the router logged from shortly before each outage until shortly after.
+    Returns the time of the earliest such line stored for the period, or None."""
+    try:
+        wan = [e for e in router_analysis.key_events(days + 1, nid) if e["type"] == "wan"]
+    except Exception as e:                       # supporting detail only: the report must still be built without it
+        logging.warning("evidence: router lines unavailable: %s", e)
+        wan = []
+    for o in outages:
+        a = o["start"].timestamp() - router_analysis.MATCH_BEFORE_S
+        b = o["end"].timestamp() + router_analysis.MATCH_AFTER_S
+        o["router"] = list(dict.fromkeys(e["text"] for e in wan if a <= e["t"] <= b))[:3]
+    return min((e["t"] for e in wan), default=None)
+
+
+def gather(days, network_id=None):
+    """Everything the report needs for ONE location (the current one unless `network_id` is given)."""
+    nid = network_id or get_network_id()
+    minutes = max(1, round(days * 1440))
+    where = f"WHERE time > now() - {minutes}m AND (network_id = '{nid}' OR network_id = '')"
+
+    def one(sql):
+        rows = _iso_query(sql)
+        return rows[0] if rows else {}
+
+    up = one(f"SELECT mean(value) AS m, count(value) AS n FROM network_up {where}")
+    lat = one(f"SELECT mean(value) AS m, max(value) AS mx, percentile(value, 95) AS p95 FROM ping_latency_ms {where}")
+    jit = one(f"SELECT mean(value) AS m FROM ping_jitter_ms {where}")
+    loss = one(f"SELECT mean(value) AS m FROM packet_loss_percent {where}")
+    bloat = one(f"SELECT mean(value) AS m FROM bufferbloat_increase_ms {where}")
+    first = one(f"SELECT first(value) AS v FROM network_up {where}")
+    outages_raw = _iso_query(f"SELECT value FROM network_outage_duration {where} ORDER BY time ASC")
+    down_rows = _iso_query(f"SELECT value FROM speedtest_download_mbps {where} ORDER BY time ASC")
+    up_rows = _iso_query(f"SELECT value FROM speedtest_upload_mbps {where} ORDER BY time ASC")
+
+    from datetime import timedelta
+    outages = []
+    for r in outages_raw:
+        end = insights._local(r["time"])
+        diag = outage_diag.lookup(r["time"], network_id=nid)
+        outages.append({"start": end - timedelta(seconds=r["value"]), "end": end, "seconds": r["value"],
+                        "cause": diag["cause"] if diag else None, "cause_summary": diag["summary"] if diag else None})
+
+    router_since = add_router_lines(outages, days, nid)
+
+    since_ts = __import__("time").time() - days * 86400
+    drops = [b for b in blipmon.load_blips(nid, since_ts) if b["target"] == "internet" and blipmon.trusted(b)]
+    seg = {}
+    for target in ("gateway", "isp", "internet"):
+        r = one(f"SELECT mean(value) AS v FROM blip_loss_percent {where} AND target = '{target}'{blipmon.segment_clause(target)}")
+        if r.get("v") is not None:
+            seg[target] = r["v"]
+    if not blipmon.credible_loss(seg.get("isp"), seg.get("internet")):
+        del seg["isp"]
+    plan = insights.load_plan(nid)
+    settings = netsettings.get(nid)
+    by_cause = {}
+    for o in outages:
+        by_cause[o["cause"] or "unknown"] = by_cause.get(o["cause"] or "unknown", 0) + 1
+    report = insights.isp_report(_iso_query, where, days, plan, causes=by_cause)
+    downs = [r["value"] for r in down_rows if r.get("value") is not None]
+    ups = [r["value"] for r in up_rows if r.get("value") is not None]
+
+    def stats(xs):
+        if not xs:
+            return None
+        xs = sorted(xs)
+        q = lambda p: xs[min(len(xs) - 1, int(p * len(xs)))]
+        return {"n": len(xs), "min": xs[0], "p10": q(0.10), "median": statistics.median(xs), "max": xs[-1]}
+
+    worst = sorted(({"time": insights._local(r["time"]), "value": r["value"]} for r in down_rows if r.get("value") is not None),
+                   key=lambda r: r["value"])[:10]
+    return {
+        "days": days, "generated": datetime.now().astimezone(), "network_id": nid, "plan": plan,
+        "location": get_label(nid), "provider": settings["provider"],
+        "uptime_pct": round(100 * up["m"], 3) if up.get("m") is not None else None, "samples": up.get("n", 0),
+        "latency": lat, "jitter": jit.get("m"), "loss": loss.get("m"), "bloat": bloat.get("m"),
+        "outages": outages, "router_since": router_since, "isp": report["isp"], "report": report,
+        "down": stats(downs), "up": stats(ups), "worst_tests": worst,
+        "below80": report["speed"]["share_below_80"],
+        "below50": round(100 * sum(1 for d in downs if plan["down"] and d < 0.5 * plan["down"]) / len(downs)) if plan["down"] and downs else None,
+        "ping_every": timer_seconds("netcheck", 60), "speed_every": timer_seconds("speed_logger", 900),
+        "first_sample": insights._local(_iso_query(f"SELECT first(value) FROM network_up {where}")[0]["time"]) if first else None,
+        "iface": config.NET_IFACE, "ping_target": config.PING_TARGET,
+        "drops": insights.blip_report(drops, days, seg),
+        "modem": modem_section(nid, where, one),
+        "servers": multi_speed.compare(multi_speed.load(nid, since_ts), settings["provider"]["name"] or "your provider"),
+    }
+
+
+# --------------------------------------------------------------------- the PDF
+def fmt_dur(s):
+    s = int(round(s))
+    return f"{s // 3600}h {s % 3600 // 60}m" if s >= 3600 else f"{s // 60}m {s % 60:02d}s" if s >= 60 else f"{s}s"
+
+
+def every(s):
+    s = int(round(s))
+    if s % 3600 == 0:
+        n = s // 3600
+        return "hour" if n == 1 else f"{n} hours"
+    if s % 60 == 0:
+        n = s // 60
+        return "minute" if n == 1 else f"{n} minutes"
+    return f"{s} seconds"
+
+
+def days_label(days):
+    return "day" if days == 1 else "days"
+
+
+def build_pdf(path, d):
+    from reportlab.lib.units import inch
+    from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer
+    import pdfutil
+
+    kit = pdfutil.Kit()
+    blue, orange = kit.blue, kit.orange
+    H1, H2, B, S = kit.H1, kit.H2, kit.B, kit.S
+    table = kit.table
+    bars = lambda values, labels, line=None, color=blue, w=470, h=130: kit.bars(values, labels, line, color, w, h)
+    footer = kit.footer(d["generated"], d.get("report_id"))
+
+    r, sp, isp, plan = d["report"], d["report"]["speed"], d["isp"], d["plan"]
+    end = d["generated"]
+    prov = d.get("provider") or {}
+    provider = prov.get("name") or isp["org"] or "not detected"
+    if prov.get("name") and isp["org"] and prov["name"].lower() not in isp["org"].lower():
+        provider += f" (network registered to {isp['org']})"
+    where = d["location"] if d.get("location") and d["location"] != d["network_id"] else None
+    story = [Paragraph("Internet Service Report", H1),
+             Paragraph((f"Location: {where}. " if where else "") +
+                       f"Period: last {d['days']:g} {days_label(d['days'])}, ending {end:%B %d, %Y}. "
+                       f"Provider: {provider}"
+                       f"{', account ' + prov['account'] if prov.get('account') else ''}. Public IP: {isp['current_ip'] or 'n/a'}"
+                       f"{' (changed %d times)' % isp['ip_changes'] if isp['ip_changes'] else ''}.", B), Spacer(1, 8)]
+
+    # --- summary
+    delivered = f"{sp['plan_pct_down']}% of {plan['down']} Mbps" if sp["plan_pct_down"] is not None else "plan speed not set"
+    rows = [["MEASURE", "RESULT"],
+            ["Availability (ping to " + d["ping_target"] + ")", f"{d['uptime_pct']}%" if d["uptime_pct"] is not None else "n/a"],
+            ["Outages", f"{len(d['outages'])}" + (f", {fmt_dur(sum(o['seconds'] for o in d['outages']))} total, longest {fmt_dur(max(o['seconds'] for o in d['outages']))}" if d["outages"] else "")],
+            ["Median download / upload", f"{d['down']['median']:.0f} / {d['up']['median']:.0f} Mbps" if d["down"] and d["up"] else "n/a"],
+            ["Download delivered vs plan", delivered],
+            ["Speedtests below 80% / 50% of plan", f"{d['below80']}% / {d['below50']}% of {d['down']['n']} tests" if d["below80"] is not None else "n/a"],
+            ["Latency (avg / 95th pct / max)", f"{d['latency'].get('m', 0):.0f} / {d['latency'].get('p95', 0):.0f} / {d['latency'].get('mx', 0):.0f} ms" if d["latency"].get("m") is not None else "n/a"],
+            ["Jitter / packet loss (avg)", f"{(d['jitter'] or 0):.1f} ms / {(d['loss'] or 0):.2f}%"],
+            ["Added delay under load (bufferbloat)", f"{d['bloat']:.0f} ms" if d["bloat"] is not None else "n/a"]]
+    story += [Paragraph("Summary", H2), table(rows, [2.9 * inch, 3.9 * inch]), Spacer(1, 6)]
+    for f in r["findings"]:
+        story.append(Paragraph("&bull; " + f.replace("&", "&amp;"), B))
+
+    # --- speed
+    story.append(Paragraph("Speed against your plan", H2))
+    if d["down"]:
+        story.append(Paragraph("Average download per hour of day, from scheduled speedtests (local time). The dashed line is the plan speed.", S))
+        story.append(bars(sp["down_by_hour"], [str(h) for h in range(24)], line=plan["down"] or None))
+        ds, us = d["down"], d["up"]
+        story.append(table([["", "TESTS", "MIN", "10TH PCT", "MEDIAN", "MAX"],
+                            ["Download (Mbps)", ds["n"], f"{ds['min']:.0f}", f"{ds['p10']:.0f}", f"{ds['median']:.0f}", f"{ds['max']:.0f}"],
+                            ["Upload (Mbps)", us["n"], f"{us['min']:.0f}", f"{us['p10']:.0f}", f"{us['median']:.0f}", f"{us['max']:.0f}"]],
+                           [1.6 * inch] + [1.04 * inch] * 5))
+        if d["worst_tests"]:
+            story += [Spacer(1, 6), Paragraph("Ten slowest download tests", S),
+                      table([["WHEN", "DOWNLOAD (Mbps)", "% OF PLAN"]] +
+                            [[f"{w['time']:%Y-%m-%d %H:%M}", f"{w['value']:.0f}",
+                              f"{100 * w['value'] / plan['down']:.0f}%" if plan["down"] else "-"] for w in d["worst_tests"]],
+                            [2.2 * inch, 2.2 * inch, 2.2 * inch])]
+    else:
+        story.append(Paragraph("No speedtests were recorded in this period.", B))
+
+    # --- outages
+    story.append(Paragraph("Outage log", H2))
+    if d["outages"]:
+        shown = sorted(d["outages"], key=lambda o: o["start"])
+        cap = 60
+        story.append(Paragraph(f"{len(shown)} outage(s). An outage is recorded when the monitor cannot reach {d['ping_target']} on consecutive checks, "
+                               f"and its duration runs to the first successful check afterwards. Times are local."
+                               + (f" Showing the most recent {cap}." if len(shown) > cap else ""), S))
+        listed = shown[-cap:]
+        with_router = any(o.get("router") for o in listed)
+        head = ["START", "END", "DURATION", "LIKELY CAUSE"] + (["ROUTER LOGGED"] if with_router else [])
+        rows = [[f"{o['start']:%Y-%m-%d %H:%M:%S}", f"{o['end']:%Y-%m-%d %H:%M:%S}", fmt_dur(o["seconds"]),
+                 outage_diag.LABELS.get(o["cause"], "Not diagnosed")] for o in listed]
+        widths = [1.7 * inch, 1.7 * inch, 1.0 * inch, 2.4 * inch]
+        if with_router:
+            for row, o in zip(rows, listed):
+                row[3] = Paragraph(escape(row[3]), S)
+                row.append(Paragraph("<br/>".join(escape(t) for t in o["router"]) or "-", S))
+            widths = [1.5 * inch, 1.5 * inch, 0.75 * inch, 1.45 * inch, 1.6 * inch]
+        story.append(table([head] + rows, widths))
+        if with_router:
+            n = sum(1 for o in listed if o.get("router"))
+            story += [Spacer(1, 4), Paragraph(f"Router logged: the router's own internet-link lines from {router_analysis.MATCH_BEFORE_S // 60} minute before an outage "
+                      f"to {router_analysis.MATCH_AFTER_S // 60} minutes after it. {n} of the {len(listed)} outages listed have one. "
+                      f"The earliest such line stored for this period is from {datetime.fromtimestamp(d['router_since']):%Y-%m-%d %H:%M}, "
+                      "so outages well before then cannot have one. This is supporting evidence, not proof "
+                      "of a cause: some lines can fall near an outage by chance, the router sends them over an unprotected log that a device on the home network "
+                      "could imitate, and a dash only means no such line is stored.", S)]
+        explained = [o for o in shown if o["cause"] in ("provider", "router", "no_link", "route")]
+        if explained:
+            story += [Spacer(1, 4), Paragraph("How the cause was determined: during each outage the monitor pinged the router and several public "
+                      "addresses. <b>Provider connection</b> means the router still answered but nothing beyond it did; "
+                      "<b>Your router / LAN</b> means the router itself stopped answering.", S)]
+        if any(r["outages"]["by_hour"]):
+            story += [Spacer(1, 6), Paragraph("Outage starts by hour of day", S), bars(r["outages"]["by_hour"], [str(h) for h in range(24)], color=orange, h=110)]
+    else:
+        story.append(Paragraph("No outages were recorded in this period.", B))
+
+    # --- cable modem
+    mo = d.get("modem")
+    if mo:
+        s = mo["summary"]
+        story.append(Paragraph("Cable modem signal", H2))
+        story.append(Paragraph("Levels read from the customer's own cable modem. Healthy ranges: downstream power -7 to +7 dBmV, SNR 33 dB or better, "
+                               "upstream power 35 to 51 dBmV, uncorrectable errors near zero.", S))
+        rows = [["MEASURE", "LATEST READING", "HEALTHY RANGE"]]
+        if "ds_power_min" in s:
+            rows.append(["Downstream power", f"{s['ds_power_min']:+.1f} to {s['ds_power_max']:+.1f} dBmV", "-7 to +7 dBmV"])
+        if "ds_snr_min" in s:
+            rows.append(["Downstream SNR (lowest channel)", f"{s['ds_snr_min']:.1f} dB", "33 dB or better"])
+        if "us_power_min" in s:
+            rows.append(["Upstream power", f"{s['us_power_min']:.1f} to {s['us_power_max']:.1f} dBmV", "35 to 51 dBmV"])
+        rows.append(["Downstream channels locked", f"{s['ds_locked']} of {s['ds_channels']}", "all"])
+        if mo.get("uncorrected_period") is not None:
+            rows.append(["New uncorrectable errors in this period", f"{mo['uncorrected_period']:.0f}", "near zero"])
+        story.append(table(rows, [2.6 * inch, 2.2 * inch, 2.0 * inch]))
+        for p in s["problems"]:
+            story.append(Paragraph("&bull; Out of range: " + p.replace("&", "&amp;"), B))
+
+    # --- speed by server
+    sv = d.get("servers") or {}
+    if sv.get("servers"):
+        story.append(Paragraph("Speed by test server", H2))
+        story.append(Paragraph("Speedtests to the provider's own server and to servers on other networks.", S))
+        if sv.get("finding"):
+            story.append(Paragraph("&bull; " + sv["finding"].replace("&", "&amp;"), B))
+        story.append(table([["SERVER", "NETWORK", "DOWNLOAD", "UPLOAD", "PING", "TESTS"]] +
+                           [[f"{s['name']} ({s['location']})", "provider's own" if s["kind"] == "isp" else "other", f"{s['down']:.0f} Mbps", f"{s['up']:.0f} Mbps",
+                             f"{s['ping']:.0f} ms", s["tests"]] for s in sv["servers"]], [2.5 * inch, 1.1 * inch, 0.9 * inch, 0.8 * inch, 0.7 * inch, 0.6 * inch]))
+
+    # --- short drops
+    dr = d.get("drops") or {}
+    if dr.get("count") or dr.get("segment_loss"):
+        story.append(Paragraph("Short drops (under a minute)", H2))
+        story.append(Paragraph("The monitor also pings your router, your provider's first hop and the internet once per second. "
+                               "A drop is two or more lost packets in a row.", S))
+        for line in dr["findings"]:
+            story.append(Paragraph("&bull; " + line.replace("&", "&amp;"), B))
+        if dr["worst"]:
+            story += [Spacer(1, 6), Paragraph("Longest short drops", S),
+                      table([["WHEN", "LENGTH", "ALSO LOST PACKETS AT"]] +
+                            [[datetime.fromtimestamp(w["t"]).astimezone().strftime("%Y-%m-%d %H:%M:%S"), ("about " if w.get("estimated") else "") + f"{w['seconds']} s",
+                              insights.WHERE_LABELS.get(w["where"], "unknown").capitalize() if w["where"] in ("gateway", "isp")
+                              else {"beyond": "Nothing else (loss beyond the provider's first hop)",
+                                    "upstream": "Not your router (first hop not measured)"}.get(w["where"], "-")]
+                             for w in dr["worst"]], [2.0 * inch, 1.0 * inch, 3.8 * inch])]
+        if any(dr["by_hour"]):
+            story += [Spacer(1, 6), Paragraph("Short drops by hour of day", S), bars(dr["by_hour"], [str(h) for h in range(24)], color=orange, h=100)]
+
+    # --- method
+    story.append(KeepTogether([
+        Paragraph("How this was measured", H2),
+        Paragraph(f"A Raspberry Pi connected to the network by {d['iface']} runs the Pi Network Monitor software. It pings {d['ping_target']} "
+                  f"(a public server beyond the provider's network) every {every(d['ping_every'])} to detect outages, measures latency, jitter and packet loss every few minutes, "
+                  f"and runs an Ookla speedtest every {every(d['speed_every'])}. All readings are stored with timestamps in a local database. "
+                  f"Data covers {d['samples']} connectivity checks"
+                  f"{' from ' + format(d['first_sample'], '%Y-%m-%d') if d['first_sample'] else ''}.", B),
+        Spacer(1, 4),
+        Paragraph("Limits worth knowing: speedtests measure to one test server and can be lower than the line's capability if the Pi, cable or router is the "
+                  "bottleneck. An outage here means the Pi could not reach the test target; it can also be caused by the home router or the Pi itself, "
+                  "so rule those out (reboot, test with a second device) before attributing it to the provider.", S),
+        Spacer(1, 14),
+        table([["Prepared for:", "", "Account / ticket #:", ""], ["Date:", "", "Contact:", ""]],
+              [1.1 * inch, 2.3 * inch, 1.3 * inch, 2.1 * inch], header=False, zebra=False)]))
+
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    SimpleDocTemplate(str(path), pagesize=LETTER, leftMargin=0.75 * inch, rightMargin=0.75 * inch, topMargin=0.7 * inch,
+                      bottomMargin=0.8 * inch, title="Internet Service Report", author="Pi Network Monitor").build(story, onFirstPage=footer, onLaterPages=footer)
+    return str(path)
+
+
+def main(argv):
+    days = float(argv[1]) if len(argv) > 1 else 30
+    out = config.DATA_DIR / "evidence" / f"isp-evidence-{datetime.now():%Y%m%d}-{days:g}d.pdf"
+    import ledger
+    data = gather(days)
+    data["report_id"] = ledger.next_id()
+    path = build_pdf(out, data)
+    ledger.record_file(path, "evidence", meta={"days": days})
+    print(path, "(" + data["report_id"] + ")")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

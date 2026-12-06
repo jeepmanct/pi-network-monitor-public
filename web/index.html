@@ -1,0 +1,886 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Pi Network Monitor</title>
+  <script>
+    // Applied before the stylesheet renders anything, so a saved theme
+    // preference takes effect immediately instead of flashing the wrong one.
+    (function () {
+      var saved = localStorage.getItem('theme');
+      if (saved === 'light' || saved === 'dark') {
+        document.documentElement.setAttribute('data-theme', saved);
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      color-scheme: light;
+      --page:            #f9f9f7;
+      --surface-1:       #fcfcfb;
+      --text-primary:    #0b0b0b;
+      --text-secondary:  #52514e;
+      --text-muted:      #898781;
+      --border:          rgba(11,11,11,0.10);
+      --good:            #0ca30c;
+      --serious:         #ec835a;
+      --critical:        #d03b3b;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:where(:not([data-theme="light"])) {
+        color-scheme: dark;
+        --page:            #0d0d0d;
+        --surface-1:       #1a1a19;
+        --text-primary:    #ffffff;
+        --text-secondary:  #c3c2b7;
+        --text-muted:      #898781;
+        --border:          rgba(255,255,255,0.10);
+        --good:            #0ca30c;
+        --serious:         #ec835a;
+        --critical:        #e66767;
+      }
+    }
+    /* Explicit overrides win over prefers-color-scheme either direction,
+       so the Settings theme picker can force light/dark regardless of OS. */
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --page:            #0d0d0d;
+      --surface-1:       #1a1a19;
+      --text-primary:    #ffffff;
+      --text-secondary:  #c3c2b7;
+      --text-muted:      #898781;
+      --border:          rgba(255,255,255,0.10);
+      --good:            #0ca30c;
+      --serious:         #ec835a;
+      --critical:        #e66767;
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --page:            #f9f9f7;
+      --surface-1:       #fcfcfb;
+      --text-primary:    #0b0b0b;
+      --text-secondary:  #52514e;
+      --text-muted:      #898781;
+      --border:          rgba(11,11,11,0.10);
+      --good:            #0ca30c;
+      --serious:         #ec835a;
+      --critical:        #d03b3b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--page); color: var(--text-primary);
+      margin: 0; padding: 0;
+    }
+
+    button, select {
+      font: inherit; font-size: 0.86rem; padding: 0.55rem 0.9rem; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+      cursor: pointer;
+    }
+    button { display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap; transition: background 0.15s, border-color 0.15s; }
+    button:hover { border-color: var(--text-muted); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.danger { color: var(--critical); border-color: var(--critical); }
+    button.danger:hover { background: var(--critical); color: #fff; }
+
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: var(--surface-1); border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1400px; margin: 0 auto; padding: 0.85rem 1.25rem;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .brand { font-size: 1.15rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem; }
+    /* Color-emoji glyphs carry their own vertical metrics that don't match
+       surrounding text, so browsers render them a few px off the text
+       baseline. Isolating each icon in its own inline-flex box lets us
+       recenter it against the line instead of trusting the font's metrics. */
+    .icon {
+      display: inline-flex; align-items: center; justify-content: center;
+      line-height: 1; font-size: 1em; transform: translateY(-0.05em);
+    }
+
+    .brand a.loc { margin-left:.6rem; font-size:.78rem; font-weight:500; padding:.1rem .6rem; border:1px solid currentColor; border-radius:999px; text-decoration:none; color:inherit; opacity:.85; }
+    #graphsToolbar { scroll-margin-top: 65px; }
+    .all-graphs { display: block; padding: 0 1.25rem 1rem; color: #3987e5; text-decoration: none; }
+    .topbar-right { display: flex; align-items: center; gap: 0.5rem; }
+
+    /* dropdown menus (gear, Run test) */
+    .top-link { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.8rem; border: 1px solid var(--border); border-radius: 8px; color: var(--text-primary); text-decoration: none; font-size: 0.9rem; background: var(--surface-1); }
+    .menu { position: relative; }
+    .menu-list {
+      display: none; position: absolute; right: 0; top: calc(100% + 6px); z-index: 60; min-width: 220px;
+      background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.35rem;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.25);
+    }
+    .menu.open .menu-list { display: block; }
+    .menu-list button { width: 100%; border: none; background: transparent; justify-content: flex-start; padding: 0.5rem 0.65rem; }
+    .menu-list button:hover { background: var(--page); }
+    .menu-list hr { border: none; border-top: 1px solid var(--border); margin: 0.3rem 0; }
+    .menu-list button.danger { color: var(--critical); }
+    .menu-list button.danger:hover { background: var(--critical); color: #fff; }
+
+    .layout { display: flex; align-items: flex-start; }
+    .main { flex: 1; min-width: 0; }
+
+    .status-strip { display: flex; flex-wrap: wrap; gap: 0.7rem; padding: 0.9rem 1.25rem 0; align-items: stretch; }
+    .state-pill {
+      display: flex; flex-direction: column; justify-content: center; padding: 0.7rem 1.2rem; border-radius: 12px; color: #fff; background: var(--text-muted); min-width: 190px;
+    }
+    .state-pill.up { background: var(--good); } .state-pill.down { background: var(--critical); }
+    .state-pill .big { font-size: 1.35rem; font-weight: 700; line-height: 1.15; }
+    .state-pill .sub { font-size: 0.8rem; opacity: 0.92; }
+    .mini { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 0.55rem 0.9rem; min-width: 120px; text-decoration: none; color: inherit; }
+    .mini .n { font-size: 1.3rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .mini .l { font-size: 0.74rem; color: var(--text-secondary); }
+    .mini.good .n { color: var(--good); } .mini.warn .n { color: var(--serious); } .mini.bad .n { color: var(--critical); }
+
+    .attention { margin: 0.8rem 1.25rem 0; border: 1px solid var(--serious); border-radius: 12px; background: var(--surface-1); padding: 0.6rem 0.9rem; display: none; }
+    .attention h3 { margin: 0 0 0.3rem; font-size: 0.85rem; }
+    .attention ul { list-style: none; margin: 0; padding: 0; }
+    .attention li { padding: 0.25rem 0; font-size: 0.88rem; display: flex; gap: 0.5rem; align-items: baseline; }
+    .attention li a { color: inherit; }
+    .attention .sev-critical { color: var(--critical); font-weight: 600; }
+
+    .dash-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.9rem; padding: 0.8rem 1.25rem; }
+    .control-group { display: flex; align-items: center; gap: 0.5rem; }
+    .control-group label { font-size: 0.82rem; color: var(--text-secondary); }
+    .dash-toolbar .spacer { margin-left: auto; }
+
+    .dashboard-wrap { padding: 0; }
+    iframe { width: 100%; height: 78vh; min-height: 520px; border: none; display: block; }
+
+    @media (max-width: 480px) { .hide-sm { display: none; } }
+    .conn { margin: 0.9rem 1.25rem 0; background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 0.7rem 0.9rem 0.6rem; }
+    .conn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; margin-bottom: 0.55rem; }
+    .conn-head h2 { margin: 0; font-size: 0.95rem; }
+    .conn-sum { font-size: 0.85rem; color: var(--text-secondary); flex: 1; min-width: 12rem; }
+    .conn-bar { position: relative; height: 40px; border-radius: 8px; background: var(--good); overflow: hidden; }
+    .conn-bar .seg { position: absolute; top: 0; bottom: 0; background: var(--critical); min-width: 4px; box-shadow: 0 0 0 1px rgba(255,255,255,0.35); cursor: pointer; }
+    .conn-bar .seg:hover, .conn-bar .seg:focus, .conn-bar .seg.sel { outline: 2px solid var(--text-primary); outline-offset: -2px; z-index: 1; }
+    .conn-bar .seg.live { animation: connpulse 1.2s ease-in-out infinite; }
+    @keyframes connpulse { 50% { opacity: 0.5; } }
+    .conn-bar { touch-action: pan-y; user-select: none; cursor: crosshair; }
+    .conn-bar .seg.deg { background: var(--serious); }
+    .conn-bar .seg.gap { background: color-mix(in srgb, var(--text-muted) 55%, var(--surface-1)); }
+    .conn-bar .seg.blip { background: var(--text-primary); opacity: 0.65; min-width: 2px; box-shadow: none; }
+    .conn-bar .seg.deg, .conn-bar .seg.gap { box-shadow: none; }
+    .conn-bar .seg.blip.weak { opacity: 0.25; }
+    .conn-sel { position: absolute; top: 0; bottom: 0; background: rgba(255,255,255,0.35); border: 1px solid var(--text-primary); pointer-events: none; z-index: 2; }
+    .conn-legend { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: 0.72rem; color: var(--text-muted); margin-top: 0.3rem; }
+    .conn-legend i { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 2px; margin-right: 0.3rem; vertical-align: -1px; }
+    .lg-up { background: var(--good); } .lg-deg { background: var(--serious); } .lg-out { background: var(--critical); } .lg-gap { background: color-mix(in srgb, var(--text-muted) 55%, var(--surface-1)); } .lg-blip { background: var(--text-primary); width: 2px !important; }
+    #zoomReset { padding: 0.25rem 0.6rem; font-size: 0.78rem; }
+    .hdot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--text-muted); display: inline-block; }
+    .hdot.ok { background: var(--good); } .hdot.bad { background: var(--critical); }
+    textarea.rep { width: 100%; min-height: 15rem; font: inherit; font-size: 0.82rem; line-height: 1.45; padding: 0.6rem 0.7rem; border-radius: 8px; border: 1px solid var(--border); background: var(--page); color: var(--text-primary); resize: vertical; }
+    body.hide-conn #conn, body.hide-strip .status-strip, body.hide-attention #attention, body.hide-recent #recent,
+    body.hide-graphs #graphsToolbar, body.hide-graphs #graphsWrap { display: none !important; }
+    html.nv-mobile .heat { grid-template-columns: 1.8rem repeat(24, 1fr); gap: 1px; }
+    .conn-axis { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-muted); margin-top: 0.25rem; }
+    .conn-tip { font-size: 0.85rem; min-height: 1.3em; margin-top: 0.3rem; color: var(--text-secondary); }
+    .conn-tip b { color: var(--text-primary); }
+    .conn-tip a { color: var(--text-primary); }
+    html.nv-mobile .conn { margin: 0.7rem 1rem 0; }
+    html.nv-mobile .conn-head .control-group { flex: 1 1 100%; }
+    .toolbar-right { display: flex; gap: 0.5rem; margin-left: auto; }
+    .outage-banner { display: none; margin: 0.9rem 1.25rem 0; padding: 0.7rem 1rem; border-radius: 12px; background: var(--critical); color: #fff; }
+    .outage-banner b { font-size: 1.05rem; }
+    .outage-banner .why { font-size: 0.86rem; opacity: 0.95; margin-top: 0.2rem; }
+    .spark { display: block; width: 100%; height: 22px; margin-top: 0.3rem; fill: none; stroke: currentColor; stroke-width: 1.6; opacity: 0.55; }
+    .spark polyline { vector-effect: non-scaling-stroke; }
+    .attention li .grow { flex: 1; }
+    .attention li button { padding: 0.15rem 0.6rem; font-size: 0.78rem; }
+    .recent { margin: 0.8rem 1.25rem 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); padding: 0.6rem 0.9rem; display: none; }
+    .recent h3 { margin: 0 0 0.3rem; font-size: 0.85rem; display: flex; justify-content: space-between; }
+    .recent h3 a { font-weight: 400; font-size: 0.8rem; color: var(--text-secondary); }
+    .recent ul { list-style: none; margin: 0; padding: 0; }
+    .recent li { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.2rem 0; font-size: 0.86rem; }
+    .recent li .t { color: var(--text-muted); font-variant-numeric: tabular-nums; flex: 0 0 5.2rem; }
+    .recent li.warning .ic { color: var(--serious); }
+    .recent li.critical .ic { color: var(--critical); }
+    html.nv-mobile .state-pill { flex: 1 1 100%; }
+    html.nv-mobile .mini { flex: 1 1 calc(50% - 0.7rem); }
+    html.nv-mobile .control-group { flex: 1 1 100%; }
+    html.nv-mobile .control-group select { flex: 1; }
+    html.nv-mobile .dash-toolbar .toolbar-right { margin-left: 0; flex: 1 1 100%; }
+    html.nv-mobile .toolbar-right .menu { flex: 1; }
+    html.nv-mobile .toolbar-right .menu > button { width: 100%; justify-content: center; }
+    html.nv-mobile .toolbar-right .menu-list { left: 0; right: auto; }
+    html.nv-mobile iframe { height: 70vh; min-height: 420px; }
+    html.nv-mobile .brand { font-size: 1rem; }
+    .brand { min-width: 0; } .brand .bn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .brand a.loc { white-space: nowrap; } .topbar-right { flex: 0 0 auto; }
+    html.nv-mobile .topbar-right .hide-sm { display: none; }
+    html.nv-mobile .brand .bn { font-size: 0.95rem; } html.nv-mobile .brand a.loc { margin-left: 0; }
+    html.nv-mobile .layout { display: block; }
+    /* PC monitors: use the width. Attention and recent activity sit side by side, the graphs fill the screen. */
+    .panels { display: flex; flex-wrap: wrap; align-items: flex-start; }
+    .panels > section { flex: 1 1 380px; min-width: 0; }
+    html.nv-desktop .dash-toolbar { position: sticky; top: 57px; z-index: 30; background: var(--page); border-bottom: 1px solid var(--border); }
+    @media (min-width: 1400px) { html.nv-desktop iframe { height: calc(100vh - 125px); min-height: 760px; } }
+    @media (min-width: 1700px) { html.nv-desktop .state-pill { min-width: 240px; } html.nv-desktop .mini { min-width: 150px; } }
+    html.nv-desktop .topbar-inner { max-width: none; }
+
+    .spinner {
+      width: 0.9em; height: 0.9em;
+      border: 2px solid rgba(255,255,255,0.35);
+      border-top-color: currentColor;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: inline-block;
+    }
+    button:not(.danger) .spinner { border: 2px solid var(--border); border-top-color: var(--text-primary); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .modal {
+      display: none; position: fixed; z-index: 9999; inset: 0;
+      background: rgba(0,0,0,0.55); align-items: center; justify-content: center;
+    }
+    .modal.open { display: flex; }
+    .modal-content {
+      background: var(--surface-1); color: var(--text-primary);
+      border: 1px solid var(--border); border-radius: 12px;
+      width: min(560px, 92vw); max-height: 85vh; overflow-y: auto;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    .modal-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 1rem 1.25rem; border-bottom: 1px solid var(--border);
+    }
+    .modal-title { font-size: 1.05rem; font-weight: 600; }
+    .modal-close { cursor: pointer; font-size: 1.4rem; line-height: 1; color: var(--text-secondary); }
+    .modal-close:hover { color: var(--text-primary); }
+    .modal-body { padding: 1.1rem 1.25rem 1.35rem; }
+    .stat-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      gap: 0.6rem; margin-bottom: 1rem;
+    }
+    .stat-tile {
+      background: var(--page); border: 1px solid var(--border); border-radius: 8px;
+      padding: 0.6rem 0.8rem;
+    }
+    .stat-tile .label {
+      color: var(--text-secondary); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.02em;
+    }
+    .stat-tile .value { font-size: 1.2rem; font-weight: 600; margin-top: 0.15rem; font-variant-numeric: tabular-nums; }
+    .stat-tile .value.good { color: var(--good); }
+    .stat-tile .value.warn { color: var(--serious); }
+    .stat-tile .value.crit { color: var(--critical); }
+    .modal-pre {
+      background: var(--page); border: 1px solid var(--border); border-radius: 8px;
+      padding: 0.85rem 1rem; margin: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
+      color: var(--text-secondary); max-height: 40vh; overflow: auto;
+    }
+    .modal-pre.is-error { border-color: var(--critical); color: var(--critical); }
+
+  </style>
+<script src="config.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+// Over HTTPS (Tailscale Serve) the API is published on its own HTTPS port.
+if (window.location.protocol === 'https:') {
+  window.NETMON.apiPort = window.NETMON.httpsApiPort;
+}
+</script>
+<script src="auth.js"></script>
+<script src="icons.js"></script>
+<script src="nav.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><i data-i="wifi"></i> <span class="bn"><span class="hide-sm">Pi </span>Network Monitor</span> <a id="locPill" class="loc" href="locations.html" title="The network this monitor is on now. Click to manage locations." style="display:none"></a></div>
+      <div class="topbar-right">
+        <button class="health-btn" id="healthBtn" style="display:none" onclick="showHealth()"><span class="hdot" id="hdot"></span><span class="hide-sm" id="hlabel">Monitor</span></button>
+        <a class="top-link info-link" id="aboutLink" href="about.html" aria-label="How it works" title="How this monitor works"><i data-i="info"></i></a>
+        <a class="top-link" id="settingsLink" href="settings.html" aria-label="Settings"><i data-i="sliders"></i> <span class="hide-sm">Settings</span></a>
+      </div>
+    </div>
+  </header>
+
+  <div id="locBanner" style="display:none;margin:.6rem 1rem 0;padding:.6rem .9rem;border:1px solid #c98a00;border-radius:10px;font-size:.9rem">
+    <b>New network detected.</b> This location isn't named yet, so alerts and reports can't say where they came from.
+    <a href="locations.html">Name this location &rarr;</a>
+  </div>
+
+  <div class="layout">
+    <nav class="nv-side nv-sticky" id="appNav"></nav>
+
+    <main class="main">
+      <section class="conn" id="conn" aria-label="Connectivity history">
+        <div class="conn-head">
+          <h2>Connectivity</h2>
+          <span class="conn-sum" id="connSummary">Loading…</span>
+          <button id="zoomReset" style="display:none" onclick="resetZoom()"><i data-i="refresh"></i> Reset zoom</button>
+        <div class="control-group">
+          <label for="timeRange">Time Range</label>
+          <select id="timeRange" onchange="resetZoomQuiet(); updateIframe()">
+            <option value="now-1h">Last 1 Hour</option>
+            <option value="now-3h">Last 3 Hours</option>
+            <option value="now-6h">Last 6 Hours</option>
+            <option value="now-24h">Last 24 Hours</option>
+            <option value="now-3d">Last 3 Days</option>
+            <option value="now-7d">Last 7 Days</option>
+            <option value="now-30d">Last 30 Days</option>
+          </select>
+        </div>
+        </div>
+        <div class="conn-bar" id="connBar" role="img" aria-label="Online time in green, outages in red"></div>
+        <div class="conn-axis"><span id="axL"></span><span id="axM"></span><span id="axR">now</span></div>
+        <div class="conn-legend"><span><i class="lg-up"></i>Online</span><span><i class="lg-deg"></i>Degraded</span><span><i class="lg-out"></i>Outage</span><span><i class="lg-gap"></i>No data</span><span><i class="lg-blip"></i>Short drop (faint = one destination only)</span></div>
+        <div class="conn-tip" id="connTip"></div>
+      </section>
+
+      <section class="outage-banner" id="outageBanner" role="alert">
+        <b>Internet is down</b> <span id="outageFor"></span>
+        <div class="why" id="outageWhy"></div>
+      </section>
+
+      <section class="status-strip" aria-live="polite">
+        <div class="state-pill" id="statePill"><div class="big" id="stateText">Checking…</div><div class="sub" id="stateSub"></div></div>
+        <div class="mini" id="miniLat"><div class="n">–</div><div class="l">latency, 24 h trend</div><svg class="spark" viewBox="0 0 100 22" preserveAspectRatio="none"><polyline points=""/></svg></div>
+        <div class="mini" id="miniLoss"><div class="n">–</div><div class="l">packet loss, 24 h</div><svg class="spark" viewBox="0 0 100 22" preserveAspectRatio="none"><polyline points=""/></svg></div>
+        <div class="mini" id="miniDown"><div class="n">–</div><div class="l">download, last test</div></div>
+        <div class="mini" id="miniMos"><div class="n">–</div><div class="l">call quality</div></div>
+        <a class="mini" id="miniAlerts" href="alerts.html"><div class="n">–</div><div class="l">alerts firing</div></a>
+        <a class="mini" id="miniOutage" href="outage_summary.html"><div class="n">–</div><div class="l">last outage</div></a>
+      </section>
+
+      <div class="panels">
+      <section class="attention" id="attention"><h3>Needs attention</h3><ul id="attentionList"></ul></section>
+
+      <section class="recent" id="recent"><h3>Recent activity <a href="timeline.html">Timeline &rarr;</a></h3><ul id="recentList"></ul></section>
+      </div>
+
+
+      <div class="dash-toolbar" id="graphsToolbar">
+        <div class="toolbar-right">
+          <div class="menu" id="snoozeMenu">
+            <button id="snoozeBtn" onclick="toggleMenu('snoozeMenu', event)"><i data-i="moon"></i> <span id="snoozeLabel">Snooze alerts</span> <i data-i="chevron"></i></button>
+            <div class="menu-list">
+              <button onclick="snoozeFor(60)">1 hour</button>
+              <button onclick="snoozeFor(240)">4 hours</button>
+              <button onclick="snoozeFor('tomorrow')">Until tomorrow 7 am</button>
+              <hr>
+              <button onclick="snoozeFor(0)">Resume alerts now</button>
+            </div>
+          </div>
+          <div class="menu" id="runMenu">
+            <button id="runBtn" onclick="toggleMenu('runMenu', event)"><i data-i="play"></i> Run test <i data-i="chevron"></i></button>
+            <div class="menu-list">
+              <button onclick="runTest('speedtest')"><i data-i="play"></i> Speedtest</button>
+              <button onclick="runTest('ping')"><i data-i="signal"></i> Ping</button>
+              <button onclick="runTest('traceroute')"><i data-i="globe"></i> Traceroute</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dashboard-wrap" id="graphsWrap">
+        <iframe id="graphsFrame" title="Graphs" loading="lazy"></iframe>
+      </div>
+      <a class="all-graphs" href="graphs.html">All graphs &rarr;</a>
+
+    </main>
+  </div>
+
+  <div id="modal" class="modal" onclick="if (event.target === this) closeModal()">
+    <div class="modal-content">
+      <div class="modal-header">
+        <span id="modalTitle" class="modal-title"></span>
+        <span class="modal-close" onclick="closeModal()">&times;</span>
+      </div>
+      <div class="modal-body">
+        <div id="modalStats" class="stat-grid"></div>
+        <pre id="modalText" class="modal-pre"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // "Auto" follows the screen width; the choice is remembered in this browser.
+    let lastView = null;
+    function activeView() { return NAV.isMobile() ? 'mobile' : 'desktop'; }
+    function applyDefaultRange() {
+      const view = activeView();
+      if (view !== lastView) {            // only when the layout changes, so a range you picked isn't overridden
+        lastView = view;
+        document.getElementById('timeRange').value = view === 'mobile' ? 'now-6h' : 'now-24h';
+      }
+    }
+    document.addEventListener('nv-view', () => { applyDefaultRange(); updateIframe(); });
+    // The graphs are the Graphs page in a frame. It is told the range here, and the frame grows to fit what it draws.
+    function updateIframe() {
+      const custom = typeof customRange !== 'undefined' && customRange;
+      const span = RANGE_MS[document.getElementById('timeRange').value] || 864e5;
+      const days = (custom ? Date.now() - customRange.from : span) / 864e5;
+      const zoom = custom ? `&from=${Math.round(customRange.from / 1000)}&to=${Math.round(customRange.to / 1000)}` : '';
+      document.getElementById("graphsFrame").src = `graphs.html?embed=1&view=main&days=${+days.toFixed(4)}${zoom}`;
+      refreshConn(lastStatus);
+    }
+    function closeMenus() { document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open')); }
+    function toggleMenu(id, ev) {
+      if (ev) ev.stopPropagation();
+      const m = document.getElementById(id), was = m.classList.contains('open');
+      closeMenus();
+      if (!was) m.classList.add('open');
+    }
+    document.addEventListener('click', closeMenus);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
+    function runTest(action) { closeMenus(); triggerAction(action, document.getElementById('runBtn')); }
+
+    // ---- status strip + "needs attention" card
+    const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+    const getJSON = p => fetch(API + p).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    // Alerts and devices need a login on the LAN. Use the saved login quietly; never pop a prompt from a background refresh.
+    async function getAuthed(p) {
+      const creds = sessionStorage.getItem('monitor_api_creds');
+      if (!creds) throw new Error('auth');
+      const r = await fetch(API + p, { headers: { Authorization: 'Basic ' + creds } });
+      if (r.status === 401) { sessionStorage.removeItem('monitor_api_creds'); throw new Error('auth'); }
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    }
+    function setMini(id, text, cls) { const t = document.getElementById(id); t.className = t.className.replace(/\b(good|warn|bad)\b/g, '').trim() + (cls ? ' ' + cls : ''); t.querySelector('.n').textContent = text; }
+    function ago(date) {
+      const m = Math.max(0, Math.round((Date.now() - date.getTime()) / 60000));
+      return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+    }
+    function dur(sec) { return sec < 90 ? `${Math.round(sec)} s` : sec < 5400 ? `${Math.round(sec / 60)} min` : `${(sec / 3600).toFixed(1)} h`; }
+    function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+    function setSpark(id, vals) {
+      const pl = document.querySelector('#' + id + ' .spark polyline');
+      if (!vals || vals.length < 2) { pl.setAttribute('points', ''); return; }
+      const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+      pl.setAttribute('points', vals.map((v, i) => `${(i / (vals.length - 1) * 100).toFixed(1)},${(20 - (v - lo) / span * 18).toFixed(1)}`).join(' '));
+    }
+    const KIND_ICON = { outage: 'plug', alert: 'bell', resolved: 'ok', new_device: 'monitor', ip_change: 'globe', route_change: 'route', link: 'link',
+                        reboot: 'refresh', power: 'battery', wifi_change: 'signal', backup: 'database', snooze: 'moon', network_change: 'pin', blip: 'zap',
+                        followup: 'call', arp: 'shield', ports: 'unlock' };
+
+    async function refreshStatus() {
+      const pill = document.getElementById('statePill'), banner = document.getElementById('outageBanner');
+      try {
+        const [st, bl] = await Promise.all([getJSON('/report/status'), getJSON('/insights/blips?days=1')]);
+        lastStatus = st; refreshConn(st);
+        pill.className = 'state-pill ' + (st.up === true ? 'up' : st.up === false ? 'down' : '');
+        document.getElementById('stateText').textContent = st.up === true ? 'Internet is up' : st.up === false ? 'Internet is DOWN' : 'No data yet';
+        document.getElementById('stateSub').textContent = st.latency_ms != null ? `${Math.round(st.latency_ms)} ms to the internet` : '';
+        if (st.up === false) {
+          const since = st.down_since ? new Date(st.down_since) : null;
+          document.getElementById('outageFor').textContent = since ? `for ${dur((Date.now() - since.getTime()) / 1000)} (since ${since.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})` : '';
+          const d = st.diagnosis;
+          document.getElementById('outageWhy').textContent = d ? `${d.label ? d.label + ': ' : ''}${d.summary}` : 'Working out where the break is…';
+          banner.style.display = 'block';
+        } else banner.style.display = 'none';
+        setMini('miniLat', st.latency_ms != null ? Math.round(st.latency_ms) + ' ms' : '–', st.latency_ms == null ? '' : st.latency_ms > 150 ? 'bad' : st.latency_ms > 80 ? 'warn' : 'good');
+        const loss = bl.segment_loss && bl.segment_loss.internet;
+        setMini('miniLoss', loss != null ? loss.toFixed(2) + '%' : '–', loss == null ? '' : loss < 1 ? 'good' : loss < 3 ? 'warn' : 'bad');
+      } catch (e) {
+        pill.className = 'state-pill';
+        banner.style.display = 'none';
+        document.getElementById('stateText').textContent = 'Monitor unreachable';
+        document.getElementById('stateSub').textContent = 'Is the Pi on, and are you on the same network?';
+      }
+      refreshLastOutage();
+      refreshHealth();
+      getJSON('/graphs/data?view=strip&days=1').then(d => d.tiles.forEach(t => {
+        const id = { 'Download speed': 'miniDown', 'Call quality': 'miniMos' }[t.label];
+        if (id) setMini(id, t.value, t.state || '');
+      })).catch(() => {});
+      getJSON('/report/spark').then(sp => { setSpark('miniLat', sp.latency); setSpark('miniLoss', sp.loss); }).catch(() => {});
+      refreshAttention();
+    }
+
+    let outageBusy = false;                  // the month's list is the slowest request: never hold up the status, never stack up
+    async function refreshLastOutage() {
+      if (outageBusy) return;
+      outageBusy = true;
+      try {
+        const out = await getJSON('/report/outages?days=30');
+        const last = (out.outages || [])[0];
+        if (last) {
+          const end = new Date(last.end.replace(' UTC', 'Z').replace(' ', 'T'));
+          setMini('miniOutage', ago(end), Date.now() - end.getTime() < 3600e3 ? 'warn' : '');
+          document.querySelector('#miniOutage .l').textContent = `last outage (${dur(last.duration_seconds)})`;
+        } else {
+          setMini('miniOutage', 'None', 'good');
+          document.querySelector('#miniOutage .l').textContent = 'outages, 30 days';
+        }
+      } catch (e) {} finally { outageBusy = false; }
+    }
+
+    // ---- connectivity bar. Layers: green online, amber degraded (loss/latency), grey no data, red outage (from the outage log,
+    // the live one pulses), thin ticks for short drops. Drag across the bar to zoom the bar and the graphs; "Reset zoom" undoes it.
+    const RANGE_MS = { 'now-1h': 3600e3, 'now-3h': 3 * 3600e3, 'now-6h': 6 * 3600e3, 'now-24h': 864e5, 'now-3d': 3 * 864e5, 'now-7d': 7 * 864e5, 'now-30d': 30 * 864e5 };
+    let lastStatus = null, connSegs = [], customRange = null, dragging = false, connSeq = 0, ctxEvents = [];
+    const NOT_A_CAUSE = ['outage', 'alert', 'resolved', 'snooze', 'blip', 'followup', 'ports', 'arp', 'backup', 'recovery'];
+    const parseUtc = t => new Date(t.replace(' UTC', 'Z').replace(' ', 'T')).getTime();
+    function fmtWhen(ms, withDate) {
+      const d = new Date(ms), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      return withDate ? d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + t : t;
+    }
+    function rangeNow() {
+      if (customRange) return { t0: customRange.from, t1: customRange.to };
+      const ms = RANGE_MS[document.getElementById('timeRange').value] || 864e5, now = Date.now();
+      return { t0: now - ms, t1: now };
+    }
+    function resetZoomQuiet() { customRange = null; document.getElementById('zoomReset').style.display = 'none'; }
+    function setZoom(from, to) { customRange = { from, to }; document.getElementById('zoomReset').style.display = ''; updateIframe(); }
+    function resetZoom() { customRange = null; document.getElementById('zoomReset').style.display = 'none'; updateIframe(); }
+    function showSeg(i) {
+      const g = connSegs[i], tip = document.getElementById('connTip');
+      if (!g) return;
+      document.querySelectorAll('#connBar .seg').forEach((el, k) => el.classList.toggle('sel', k === i));
+      const { t0, t1 } = rangeNow(), dated = (t1 - t0) > 864e5;
+      const when = `<b>${esc(fmtWhen(g.s, dated))} – ${g.live ? 'now' : esc(fmtWhen(g.e, dated))}</b> · ${esc(dur((g.e - g.s) / 1000))}`;
+      if (g.kind === 'out') {
+        const before = ctxEvents.filter(e => !NOT_A_CAUSE.includes(e.kind) && e.t * 1000 >= g.s - 10 * 60e3 && e.t * 1000 <= g.s + 60e3);
+        tip.innerHTML = `${when} · outage · ${esc(g.label || 'cause not diagnosed')}` + (g.summary && !g.live ? ` — ${esc(g.summary)}` : '') + ' <a href="outage_summary.html">Details &rarr;</a> <a href="timeline.html">Timeline &rarr;</a>' +
+          (before.length ? `<br><b>Changed just before:</b> ${before.map(e => esc(e.title)).join('; ')}` : '');
+      }
+      else if (g.kind === 'deg') tip.innerHTML = `${when} · degraded: ${g.loss > 2 ? esc(g.loss.toFixed(1)) + '% packet loss' : ''}${g.loss > 2 && g.lat > 150 ? ', ' : ''}${g.lat > 150 ? esc(Math.round(g.lat)) + ' ms latency' : ''} <a href="insights.html">Insights &rarr;</a>`;
+      else if (g.kind === 'gap') tip.innerHTML = `${when} · no data: the monitor recorded nothing (Pi off or collectors stopped, or it was on another network)`;
+      else tip.innerHTML = `<b>${esc(fmtWhen(g.s, dated))}</b> · short drop of ${g.est ? 'about ' : ''}${esc(g.secs)} s` +
+        (g.conf ? ' · confirmed by a second destination' : g.conf === false ? ' · only one destination saw it (probably ping rate-limiting, not counted in reports)' : '') +
+        (g.felt ? ' · a real connection failed too' : g.felt === false ? ' · real connections kept working' : '');
+    }
+    async function refreshConn(st) {
+      if (dragging) return;
+      const seq = ++connSeq, { t0, t1 } = rangeNow(), ms = t1 - t0, now = Date.now();
+      let outs, conn;
+      try {
+        [outs, conn, ctxEvents] = await Promise.all([
+          getJSON('/report/outages?days=' + Math.min(365, (now - t0 + ms) / 864e5)).then(r => r.outages || []),
+          getJSON('/report/connectivity?days=' + Math.max(0.01, (now - t0) / 864e5)).catch(() => ({ buckets: [], blips: [], step_min: 5 })),
+          getAuthed('/events?days=' + (Math.max(1, (now - t0) / 864e5) + 0.1)).then(r => r.events || []).catch(() => [])
+        ]);
+      } catch (e) { document.getElementById('connSummary').textContent = 'Outage history unavailable'; return; }
+      if (seq !== connSeq) return;
+      const all = outs.map(o => ({ kind: 'out', s: parseUtc(o.start), e: parseUtc(o.end), label: o.cause_label, summary: o.cause_summary }));
+      const out = all.filter(o => o.e > t0 && o.s < t1).sort((a, b) => a.s - b.s);
+      if (st && st.up === false && st.down_since && t1 >= now - 60000) out.push({ kind: 'out', s: new Date(st.down_since).getTime(), e: now, live: true, label: st.diagnosis && st.diagnosis.label, summary: st.diagnosis && st.diagnosis.summary });
+      const clip = g => Math.max(0, Math.min(g.e, t1) - Math.max(g.s, t0));
+      const down = out.reduce((a, g) => a + clip(g), 0);
+      const priorDown = all.reduce((a, g) => a + Math.max(0, Math.min(g.e, t0) - Math.max(g.s, t0 - ms)), 0);
+      // degraded / no-data runs from the coarse buckets
+      const step = (conn.step_min || 5) * 60000, have = new Map((conn.buckets || []).map(b => [Date.parse(b.t), b]));
+      const runs = [];
+      for (let k = Math.floor(t0 / step) * step; k < t1; k += step) {
+        const s = Math.max(k, t0), e = Math.min(k + step, t1), b = have.get(k);
+        let kind = null, info = {};
+        if (!b) { if (k + step <= now) kind = 'gap'; }
+        else if ((b.loss || 0) > 2 || (b.lat || 0) > 150) { kind = 'deg'; info = { loss: b.loss || 0, lat: b.lat || 0 }; }
+        if (!kind) continue;
+        const last = runs[runs.length - 1];
+        if (last && last.kind === kind && last.e >= s) { last.e = e; last.loss = Math.max(last.loss || 0, info.loss || 0); last.lat = Math.max(last.lat || 0, info.lat || 0); }
+        else runs.push({ kind, s, e, ...info });
+      }
+      const ticks = (conn.blips || []).map(b => ({ kind: 'blip', s: b.t * 1000, e: b.t * 1000 + 1000, secs: b.s, conf: b.c, felt: b.f, est: b.e })).filter(b => b.s >= t0 && b.s <= t1);
+      connSegs = [...runs.filter(r => r.kind === 'gap'), ...runs.filter(r => r.kind === 'deg'), ...out, ...ticks];
+      const pct = v => Math.max(0, Math.min(100, (v - t0) / ms * 100));
+      document.getElementById('connBar').innerHTML = connSegs.map((g, i) =>
+        `<div class="seg ${g.kind}${g.live ? ' live' : ''}${g.kind === 'blip' && g.conf === false ? ' weak' : ''}" tabindex="0" data-i="${i}" style="left:${pct(g.s).toFixed(3)}%;width:${Math.max(0, pct(g.e) - pct(g.s)).toFixed(3)}%" aria-label="${g.kind} ${esc(fmtWhen(g.s, ms > 864e5))}"></div>`).join('');
+      const degMs = runs.filter(r => r.kind === 'deg').reduce((a, g) => a + (g.e - g.s), 0), gapMs = runs.filter(r => r.kind === 'gap').reduce((a, g) => a + (g.e - g.s), 0);
+      const parts = [out.length ? `${out.length} outage${out.length > 1 ? 's' : ''} · ${dur(down / 1000)} down · ${(100 * (1 - down / ms)).toFixed(2)}% uptime` : 'No outages · 100% uptime'];
+      if (degMs) parts.push(`${dur(degMs / 1000)} degraded`);
+      if (gapMs) parts.push(`${dur(gapMs / 1000)} no data`);
+      if (!customRange && ms >= 3 * 3600e3) parts.push(`previous period ${(100 * (1 - priorDown / ms)).toFixed(2)}%`);
+      document.getElementById('connSummary').textContent = customRange ? `Zoomed · ${parts.join(' · ')}` : parts.join(' · ');
+      const dated = ms > 864e5 || new Date(t0).toDateString() !== new Date(t1).toDateString();
+      document.getElementById('axL').textContent = fmtWhen(t0, dated);
+      document.getElementById('axM').textContent = fmtWhen(t0 + ms / 2, dated);
+      document.getElementById('axR').textContent = customRange ? fmtWhen(t1, dated) : 'now';
+      const lastOut = connSegs.map(g => g.kind).lastIndexOf('out');
+      document.getElementById('connTip').textContent = connSegs.length ? 'Hover or tap a block for details. Drag across the bar to zoom.' : '';
+      if (lastOut >= 0) showSeg(lastOut);
+    }
+    (function () {
+      const bar = document.getElementById('connBar');
+      const pick = e => { const el = e.target.closest('.seg'); if (el) showSeg(+el.dataset.i); };
+      bar.addEventListener('mouseover', pick); bar.addEventListener('focusin', pick); bar.addEventListener('click', pick);
+      let x0 = null, sel = null;
+      const frac = e => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+      bar.addEventListener('pointerdown', e => { if (e.button) return; x0 = frac(e); });
+      bar.addEventListener('pointermove', e => {
+        if (x0 === null) return;
+        const x = frac(e);
+        if (!dragging && Math.abs(x - x0) * bar.clientWidth > 6) {
+          dragging = true; bar.setPointerCapture(e.pointerId);
+          sel = document.createElement('div'); sel.className = 'conn-sel'; bar.appendChild(sel);
+        }
+        if (dragging) { sel.style.left = Math.min(x, x0) * 100 + '%'; sel.style.width = Math.abs(x - x0) * 100 + '%'; }
+      });
+      const end = e => {
+        if (x0 === null) return;
+        const a = x0, b = frac(e), was = dragging;
+        x0 = null; dragging = false;
+        if (sel) { sel.remove(); sel = null; }
+        if (was) {
+          const { t0, t1 } = rangeNow(), lo = Math.min(a, b), hi = Math.max(a, b);
+          if ((hi - lo) * (t1 - t0) >= 60000) setZoom(t0 + lo * (t1 - t0), t0 + hi * (t1 - t0)); else refreshConn(lastStatus);
+        }
+      };
+      bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+    })();
+
+    // ---- monitor health: a dot in the top bar goes red when a service or timer has stopped or data stopped arriving
+    let lastHealth = null;
+    async function refreshHealth() {
+      const btn = document.getElementById('healthBtn');
+      try {
+        const h = await getAuthed('/health/services');
+        lastHealth = h; btn.style.display = '';
+        document.getElementById('hdot').className = 'hdot ' + (h.ok ? 'ok' : 'bad');
+        document.getElementById('hlabel').textContent = h.ok ? 'Healthy' : `${h.problems.length} issue${h.problems.length > 1 ? 's' : ''}`;
+        btn.title = h.ok ? `All ${h.checked} monitor services are running` : h.problems.map(p => `${p.unit}: ${p.problem}`).join('\n');
+      } catch (e) { btn.style.display = 'none'; }
+    }
+    function showHealth() {
+      const h = lastHealth; if (!h) return;
+      showModal('health', h.ok ? `All ${h.checked} monitor services are running and data is arriving.` : h.problems.map(p => `• ${p.unit}: ${p.problem}`).join('\n') + '\n\nTry Settings > This Pi > Restart monitor services. Details are on the Monitor Health page.', !h.ok);
+    }
+
+    let trendsAt = 0, trendsData = [];
+    let snoozeUntil = null;
+    const clock = secs => new Date(secs * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    function updateSnoozeUI() {
+      const on = snoozeUntil && snoozeUntil * 1000 > Date.now();
+      document.getElementById('snoozeLabel').textContent = on ? 'Snoozed until ' + clock(snoozeUntil) : 'Snooze alerts';
+    }
+    async function snoozeFor(minutes) {
+      closeMenus();
+      if (minutes === 'tomorrow') {
+        const t = new Date(); t.setHours(7, 0, 0, 0); if (t <= new Date()) t.setDate(t.getDate() + 1);
+        minutes = Math.ceil((t - new Date()) / 60000);
+      }
+      try {
+        const r = await authedFetch(`${API}/alerts/snooze`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ minutes }) });
+        if (r && r.ok) snoozeUntil = (await r.json()).snooze_until;
+      } catch (e) {}
+      updateSnoozeUI(); refreshAttention();
+    }
+    async function ackAlert(id) {
+      try {
+        await authedFetch(`${API}/alerts/ack/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      } catch (e) {}
+      refreshAttention();
+    }
+
+    async function refreshAttention() {
+      const items = [];
+      try {
+        const a = await getAuthed('/alerts');
+        snoozeUntil = a.snooze_until || null; updateSnoozeUI();
+        const firing = a.rules.filter(r => r.status === 'firing');
+        const crit = firing.some(r => r.severity === 'critical');
+        setMini('miniAlerts', String(firing.length), firing.length === 0 ? 'good' : crit ? 'bad' : 'warn');
+        NAV.setBadge('alerts', firing.length, crit);
+        if (snoozeUntil && snoozeUntil * 1000 > Date.now()) items.push(`<span class="grow">Notifications are snoozed until ${esc(clock(snoozeUntil))}.</span><button onclick="snoozeFor(0)">Resume</button>`);
+        for (const r of firing.filter(r => !r.acked)) items.push(`<span class="grow"><span class="sev-${esc(r.severity)}">${esc(r.name)}</span> <a href="alerts.html">details</a></span><button title="Stop repeat reminders until it clears" data-id="${esc(r.id)}" onclick="ackAlert(this.dataset.id)">Acknowledge</button>`);
+      } catch (e) {
+        setMini('miniAlerts', e.message === 'auth' ? 'Sign in' : '–', '');
+        if (e.message === 'auth' && !document.getElementById('miniAlerts').dataset.bound) {
+          const el = document.getElementById('miniAlerts'); el.dataset.bound = 1;
+          el.addEventListener('click', ev => { if (el.querySelector('.n').textContent === 'Sign in') { ev.preventDefault(); if (getAuthHeader()) refreshAttention(); } });
+        }
+      }
+      try {
+        if (Date.now() - trendsAt > 30 * 60e3) { trendsData = (await getJSON('/insights/trends')).trends || []; trendsAt = Date.now(); }
+        for (const t of trendsData) items.push(`<span class="grow">${esc(t.text)}</span><a href="insights.html">Insights</a>`);
+      } catch (e) {}
+      try {
+        const d = await getAuthed('/devices');
+        NAV.setBadge('devices', d.unknown, false);
+        if (d.unknown > 0) items.push(`<span class="grow">${d.unknown} unfamiliar device${d.unknown > 1 ? 's' : ''} on the network</span><a href="devices.html">Review</a>`);
+      } catch (e) {}
+      const box = document.getElementById('attention');
+      box.style.display = items.length ? 'block' : 'none';
+      document.getElementById('attentionList').innerHTML = items.map(i => `<li>${i}</li>`).join('');
+      refreshRecent();
+    }
+
+    async function refreshRecent() {
+      const box = document.getElementById('recent');
+      try {
+        const ev = (await getAuthed('/events?days=1')).events.slice(0, 5);
+        box.style.display = ev.length ? 'block' : 'none';
+        document.getElementById('recentList').innerHTML = ev.map(e => {
+          const d = new Date(e.t * 1000), sameDay = d.toDateString() === new Date().toDateString();
+          const when = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (sameDay ? '' : ' ' + d.toLocaleDateString([], { weekday: 'short' }));
+          return `<li class="${esc(e.severity || '')}"><span class="t">${esc(when)}</span>${icon(KIND_ICON[e.kind] || 'dot')}<span>${esc(e.title)}</span></li>`;
+        }).join('');
+      } catch (e) { box.style.display = 'none'; }
+    }
+
+    // Which sections to show is chosen on the Settings page.
+    const CARDS = ['conn', 'strip', 'attention', 'recent', 'graphs'];
+    const hiddenCards = () => { try { return JSON.parse(localStorage.getItem('netmon_hidden') || '[]'); } catch (e) { return []; } };
+    function applyCustomize() { const h = hiddenCards(); CARDS.forEach(id => document.body.classList.toggle('hide-' + id, h.includes(id))); }
+    window.addEventListener('pageshow', applyCustomize);
+    window.nvRefresh = () => { refreshStatus(); updateIframe(); };
+
+    function getAuthHeader(forceReprompt) {
+      let creds = sessionStorage.getItem('monitor_api_creds');
+      if (!creds || forceReprompt) {
+        const user = prompt('Monitor API username:', 'admin');
+        if (!user) return null;
+        const pass = prompt('Monitor API password:');
+        if (pass === null) return null;
+        creds = btoa(`${user}:${pass}`);
+        sessionStorage.setItem('monitor_api_creds', creds);
+      }
+      return `Basic ${creds}`;
+    }
+
+    async function triggerAction(action, btn) {
+      const url = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}/run/${action}`;
+
+      if (btn) {
+        if (btn.disabled) return; // already running, ignore repeat clicks
+        btn.disabled = true;
+        btn.dataset.originalText = btn.innerHTML;
+        btn.innerHTML = `<span class="spinner"></span> Running…`;
+      }
+
+      try {
+        let response = await fetch(url);
+        if (response.status === 401) response = await authedFetch(url);     // on the LAN these need the login (not over Tailscale)
+        if (!response) return;                                              // login prompt cancelled
+        if (response.status === 401) {
+          showModal(action, 'Authentication failed.', true);
+          return;
+        }
+        const result = await response.json();
+        const output = result.output || JSON.stringify(result, null, 2);
+        const isError = result.status === 'error' || /^Error:/i.test(String(output).trim());
+        showModal(action, output, isError);
+      } catch (err) {
+        showModal(action, String(err), true);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = btn.dataset.originalText;
+        }
+      }
+    }
+    const ACTION_META = {
+      speedtest:     { icon: 'play', label: 'Speedtest' },
+      ping:          { icon: 'signal', label: 'Ping' },
+      traceroute:    { icon: 'globe', label: 'Traceroute' },
+      health:        { icon: 'activity', label: 'Monitor health', plain: true },
+    };
+
+    // Pulls the headline numbers out of each CLI tool's raw text output so the
+    // popup can show glanceable stat tiles instead of just a wall of text.
+    function parseStats(action, output) {
+      if (action === 'speedtest') {
+        const dl = output.match(/Download:\s*([\d.]+)\s*Mbps/);
+        const ul = output.match(/Upload:\s*([\d.]+)\s*Mbps/);
+        const lat = output.match(/Idle Latency:\s*([\d.]+)\s*ms/);
+        const loss = output.match(/Packet Loss:\s*([\d.]+)%/);
+        if (!dl && !ul) return null;
+        const stats = [];
+        if (dl) stats.push({ label: 'Download', value: `${dl[1]} Mbps` });
+        if (ul) stats.push({ label: 'Upload', value: `${ul[1]} Mbps` });
+        if (lat) stats.push({ label: 'Latency', value: `${lat[1]} ms` });
+        if (loss) stats.push({ label: 'Packet Loss', value: `${loss[1]}%`, cls: parseFloat(loss[1]) > 0 ? 'warn' : 'good' });
+        return stats;
+      }
+      if (action === 'ping') {
+        const loss = output.match(/([\d.]+)% packet loss/);
+        const rtt = output.match(/=\s*([\d.]+)\/([\d.]+)\/([\d.]+)\/[\d.]+ ms/);
+        if (!loss && !rtt) return null;
+        const stats = [];
+        if (loss) stats.push({ label: 'Packet Loss', value: `${loss[1]}%`, cls: parseFloat(loss[1]) > 0 ? 'warn' : 'good' });
+        if (rtt) {
+          stats.push({ label: 'Min RTT', value: `${rtt[1]} ms` });
+          stats.push({ label: 'Avg RTT', value: `${rtt[2]} ms` });
+          stats.push({ label: 'Max RTT', value: `${rtt[3]} ms` });
+        }
+        return stats;
+      }
+      if (action === 'traceroute') {
+        const hops = output.split('\n').filter(l => /^\s*\d+\s/.test(l)).length;
+        return hops ? [{ label: 'Hops', value: hops }] : null;
+      }
+      return null;
+    }
+
+    function showModal(action, output, isError) {
+      const meta = ACTION_META[action] || { icon: 'dot', label: action };
+      document.getElementById('modalTitle').innerHTML =
+        `${icon(meta.icon)} ${esc(meta.label)}${meta.plain ? '' : (isError ? ' Failed' : ' Result')}`;
+
+      const statsEl = document.getElementById('modalStats');
+      statsEl.innerHTML = '';
+      const stats = isError ? null : parseStats(action, output);
+      statsEl.style.display = stats ? 'grid' : 'none';
+      if (stats) {
+        for (const s of stats) {
+          const tile = document.createElement('div');
+          tile.className = 'stat-tile';
+          tile.innerHTML = `<div class="label">${s.label}</div><div class="value ${s.cls || ''}">${s.value}</div>`;
+          statsEl.appendChild(tile);
+        }
+      }
+
+      const textEl = document.getElementById('modalText');
+      textEl.textContent = output;
+      textEl.classList.toggle('is-error', !!isError);
+
+      document.getElementById('modal').classList.add('open');
+    }
+
+    function closeModal() {
+      document.getElementById('modal').classList.remove('open');
+    }
+
+    // Asks for the API login when needed, and once more if the saved one is refused.
+    async function authedFetch(url, options, retrying) {
+      const auth = getAuthHeader(!!retrying);
+      if (!auth) return null; // user cancelled the credential prompt
+      const headers = { ...((options && options.headers) || {}), Authorization: auth };
+      const response = await fetch(url, { ...options, headers });
+      if (response.status === 401 && !retrying) {
+        sessionStorage.removeItem('monitor_api_creds');
+        return authedFetch(url, options, true);
+      }
+      return response;
+    }
+
+    async function loadLocation() {
+      try {
+        const d = await (await fetch(`${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}/network/list`)).json();
+        const cur = d.networks.find(n => n.is_current); if (!cur) return;
+        const pill = document.getElementById('locPill'); pill.innerHTML = icon('pin') + ' ' + esc(cur.label); pill.style.display = '';
+        document.getElementById('locBanner').style.display = (cur.label === cur.id) ? '' : 'none';
+      } catch (e) {}
+    }
+    window.onload = () => {
+      loadLocation();
+      applyDefaultRange();
+      updateIframe();
+      applyCustomize();
+      refreshStatus();
+      setInterval(refreshStatus, 30000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStatus(); });
+    };
+  </script>
+</body>
+</html>

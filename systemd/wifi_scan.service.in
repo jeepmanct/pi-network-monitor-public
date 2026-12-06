@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: Wi-Fi airspace survey
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/wifi_scan.py
+TimeoutStartSec=90

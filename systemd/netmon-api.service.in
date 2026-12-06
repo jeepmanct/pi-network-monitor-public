@@ -1,0 +1,12 @@
+[Unit]
+Description=Pi Network Monitor: control-panel API
+After=network-online.target
+
+[Service]
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/monitor_api.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: hop-by-hop route monitoring
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/path_monitor.py
+TimeoutStartSec=180

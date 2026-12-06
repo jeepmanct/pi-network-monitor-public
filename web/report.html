@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Report &amp; Export</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page:            #f9f9f7;
+    --surface-1:       #fcfcfb;
+    --text-primary:    #0b0b0b;
+    --text-secondary:  #52514e;
+    --text-muted:      #898781;
+    --gridline:        #e1e0d9;
+    --baseline:        #c3c2b7;
+    --border:          rgba(11,11,11,0.10);
+    --series-1:        #2a78d6;
+    --series-1-wash:   rgba(42,120,214,0.10);
+    --good:            #0ca30c;
+    --warning:         #fab219;
+    --serious:         #ec835a;
+    --critical:        #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page:            #0d0d0d;
+      --surface-1:       #1a1a19;
+      --text-primary:    #ffffff;
+      --text-secondary:  #c3c2b7;
+      --text-muted:      #898781;
+      --gridline:        #2c2c2a;
+      --baseline:        #383835;
+      --border:          rgba(255,255,255,0.10);
+      --series-1:        #3987e5;
+      --series-1-wash:   rgba(57,135,229,0.14);
+      --good:            #0ca30c;
+      --warning:         #fab219;
+      --serious:         #ec835a;
+      --critical:        #e66767;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page:            #0d0d0d;
+    --surface-1:       #1a1a19;
+    --text-primary:    #ffffff;
+    --text-secondary:  #c3c2b7;
+    --text-muted:      #898781;
+    --gridline:        #2c2c2a;
+    --baseline:        #383835;
+    --border:          rgba(255,255,255,0.10);
+    --series-1:        #3987e5;
+    --series-1-wash:   rgba(57,135,229,0.14);
+    --good:            #0ca30c;
+    --warning:         #fab219;
+    --serious:         #ec835a;
+    --critical:        #e66767;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+
+  header.top {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border); margin-bottom: 1.5rem;
+  }
+  h1 { font-size: 1.35rem; margin: 0; }
+  .subtitle { color: var(--text-secondary); font-size: 0.85rem; margin-top: 0.15rem; }
+
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 0.5rem;
+    padding: 0.4rem 0.85rem; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--surface-1); font-size: 0.9rem; font-weight: 600;
+  }
+  .status-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--text-muted); }
+  .status-dot.up { background: var(--good); }
+  .status-dot.down { background: var(--critical); }
+  .status-meta { color: var(--text-secondary); font-weight: 400; font-size: 0.8rem; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1.5rem; }
+  .controls select, .controls button {
+    font: inherit; font-size: 0.88rem; padding: 0.45rem 0.75rem; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+    cursor: pointer;
+  }
+  .controls button.primary { background: var(--series-1); color: #fff; border-color: transparent; }
+  .controls .spacer { flex: 1; }
+
+  .stat-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 0.75rem; margin-bottom: 2rem;
+  }
+  .stat-tile {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+    padding: 0.9rem 1rem;
+  }
+  .stat-tile .label { color: var(--text-secondary); font-size: 0.78rem; }
+  .stat-tile .value { font-size: 1.5rem; font-weight: 600; margin-top: 0.2rem; }
+  .stat-tile .value.warn { color: var(--serious); }
+  .stat-tile .value.crit { color: var(--critical); }
+
+  section { margin-bottom: 2.25rem; }
+  h2 { font-size: 1rem; margin: 0 0 0.15rem; }
+  .section-caption { color: var(--text-secondary); font-size: 0.82rem; margin-bottom: 0.75rem; }
+
+  .chart-card {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1rem; margin-bottom: 1rem; position: relative;
+  }
+  .chart-card svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart-foot { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 0.75rem; margin-top: 0.35rem; }
+  .chart-tooltip {
+    position: absolute; pointer-events: none; background: var(--text-primary); color: var(--page);
+    font-size: 0.75rem; padding: 0.3rem 0.5rem; border-radius: 6px; transform: translate(-50%, -115%);
+    white-space: nowrap; opacity: 0; transition: opacity 0.08s;
+  }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+  thead th {
+    text-align: left; color: var(--text-secondary); font-weight: 600; font-size: 0.75rem;
+    text-transform: uppercase; letter-spacing: 0.02em; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border);
+  }
+  tbody td { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--gridline); font-variant-numeric: tabular-nums; }
+  tbody tr:last-child td { border-bottom: none; }
+  .duration-cell.warn { color: var(--serious); font-weight: 600; }
+  .duration-cell.crit { color: var(--critical); font-weight: 600; }
+  .empty-state { color: var(--text-muted); font-size: 0.88rem; padding: 1.5rem; text-align: center; }
+
+  a { color: var(--series-1); }
+  .jump { margin: -0.8rem 0 1rem; font-size: 0.85rem; }
+  #evidenceMsg:empty { display: none; }
+  #provider { scroll-margin-top: 0.6rem; }
+  #creditH { width: 4.5rem; font: inherit; padding: 0.25rem 0.4rem; border-radius: 6px; border: 1px solid var(--border); background: var(--page); color: var(--text-primary); }
+  textarea { width: 100%; min-height: 17rem; font: inherit; font-size: 0.85rem; line-height: 1.45; padding: 0.7rem 0.8rem; border-radius: 8px; border: 1px solid var(--border); background: var(--page); color: var(--text-primary); resize: vertical; }
+  #outageTableWrap { overflow-x: auto; }
+
+  footer.note {
+    color: var(--text-muted); font-size: 0.78rem; border-top: 1px solid var(--border);
+    padding-top: 1rem; margin-top: 2rem; line-height: 1.5;
+  }
+
+  @media print {
+    .controls, .status-meta button, .jump, #provider, #evidenceMsg { display: none !important; }
+    body { background: #fff; }
+    .chart-card, .stat-tile { break-inside: avoid; border-color: #ccc; }
+  }
+</style>
+<script src="config.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+// Over HTTPS (Tailscale Serve) the API is published on its own HTTPS port.
+if (window.location.protocol === 'https:') {
+  window.NETMON.apiPort = window.NETMON.httpsApiPort;
+}
+</script>
+<script src="auth.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div>
+      <h1>Report &amp; Export</h1>
+      <div class="subtitle">The outage log and connection figures, to save, print or send to your provider. Service-credit (SLA) sums are on <a href="locations.html">Locations</a>.</div>
+    </div>
+    <div class="status-pill" id="statusPill">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Checking&hellip;</span>
+      <span class="status-meta" id="statusMeta"></span>
+    </div>
+  </header>
+
+  <div class="controls">
+    <label for="rangeSelect" style="font-size:0.85rem;color:var(--text-secondary);">Range:</label>
+    <select id="rangeSelect">
+      <option value="1">Last 24 hours</option>
+      <option value="7" selected>Last 7 days</option>
+      <option value="30">Last 30 days</option>
+      <option value="90">Last 90 days</option>
+      <option value="365">Last 12 months</option>
+    </select>
+    <button id="refreshBtn">Refresh</button>
+    <div class="spacer"></div>
+    <button id="evidenceBtn" title="A dated PDF of outages, speeds against your plan and how they were measured, for the range chosen">Evidence PDF</button>
+    <button id="exportCsvBtn">Export outage CSV</button>
+    <button class="primary" id="printBtn">Print / Save PDF</button>
+  </div>
+
+  <div class="section-caption" id="evidenceMsg" role="status"></div>
+  <p class="jump"><a href="#provider">Message for your provider &darr;</a></p>
+
+  <div class="stat-grid" id="statGrid"></div>
+
+  <section>
+    <h2>Latency</h2>
+    <div class="section-caption">Round-trip ping time to 8.8.8.8. Dashed reference line marks the excess-latency threshold (100&nbsp;ms).</div>
+    <div class="chart-card" id="latencyChart"></div>
+  </section>
+
+  <section>
+    <h2>Packet loss</h2>
+    <div class="section-caption">Share of pings lost per 5-minute sample.</div>
+    <div class="chart-card" id="lossChart"></div>
+  </section>
+
+  <section>
+    <h2>Jitter</h2>
+    <div class="section-caption">Variation in ping latency (standard deviation across a 5-ping sample).</div>
+    <div class="chart-card" id="jitterChart"></div>
+  </section>
+
+  <section>
+    <h2>Outage log</h2>
+    <div class="section-caption" id="outageCaption"></div>
+    <div id="outageTableWrap"></div>
+  </section>
+
+  <section id="provider">
+    <h2>Send to your provider</h2>
+    <div class="section-caption">A ready-written message about the last 30 days. Attach the Evidence PDF from the buttons at the top. Check your provider's actual terms before asking for a credit.</div>
+    <div class="chart-card">
+      <div class="section-caption" id="creditBox"></div>
+      <label class="section-caption">Credit threshold: <input type="number" id="creditH" min="1" max="720"> hours of downtime in a month</label>
+      <textarea id="reportText" readonly aria-label="Message for your provider">Loading&hellip;</textarea>
+      <div class="controls" style="margin:0.6rem 0 0">
+        <button class="primary" id="copyBtn">Copy text</button>
+        <button id="sendReportBtn" title="Emails the monitor's current report to the address in Settings">Email me the last 24 hours</button>
+        <span class="section-caption" id="providerMsg" role="status" style="margin:0"></span>
+      </div>
+      <div class="section-caption" style="margin:0.6rem 0 0">Keep track of the case on <a href="incidents.html">Incidents</a>. On the phone to them now? Use <a href="call.html">Support Call</a>. The fuller evidence text without IP addresses is on <a href="outage_summary.html">Outage Summary</a>.</div>
+    </div>
+  </section>
+
+  <footer class="note">
+    Generated by a Raspberry Pi running continuous ICMP ping checks (~every 60s) and periodic jitter/packet-loss/traceroute
+    sampling (~every 5 min), stored in InfluxDB. Outage duration is measured from the last successful ping before failure
+    to the first successful ping after recovery; brief outages shorter than one check interval may not be captured.
+    Times shown are this device's local time; the CSV export is in UTC. Report generated <span id="genTime"></span>.
+  </footer>
+
+</div>
+
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const isDark = () => (document.documentElement.getAttribute('data-theme') === 'dark') ||
+  (!document.documentElement.hasAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+function fmtDuration(seconds) {
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  const m = Math.floor(seconds / 60), s = Math.round(seconds % 60);
+  if (m < 60) return `${m}m ${s}s`;
+  const h = Math.floor(m / 60), rm = m % 60;
+  if (h < 24) return `${h}h ${rm}m`;
+  const d = Math.floor(h / 24), rh = h % 24;
+  return `${d}d ${rh}h`;
+}
+function fmtNum(v, digits = 1) {
+  return (v === null || v === undefined) ? '—' : Number(v).toFixed(digits);
+}
+
+async function fetchJSON(path) {
+  const res = await fetch(`${API}${path}`);
+  if (!res.ok) throw new Error(`${path} -> ${res.status}`);
+  return res.json();
+}
+
+async function refreshStatus() {
+  try {
+    const s = await fetchJSON('/report/status');
+    const dot = document.getElementById('statusDot');
+    const text = document.getElementById('statusText');
+    const meta = document.getElementById('statusMeta');
+    dot.className = 'status-dot ' + (s.up ? 'up' : 'down');
+    text.textContent = s.up ? 'Network up' : 'Network down';
+    meta.textContent = s.latency_ms != null ? `${fmtNum(s.latency_ms)} ms` : '';
+  } catch (e) {
+    document.getElementById('statusText').textContent = 'Status unavailable';
+  }
+}
+
+function renderStats(summary) {
+  const uptimeClass = summary.uptime_pct >= 99.9 ? '' : (summary.uptime_pct >= 99 ? 'warn' : 'crit');
+  const tiles = [
+    { label: 'Uptime', value: summary.uptime_pct != null ? `${fmtNum(summary.uptime_pct, 2)}%` : '—', cls: uptimeClass },
+    { label: 'Total downtime', value: fmtDuration(summary.total_downtime_seconds || 0), cls: summary.total_downtime_seconds > 0 ? 'warn' : '' },
+    { label: 'Outage count', value: summary.outage_count ?? '—', cls: summary.outage_count > 0 ? 'warn' : '' },
+    { label: 'Avg latency', value: summary.avg_latency_ms != null ? `${fmtNum(summary.avg_latency_ms)} ms` : '—' },
+    { label: 'Max latency', value: summary.max_latency_ms != null ? `${fmtNum(summary.max_latency_ms)} ms` : '—', cls: summary.max_latency_ms > 200 ? 'crit' : (summary.max_latency_ms > 100 ? 'warn' : '') },
+    { label: 'Avg jitter', value: summary.avg_jitter_ms != null ? `${fmtNum(summary.avg_jitter_ms)} ms` : '—' },
+    { label: 'Avg packet loss', value: summary.avg_packet_loss_percent != null ? `${fmtNum(summary.avg_packet_loss_percent)}%` : '—', cls: summary.avg_packet_loss_percent > 2 ? 'warn' : '' },
+  ];
+  document.getElementById('statGrid').innerHTML = tiles.map(t => `
+    <div class="stat-tile">
+      <div class="label">${t.label}</div>
+      <div class="value ${t.cls || ''}">${t.value}</div>
+    </div>
+  `).join('');
+}
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// Router lines need a sign-in (none over Tailscale). This never asks for one: without it the column is simply left out.
+async function fetchRouter(days) {
+  try {
+    const creds = sessionStorage.getItem('monitor_api_creds');
+    if (!creds) return null;
+    const r = await fetch(`${API}/router-log/events?days=${days}`, { headers: { Authorization: `Basic ${creds}` } });
+    return r.ok ? await r.json() : null;
+  } catch (e) { return null; }
+}
+
+// The router's internet-link lines from shortly before an outage until shortly after it.
+function routerSaid(o, router) {
+  const ts = s => Date.parse(s.replace(' UTC', 'Z').replace(' ', 'T')) / 1000;
+  const a = ts(o.start) - router.before_s, b = ts(o.end) + router.after_s;
+  const found = router.events.filter(e => e.type === 'wan' && e.t >= a && e.t <= b);
+  if (!found.length) return '<span style="color:var(--text-muted)">–</span>';
+  return [...new Set(found.map(e => e.text))].slice(0, 3).map(esc).join('<br>');
+}
+
+// The API sends "YYYY-MM-DD HH:MM:SS UTC"; show it in local time, as the Timeline does.
+function localTime(s) {
+  const d = new Date(s.replace(' UTC', 'Z').replace(' ', 'T'));
+  const p = n => String(n).padStart(2, '0');
+  return isNaN(d) ? esc(s) : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function renderOutages(days, outages, router) {
+  const withRouter = !!(router && router.events.some(e => e.type === 'wan'));
+  document.getElementById('outageCaption').textContent =
+    outages.length ? `${outages.length} outage${outages.length === 1 ? '' : 's'} in the selected range, most recent first.`
+                    : `No outages recorded in the selected range.`;
+  const wrap = document.getElementById('outageTableWrap');
+  if (!outages.length) {
+    wrap.innerHTML = `<div class="empty-state">No downtime recorded — nothing to show.</div>`;
+    return;
+  }
+  const rows = outages.map(o => {
+    const cls = o.duration_seconds >= 300 ? 'crit' : (o.duration_seconds >= 60 ? 'warn' : '');
+    const why = o.cause_label ? `<span title="${(o.cause_summary || '').replace(/"/g, '&quot;')}">${o.cause_label}</span>` : '<span style="color:var(--text-muted)">–</span>';
+    return `<tr><td>${localTime(o.start)}</td><td>${localTime(o.end)}</td><td class="duration-cell ${cls}">${fmtDuration(o.duration_seconds)}</td><td>${o.offline_seconds ? (o.drop_lengths_estimated ? 'about ' : '') + fmtDuration(o.offline_seconds) : '–'}</td><td>${o.longest_drop_seconds ? (o.drop_lengths_estimated ? 'about ' : '') + fmtDuration(o.longest_drop_seconds) : '–'}</td><td>${why}</td>${withRouter ? `<td>${routerSaid(o, router)}</td>` : ''}</tr>`;
+  }).join('');
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>Start</th><th>End</th><th>Duration</th><th title="Total time lost, measured once a second">Offline (per second)</th><th title="Longest drop with no reply at all">Longest unbroken</th><th>Likely cause</th>${withRouter ? '<th title="Internet-link lines the router logged around the outage. A dash means none is stored, not that nothing happened.">Router said</th>' : ''}</tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    ${outages.some(o => o.drop_lengths_estimated) ? '<div class="section-caption">"About" marks per-second figures that include a corrected estimate, mostly an upper limit.</div>' : ''}
+    ${withRouter ? '<div class="section-caption">"Router said" covers only the period for which router lines are stored (30 days at most). A dash does not mean nothing happened.</div>' : ''}
+  `;
+}
+
+// Minimal single-series SVG line chart with hover crosshair + tooltip.
+function renderLineChart(containerId, points, opts) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = '';
+  if (!points.length) {
+    el.innerHTML = `<div class="empty-state">No data in this range.</div>`;
+    return;
+  }
+  const dark = isDark();
+  const seriesColor = dark ? '#3987e5' : '#2a78d6';
+  const washColor = dark ? 'rgba(57,135,229,0.14)' : 'rgba(42,120,214,0.10)';
+  const gridColor = dark ? '#2c2c2a' : '#e1e0d9';
+  const mutedColor = '#898781';
+  const thresholdColor = dark ? '#ec835a' : '#ec835a';
+
+  const W = 1000, H = 260, padL = 46, padR = 12, padT = 14, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+
+  const values = points.map(p => p.value);
+  let maxV = Math.max(...values, opts.threshold || 0) * 1.15;
+  if (maxV <= 0) maxV = 1;
+  const minV = 0;
+  const t0 = new Date(points[0].time).getTime();
+  const t1 = new Date(points[points.length - 1].time).getTime();
+  const tSpan = Math.max(1, t1 - t0);
+
+  const x = t => padL + ((new Date(t).getTime() - t0) / tSpan) * plotW;
+  const y = v => padT + plotH - ((v - minV) / (maxV - minV)) * plotH;
+
+  const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${x(p.time).toFixed(1)} ${y(p.value).toFixed(1)}`).join(' ');
+  const areaPath = `${linePath} L ${x(points[points.length - 1].time).toFixed(1)} ${y(minV)} L ${x(points[0].time).toFixed(1)} ${y(minV)} Z`;
+
+  const gridSteps = 4;
+  let gridLines = '';
+  for (let i = 0; i <= gridSteps; i++) {
+    const v = (maxV / gridSteps) * i;
+    const gy = y(v).toFixed(1);
+    gridLines += `<line x1="${padL}" x2="${W - padR}" y1="${gy}" y2="${gy}" stroke="${gridColor}" stroke-width="1" />`;
+    gridLines += `<text x="${padL - 8}" y="${gy}" text-anchor="end" dominant-baseline="middle" font-size="10" fill="${mutedColor}">${opts.fmt ? opts.fmt(v) : v.toFixed(0)}</text>`;
+  }
+
+  let thresholdLine = '';
+  if (opts.threshold && opts.threshold < maxV) {
+    const ty = y(opts.threshold).toFixed(1);
+    thresholdLine = `
+      <line x1="${padL}" x2="${W - padR}" y1="${ty}" y2="${ty}" stroke="${thresholdColor}" stroke-width="1.5" stroke-dasharray="4,3" />
+      <text x="${W - padR}" y="${ty - 5 < padT ? ty + 12 : ty - 5}" text-anchor="end" font-size="10" fill="${thresholdColor}">${opts.thresholdLabel || ''}</text>
+    `;
+  }
+
+  const fmtTime = t => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+  el.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+      ${gridLines}
+      ${thresholdLine}
+      <path d="${areaPath}" fill="${washColor}" stroke="none" />
+      <path d="${linePath}" fill="none" stroke="${seriesColor}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+      <circle id="${containerId}-dot" cx="0" cy="0" r="4" fill="${seriesColor}" stroke="${dark ? '#1a1a19' : '#fcfcfb'}" stroke-width="2" opacity="0" />
+      <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" id="${containerId}-hitrect" />
+    </svg>
+    <div class="chart-foot">
+      <span>${fmtTime(points[0].time)}</span>
+      <span>${fmtTime(points[points.length - 1].time)}</span>
+    </div>
+    <div class="chart-tooltip" id="${containerId}-tip"></div>
+  `;
+
+  const svgEl = el.querySelector('svg');
+  const hitrect = document.getElementById(`${containerId}-hitrect`);
+  const dot = document.getElementById(`${containerId}-dot`);
+  const tip = document.getElementById(`${containerId}-tip`);
+
+  hitrect.addEventListener('mousemove', evt => {
+    const rect = svgEl.getBoundingClientRect();
+    const mx = ((evt.clientX - rect.left) / rect.width) * W;
+    const targetT = t0 + ((mx - padL) / plotW) * tSpan;
+    let nearest = points[0], best = Infinity;
+    for (const p of points) {
+      const d = Math.abs(new Date(p.time).getTime() - targetT);
+      if (d < best) { best = d; nearest = p; }
+    }
+    const cx = x(nearest.time), cy = y(nearest.value);
+    dot.setAttribute('cx', cx); dot.setAttribute('cy', cy); dot.setAttribute('opacity', '1');
+    const pct = (cx / W) * 100;
+    tip.style.left = `${pct}%`;
+    tip.style.top = `${(cy / H) * 100}%`;
+    tip.style.opacity = '1';
+    tip.textContent = `${fmtTime(nearest.time)} — ${opts.fmt ? opts.fmt(nearest.value) : nearest.value.toFixed(1)}${opts.unit || ''}`;
+  });
+  hitrect.addEventListener('mouseleave', () => { dot.setAttribute('opacity', '0'); tip.style.opacity = '0'; });
+}
+
+async function loadAll() {
+  const days = document.getElementById('rangeSelect').value;
+  document.getElementById('genTime').textContent = new Date().toLocaleString();
+
+  const [summary, outagesRes, latency, loss, jitter, router] = await Promise.all([
+    fetchJSON(`/report/summary?days=${days}`),
+    fetchJSON(`/report/outages?days=${days}`),
+    fetchJSON(`/report/timeseries?metric=ping_latency_ms&days=${days}`),
+    fetchJSON(`/report/timeseries?metric=packet_loss_percent&days=${days}`),
+    fetchJSON(`/report/timeseries?metric=ping_jitter_ms&days=${days}`),
+    fetchRouter(days),
+  ]);
+
+  renderStats(summary);
+  renderOutages(days, outagesRes.outages, router);
+  renderLineChart('latencyChart', latency.points, { unit: ' ms', fmt: v => v.toFixed(0), threshold: 100, thresholdLabel: '100 ms threshold' });
+  renderLineChart('lossChart', loss.points, { unit: '%', fmt: v => v.toFixed(1), threshold: 2, thresholdLabel: '2% threshold' });
+  renderLineChart('jitterChart', jitter.points, { unit: ' ms', fmt: v => v.toFixed(0) });
+}
+
+// ---- evidence PDF, the message for the provider, and the report by email
+function authHeader(reprompt) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function authedFetch(path, retrying) {
+  const a = authHeader(!!retrying); if (!a) throw new Error('sign-in cancelled');
+  const r = await fetch(API + path, { headers: { Authorization: a } });
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return authedFetch(path, true); }
+  return r;
+}
+const $ = id => document.getElementById(id);
+$('evidenceBtn').addEventListener('click', async () => {
+  const msg = $('evidenceMsg'), days = $('rangeSelect').value;
+  msg.textContent = 'Building the evidence PDF…';
+  try {
+    const r = await authedFetch(`/report/evidence.pdf?days=${days}`);
+    if (!r.ok) { let t = ''; try { t = (await r.json()).output; } catch (e) {} throw new Error(t || `HTTP ${r.status}`); }
+    const url = URL.createObjectURL(await r.blob());
+    const link = Object.assign(document.createElement('a'), { href: url, download: `isp-evidence-${new Date().toISOString().slice(0, 10)}-${days}d.pdf` });
+    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+    msg.textContent = 'Downloaded.';
+  } catch (e) { msg.textContent = 'Could not build the PDF: ' + e.message; }
+});
+
+const parseUtc = t => new Date(t.replace(' UTC', 'Z').replace(' ', 'T')).getTime();
+const short = sec => sec < 90 ? `${Math.round(sec)} s` : sec < 5400 ? `${Math.round(sec / 60)} min` : `${(sec / 3600).toFixed(1)} h`;
+const creditHours = () => { try { return +localStorage.getItem('netmon_credit_h') || 4; } catch (e) { return 4; } };
+let monthOutages = null;
+function buildMessage() {
+  if (!monthOutages) return;
+  const outs = monthOutages.map(o => ({ s: parseUtc(o.start), e: parseUtc(o.end), d: o.duration_seconds, why: o.cause_label || 'not diagnosed' }));
+  const total = outs.reduce((a, o) => a + o.d, 0), longest = outs.reduce((a, o) => Math.max(a, o.d), 0);
+  const byWhy = {}; outs.forEach(o => { byWhy[o.why] = (byWhy[o.why] || 0) + 1; });
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+  const thisMonth = outs.filter(o => o.e >= monthStart.getTime()), monthDown = thisMonth.reduce((a, o) => a + o.d, 0);
+  const limit = +$('creditH').value || creditHours();
+  try { localStorage.setItem('netmon_credit_h', String(limit)); } catch (e) {}
+  $('creditBox').textContent = `This month so far: ${short(monthDown)} of downtime across ${thisMonth.length} outage(s). ` +
+    (monthDown / 3600 >= limit ? `That is over the ${limit} h credit threshold you set, so ask whether you qualify for a bill credit.` : `That is under the ${limit} h credit threshold you set.`);
+  const fmt = ms => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const lines = outs.slice(0, 10).map(o => `- ${fmt(o.s)} to ${fmt(o.e)} (${short(o.d)}): ${o.why}`);
+  $('reportText').value = outs.length
+    ? `Hello,\n\nI'd like to report repeated internet outages on my connection. A monitoring device on my home network has recorded them.\n\nLast 30 days: ${outs.length} outage(s), ${short(total)} of downtime in all, longest ${short(longest)}.\nWhat the monitor found at the time: ${Object.entries(byWhy).map(([k, v]) => `${k} (${v})`).join(', ')}.\n\nMost recent outages:\n${lines.join('\n')}\n\nI have a detailed evidence report (PDF) with the measurements. Please investigate, tell me what you find, and let me know about a credit for the downtime.\n\nThank you.`
+    : 'No outages were recorded in the last 30 days.';
+}
+async function loadMessage() {
+  try { monthOutages = (await fetchJSON('/report/outages?days=30')).outages || []; buildMessage(); }
+  catch (e) { $('reportText').value = 'Could not load outage history.'; }
+}
+$('creditH').value = creditHours();
+$('creditH').addEventListener('change', buildMessage);
+$('copyBtn').addEventListener('click', async () => {
+  const ta = $('reportText');
+  try { await navigator.clipboard.writeText(ta.value); } catch (e) { ta.select(); document.execCommand('copy'); }
+  $('providerMsg').textContent = 'Copied.';
+});
+$('sendReportBtn').addEventListener('click', async e => {
+  const b = e.currentTarget, msg = $('providerMsg');
+  if (!confirm('Email the current report to the address saved in Settings?')) return;
+  b.disabled = true; msg.textContent = 'Sending…';
+  try {
+    const r = await authedFetch('/mail/send-report'), j = await r.json().catch(() => ({}));
+    msg.textContent = j.output || (r.ok ? 'Sent.' : `HTTP ${r.status}`);
+  } catch (err) { msg.textContent = err.message; }
+  b.disabled = false;
+});
+
+(function initRangeFromURL() {
+  const params = new URLSearchParams(window.location.search);
+  const d = params.get('days');
+  const select = document.getElementById('rangeSelect');
+  if (d && [...select.options].some(o => o.value === d)) select.value = d;
+})();
+
+document.getElementById('rangeSelect').addEventListener('change', () => {
+  const days = document.getElementById('rangeSelect').value;
+  history.replaceState(null, '', `?days=${days}`);
+  loadAll();
+});
+document.getElementById('refreshBtn').addEventListener('click', () => { loadAll(); refreshStatus(); });
+document.getElementById('exportCsvBtn').addEventListener('click', () => {
+  const days = document.getElementById('rangeSelect').value;
+  window.open(`${API}/report/outages.csv?days=${days}`, '_blank');
+});
+document.getElementById('printBtn').addEventListener('click', () => window.print());
+
+refreshStatus();
+loadAll().then(() => { if (location.hash === '#provider') $('provider').scrollIntoView(); });
+loadMessage();
+window.nvRefresh = () => { loadAll(); loadMessage(); refreshStatus(); };
+setInterval(refreshStatus, 30000);
+</script>
+</body>
+</html>

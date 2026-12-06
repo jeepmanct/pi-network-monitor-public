@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: multi-server speed comparison
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/multi_speed.py
+TimeoutStartSec=600

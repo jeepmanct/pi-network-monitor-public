@@ -1,0 +1,12 @@
+[Unit]
+Description=Pi Network Monitor: read-only shared Outage Summary (127.0.0.1 only; exposed only if you run `netmon share on`)
+After=network-online.target
+
+[Service]
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/share_server.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

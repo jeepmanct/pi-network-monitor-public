@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Reference</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --good: #0ca30c; --warning: #c98a00; --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --warning: #fab219; --critical: #e66767;
+    }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --series-1: #3987e5; --warning: #fab219; --critical: #e66767; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  .subtitle { color: var(--text-secondary); font-size: .95rem; margin-bottom: 1rem; }
+  a { color: var(--series-1); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.2rem; margin-bottom: 1rem; scroll-margin-top: 1rem; }
+  h2 { font-size: 1.15rem; margin: 0 0 .5rem; }
+  h3 { font-size: .98rem; margin: 1rem 0 .3rem; }
+  p, li { font-size: .93rem; color: var(--text-secondary); }
+  p { margin: .45rem 0; } ul { margin: .4rem 0; padding-left: 1.3rem; } li { margin: .2rem 0; }
+  b, strong { color: var(--text-primary); }
+  code, kbd { font: .84rem ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--page); border: 1px solid var(--border); border-radius: 5px; padding: .02rem .35rem; color: var(--text-primary); }
+  pre { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: .7rem .9rem; overflow-x: auto; font: .82rem ui-monospace, monospace; color: var(--text-primary); }
+  table { border-collapse: collapse; width: 100%; font-size: .88rem; margin: .5rem 0; }
+  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--gridline); vertical-align: top; color: var(--text-secondary); }
+  th { color: var(--text-primary); font-weight: 600; }
+  td:first-child { color: var(--text-primary); white-space: normal; overflow-wrap: break-word; }
+  .toc { display: flex; flex-wrap: wrap; gap: .4rem .9rem; font-size: .88rem; }
+  .callout { border-left: 3px solid var(--series-1); background: var(--page); padding: .5rem .8rem; border-radius: 0 8px 8px 0; margin: .6rem 0; }
+  .callout.warn { border-left-color: var(--warning); }
+  figure { margin: .8rem 0; } figcaption { font-size: .8rem; color: var(--text-muted); margin-top: .2rem; }
+  svg.fc { width: 100%; height: auto; max-width: 100%; display: block; background: var(--page); border: 1px solid var(--border); border-radius: 10px; }
+  svg.fc text { font: 12px system-ui, sans-serif; fill: var(--text-primary); }
+  svg.fc text.el { font-size: 11px; fill: var(--text-muted); }
+  svg.fc .ln { fill: none; stroke: var(--text-muted); stroke-width: 1.5; }
+  svg.fc .arh { fill: var(--text-muted); }
+  svg.fc .nd rect { fill: var(--surface-1); stroke: var(--text-muted); stroke-width: 1.2; }
+  svg.fc .nd.c rect { stroke: var(--series-1); }
+  svg.fc .nd.s rect { stroke: var(--good); }
+  svg.fc .nd.q rect { stroke: var(--warning); stroke-dasharray: 4 3; }
+  svg.fc .nd.x rect { stroke: var(--critical); }
+  svg.fc .nd.u rect { fill: var(--page); stroke: var(--text-secondary); }
+  .legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-size: .78rem; color: var(--text-muted); margin: .3rem 0 0; }
+  .legend i { display: inline-block; width: .8rem; height: .8rem; border: 2px solid; border-radius: 3px; vertical-align: -1px; margin-right: .3rem; }
+  @media print { section { break-inside: avoid; } }
+</style>
+<script src="config.js"></script>
+<script src="icons.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <h1>Reference: every feature in detail</h1>
+  <div class="subtitle">The long version of <a href="about.html">How it works</a>. One section per feature, with the exact numbers, files and commands. This page only explains; it changes nothing.</div>
+  <section>
+    <div class="toc">
+      <a href="#setup">Install and commands</a><a href="#config">Configuration</a><a href="#measure">Measuring</a><a href="#outages">Outages in depth</a>
+      <a href="#alertsref">Alerts in depth</a><a href="#dashboard">Dashboard and graphs</a><a href="#devices">Devices and LAN security</a><a href="#routerlog">Router log and outside logins</a>
+      <a href="#provider">Evidence for your provider</a><a href="#locations">Locations</a><a href="#weather">Weather</a><a href="#selfmon">The monitor watching itself</a>
+      <a href="#si">Self-improvement in full</a><a href="#remote">Remote access and sharing</a><a href="#phone">Phone, widget and Home Assistant</a><a href="#extend">Extending and testing</a><a href="#files">Files and ports</a>
+    </div>
+  </section>
+
+  <section id="setup">
+    <h2>Install and daily commands</h2>
+    <p>On Raspberry Pi OS or Debian (tested on Debian 13 "trixie", aarch64), as your normal user: clone the repository and run <code>./install.sh</code>. It asks for your sudo password only for the system steps and is safe to re-run. Then open <code>http://&lt;your-pi&gt;:8080</code>; data appears within a minute.</p>
+    <table>
+      <tr><th>Install step</th><th>What happens</th></tr>
+      <tr><td>Packages</td><td>InfluxDB 1.x (Debian package), <code>traceroute</code>, <code>dnsutils</code>, <code>python3-venv</code>.</td></tr>
+      <tr><td>InfluxDB</td><td>Listens on localhost only. Creates the <code>netmon</code> database with infinite retention.</td></tr>
+      <tr><td>Python</td><td>A private virtualenv in <code>.venv/</code>.</td></tr>
+      <tr><td>Speedtest</td><td>Downloads the Ookla command-line tool into <code>bin/</code>.</td></tr>
+      <tr><td>Services</td><td>systemd <b>user</b> units (no root to manage them). Linger is enabled so they start at boot.</td></tr>
+      <tr><td>sudo</td><td>One narrow rule for the control panel's Restart, Reboot and Shutdown buttons.</td></tr>
+      <tr><td>Login</td><td>Generates a control-panel password, shown once and saved in <code>data/initial_credentials.txt</code>.</td></tr>
+    </table>
+    <p>If you already run InfluxDB yourself, use <code>./install.sh --no-system</code>: it skips apt, the InfluxDB setup and sudoers, and installs only the Python environment and services. Point <code>netmon.conf</code> at your instance.</p>
+    <h3>The <code>netmon</code> command</h3>
+    <table>
+      <tr><th>Command</th><th>What it does</th></tr>
+      <tr><td>netmon status</td><td>Services, and when each check last ran and runs next.</td></tr>
+      <tr><td>netmon doctor</td><td>Tests every component and says what is wrong.</td></tr>
+      <tr><td>netmon logs [name]</td><td>Follow logs (api, web, netcheck ...).</td></tr>
+      <tr><td>netmon restart</td><td>Restart all monitor services (after editing <code>netmon.conf</code>).</td></tr>
+      <tr><td>netmon run &lt;check&gt;</td><td>Run one check now: netcheck, net_advanced, speed_logger, sys_monitor, daily_summary, selfcheck, review_digest, weekly_report, abuse_report (add <code>--dry-run</code>).</td></tr>
+      <tr><td>netmon passwd</td><td>Change the control-panel password.</td></tr>
+      <tr><td>netmon config / config-check</td><td>Edit <code>netmon.conf</code> and restart; validate it (bad ports, malformed URLs, typos in key names).</td></tr>
+      <tr><td>netmon backup / backup-setup / restore</td><td>Back up now; set up a copy to another machine; restore history into a new database.</td></tr>
+      <tr><td>netmon update [--check]</td><td>Safe update; <code>--check</code> previews.</td></tr>
+      <tr><td>netmon snooze 2h | off</td><td>Mute or unmute warnings.</td></tr>
+      <tr><td>netmon evidence 30</td><td>Evidence PDF for the last 30 days.</td></tr>
+      <tr><td>netmon verify file.pdf</td><td>Check a PDF against the ledger.</td></tr>
+      <tr><td>netmon share on|off, remote setup|on|off</td><td>Public read-only links; sign-in for the whole app.</td></tr>
+      <tr><td>netmon router-log</td><td>Newest router log lines.</td></tr>
+      <tr><td>netmon modem-test [page.html]</td><td>Show what was understood from the modem page.</td></tr>
+      <tr><td>netmon weather-set LAT LON</td><td>Set the exact spot for weather (also takes a pasted map link).</td></tr>
+      <tr><td>netmon change add|list</td><td>Record a change and see whether it helped.</td></tr>
+      <tr><td>netmon selfimprove ...</td><td>The self-improvement loop, see below.</td></tr>
+      <tr><td>netmon uninstall</td><td>Remove the services; data is kept.</td></tr>
+    </table>
+  </section>
+
+  <section id="config">
+    <h2>Configuration</h2>
+    <p>Settings live in <code>netmon.conf</code>, created from <code>netmon.conf.example</code>. It covers ports, the ping target, the network interface, and the InfluxDB URL. Check intervals, email and many switches are on the Settings page. Nothing is hardcoded to a user name or path; the code lives wherever you clone it, and every script gets paths, URLs and credentials from <code>src/config.py</code>.</p>
+    <table>
+      <tr><th>Setting</th><th>Meaning</th></tr>
+      <tr><td>NET_IFACE</td><td>Override the network interface for the bandwidth graph (it auto-detects the default route).</td></tr>
+      <tr><td>BACKUP_TARGET</td><td>Copy nightly backups to another machine.</td></tr>
+      <tr><td>BACKUP_IFACE</td><td>A second connection (for example a phone hotspot on <code>usb0</code>) tested during an outage.</td></tr>
+      <tr><td>PLAN_DOWN_MBPS / PLAN_UP_MBPS</td><td>Your plan speed (also settable on the Locations page).</td></tr>
+      <tr><td>AUTH_MODE, API_ALLOWED_HOSTS</td><td>Who must log in; extra host names for reaching the Pi.</td></tr>
+      <tr><td>ACTION_URL, DASHBOARD_URL</td><td>Put Snooze, Acknowledge and Open buttons on phone alerts.</td></tr>
+      <tr><td>SHARE_PORT</td><td>Port for public sharing (default 10000).</td></tr>
+      <tr><td>ABUSE_REPORT_ENABLED, ABUSE_MIN_ATTEMPTS, ABUSE_COOLDOWN_DAYS, ABUSE_MAX_PER_RUN</td><td>Abuse reporting, off by default (3 attempts, 14 days, 5 per run).</td></tr>
+    </table>
+    <p>Metrics are tagged with a <code>network_id</code> derived from the gateway's hardware address, so each network keeps its own history.</p>
+  </section>
+
+  <section id="measure">
+    <h2>Measuring, check by check</h2>
+    <table>
+      <tr><th>Collector</th><th>Default</th><th>Details</th></tr>
+      <tr><td>netcheck.py</td><td>60 s</td><td>Ping latency, up or down, outage start and duration. Emails on recovery.</td></tr>
+      <tr><td>net_advanced.py</td><td>5 min</td><td>Public IP and location, DNS time, traceroute hops, jitter, packet loss, gateway, Google and Cloudflare ping, HTTP reachability.</td></tr>
+      <tr><td>speed_logger.py</td><td>15 min</td><td>Ookla download, upload, ping, plus bufferbloat (idle against loaded latency).</td></tr>
+      <tr><td>sys_monitor.py</td><td>60 s</td><td>CPU temperature and load, RAM, disk, swap, uptime, bandwidth on the default-route interface.</td></tr>
+      <tr><td>device_scan.py</td><td>5 min</td><td>Sweeps the LAN, tracks who is online, flags unfamiliar devices.</td></tr>
+      <tr><td>dns_check.py</td><td>5 min</td><td>Compares the router, system, 1.1.1.1, 8.8.8.8 and 9.9.9.9: cached against fresh lookup time, and reliability.</td></tr>
+      <tr><td>wifi_scan.py</td><td>10 min</td><td>Nearby networks, your router's channel and how crowded it is. Needs NetworkManager's <code>nmcli</code>; skipped otherwise.</td></tr>
+      <tr><td>pi_health.py</td><td>2 min</td><td>Under-voltage and throttling flags, CPU clock, SD-card write volume and I/O errors, read-only filesystem.</td></tr>
+      <tr><td>path_monitor.py</td><td>10 min</td><td>Traces the route with 10 probes per hop; records loss and latency per hop; blames loss only if it continues to the destination; detects route changes.</td></tr>
+      <tr><td>link_health.py</td><td>2 min</td><td>The Pi's Ethernet link: negotiated speed, duplex, flaps, error and drop counts.</td></tr>
+      <tr><td>lan_speed.py</td><td>1 h</td><td>iperf3 between the Pi and another LAN machine.</td></tr>
+      <tr><td>service_check.py</td><td>5 min</td><td>DNS, connect, TLS and first-byte times for sites you rely on; IPv6 health; full-size-packet (MTU) check.</td></tr>
+      <tr><td>quality.py</td><td>5 min</td><td>Call-quality score (MOS) from latency, jitter and loss.</td></tr>
+      <tr><td>weather.py</td><td>15 min</td><td>Outdoor temperature, humidity, rain, wind and sunshine (Open-Meteo).</td></tr>
+      <tr><td>modem_stats.py</td><td>5 min</td><td>Cable modem power, SNR and error counters (see below).</td></tr>
+      <tr><td>multi_speed.py</td><td>twice a day</td><td>Tests your provider's speedtest server and other networks' servers.</td></tr>
+      <tr><td>blipmon.py</td><td>always on, 1 s</td><td>Pings the router, your provider's first hop and the internet every second.</td></tr>
+      <tr><td>alerts.py</td><td>1 min</td><td>Evaluates alert rules and notifies.</td></tr>
+      <tr><td>daily_summary.py</td><td>08:00</td><td>Emailed performance summary.</td></tr>
+      <tr><td>weekly_report.py</td><td>Mon 08:00</td><td>Short weekly message.</td></tr>
+      <tr><td>maintenance.sh</td><td>Sun 03:00</td><td>Dashboard backup and 30-day log pruning.</td></tr>
+      <tr><td>backup.sh</td><td>03:30</td><td>Nightly backup.</td></tr>
+    </table>
+    <h3>Short drops</h3>
+    <p>A 5-second drop is invisible to once-a-minute checks, so the drop monitor pings once a second at three points: your router, your provider's first hop (from the route scan) and the internet. Each run of lost packets (2 or more) is logged with its start, length and where else loss was seen at that moment, so "30 of 37 drops happened while my router kept answering" is a measured statement. Drops no more than 2 minutes apart are grouped into <b>bursts</b>. They appear on Insights, the Timeline (10 s or longer), in alerts and in the evidence PDF. The provider's first hop is only watched if it answers pings (re-tested every 10 minutes); otherwise drops are marked as beyond your router.</p>
+    <h3>Cable modem signal levels</h3>
+    <p>Set the modem's status-page address (often <code>http://192.168.100.1/</code>) per location. Every 5 minutes the monitor reads downstream and upstream power, SNR and the corrected and uncorrectable counters, graphs them, alerts when levels leave the healthy range or uncorrectable errors climb, and adds a section to the evidence PDF. It reads the HTML tables most modems use; <code>netmon modem-test</code> shows what was understood, and <code>netmon modem-test page.html</code> tries a saved page.</p>
+    <h3>Speed by server and evening congestion</h3>
+    <p><b>Speed by server:</b> with 3 tests per server it says whether other networks are consistently slower (congested peering) or similar (healthy), and notes a slow provider server may just be busy. <b>Evening congestion:</b> compares 7 to 11 PM with overnight for speed, latency and loss, scales it none, mild, moderate or severe, and explains that a pattern that follows the clock suggests a shared line (typical of cable) rather than a fault in your home.</p>
+    <h3>Pi health</h3>
+    <p>The <i>Pi Power Supply</i> tile turns red if the Pi has been under-powered, frequency-capped or throttled since boot, the most common reason a Pi gives flaky readings. <i>SD Card Writes</i> shows write volume; I/O errors and a read-only filesystem are recorded too.</p>
+  </section>
+
+  <section id="outages">
+    <h2>Outages in depth</h2>
+    <p>See the flowchart in <a href="about.html#outage">How it works</a>. Details:</p>
+    <ul>
+      <li><b>Diagnosis.</b> While the connection is down, every failed check also probes the router and several public addresses. When it returns, the monitor records where it broke: the Pi's own link, your router, the provider's connection (router reachable, nothing beyond), or just the path to one server. The recovery alert, the Outage report (with a <i>Likely cause</i> column and CSV), Insights findings and the evidence PDF all use it. Diagnoses are kept in <code>data/outage_log.json</code>. Outages shorter than a check interval show as "Not diagnosed".</li>
+      <li><b>Second connection.</b> With <code>BACKUP_IFACE</code> set, during an outage the Pi also tests it, and the diagnosis says whether the fault is on the main connection.</li>
+      <li><b>True lengths.</b> Outages are timed by once-a-minute checks. The Outage Summary and the report's table and CSV also show what the once-a-second monitor measured: total time offline and the longest unbroken drop, counting confirmed drops from a minute before the outage was noticed until it ended. Both can exceed the recorded duration, and two outages close together can share a drop. A dash means nothing was recorded.</li>
+      <li><b>What changed just before.</b> Hovering an outage on the connectivity bar lists events from the 10 minutes before it (IP change, Wi-Fi channel move, reboot, power loss, new device).</li>
+      <li><b>Outage Patterns.</b> A weekday-by-hour grid, a day-by-hour map, daily sunlight against outages, and outages and downtime per day.</li>
+      <li><b>Automatic router restart</b> (Alerts page, off by default). Give it the web addresses that switch a smart plug off and on (for example Tasmota's <code>http://&lt;plug&gt;/cm?cmnd=Power%20Off</code>). After an outage has lasted the chosen time with a stuck router or provider side, it cycles the router, at most a few times a day with a cool-down. Only addresses on your own network are accepted. <i>Power-cycle router</i> also appears under Settings &gt; This Pi.</li>
+    </ul>
+  </section>
+
+  <section id="alertsref">
+    <h2>Alerts in depth</h2>
+    <p>See the decision chart in <a href="about.html#alerts">How it works</a>.</p>
+    <table>
+      <tr><th>Topic</th><th>Detail</th></tr>
+      <tr><td>The 13 rules</td><td>High latency, packet loss, jitter, bufferbloat (off by default), slow download against your plan, DNS failing, Pi too hot, disk nearly full, Pi power problems, SD-card errors, read-only filesystem, no recent backup, and <i>monitor stopped reporting</i> (a dead-man check). More rules cover the route, Ethernet link, call quality, services, risky ports, and long drops.</td></tr>
+      <tr><td>Lasting</td><td>A rule must be in breach on consecutive checks, and each rule has an <i>only if it lasts</i> delay (defaults: 5 minutes for packet loss and DNS, 10 for latency). One bad ping never pages you.</td></tr>
+      <tr><td>Reminders</td><td>Every 6 hours (configurable) while a problem continues. <i>Risky open ports</i> and <i>Loss at your provider's first hop</i> remind every 24 hours. ARP alerts repeat at most every 6 hours.</td></tr>
+      <tr><td>Folding</td><td>While <i>Packet loss</i> is firing, alerts from the same fault (call quality, short drops, slow speed, latency, DNS, route or first-hop loss, each service check) are held and folded into one <i>Resolved: Packet loss</i> message. The packet-loss alert also says what the diagnosis found so far. Outage-recovery and new-device alerts fire as events, not thresholds.</td></tr>
+      <tr><td>After boot</td><td>Non-critical alerts are held for 5 minutes after the Pi boots, so a restart does not cause false alarms.</td></tr>
+      <tr><td>Quiet hours</td><td>Warnings wait until morning; critical alerts always come through.</td></tr>
+      <tr><td>Snooze</td><td><code>netmon snooze 2h</code> or the Alerts page mutes warnings and the outage and new-device messages. Critical alerts (SD-card failure, monitor stopped) still come through, and anything still wrong when the snooze ends is announced then.</td></tr>
+      <tr><td>Acknowledge</td><td>Stops repeat reminders for a firing alert until it clears.</td></tr>
+      <tr><td>Still down</td><td>An outage still going after 30 minutes (configurable) sends one louder alert; quiet hours do not hold it back.</td></tr>
+      <tr><td>Info alerts</td><td>Alerts marked <i>info</i> can be sent as one daily summary.</td></tr>
+      <tr><td>Baselines</td><td><i>Latency unusually high</i> and <i>Speed unusually low</i> compare with what is normal for that weekday or weekend and hour, learned from the last 4 weeks. They stay silent ("no data") for about a week while learning.</td></tr>
+      <tr><td>Slow trends</td><td>Download speed, latency and modem errors are compared with the weeks before; a steady decline shows under <i>Needs attention</i>.</td></tr>
+      <tr><td>Channels</td><td>ntfy push and/or email. With <code>ACTION_URL</code> set, push alerts carry <i>Snooze 1 h</i>, <i>Acknowledge</i> and <i>Open dashboard</i> buttons (leave it unset on a plain LAN, where they would be refused).</td></tr>
+      <tr><td>Weekly summary</td><td>Mondays 08:00: uptime against the week before, outages and causes, when they start, and what to do. <code>netmon run weekly_report</code> sends one now.</td></tr>
+    </table>
+  </section>
+
+  <section id="dashboard">
+    <h2>Dashboard, graphs and pages</h2>
+    <ul>
+      <li><b>Connectivity bar.</b> Green online, amber degraded (loss over 2% or latency over 150 ms), grey no data (the Pi was off or collectors stopped), red outages with their diagnosed cause, thin ticks for short drops. Drag across it to zoom the bar and the graphs; it compares uptime with the previous period.</li>
+      <li><b>Dashboard extras.</b> An outage banner (how long, likely cause), 24-hour sparklines, a <i>Needs attention</i> card with Snooze and Acknowledge, a recent-activity list, and a health dot in the header that turns red when a service or timer stops, a collector fails, or no data has arrived for 10 minutes.</li>
+      <li><b>Graphs.</b> Drawn from InfluxDB by the monitor's own code (<code>src/graphs.py</code>, <code>src/graph_tiles.py</code>) with outages marked; drag to zoom. The <i>Current values</i> tab lists every single-value reading grouped by subject.</li>
+      <li><b>Insights</b> shows patterns over 7 to 365 days: speed and latency by hour, evening slowdowns, short drops, and how much of your plan you get. Findings are plain English ("5 of 6 outages started between 2 and 5 AM"). It ranks DNS servers and maps nearby Wi-Fi, suggesting a quieter 2.4 GHz channel when clearly better. Nothing is concluded without enough data.</li>
+      <li><b>Diagnostics</b> shows the route hop by hop (owner, reverse DNS, culprit highlighted if loss persists to the destination), the Pi's Ethernet health, LAN against internet speed with a verdict, call quality now and by hour, and a service table you can add your own sites to.</li>
+      <li><b>LAN speed.</b> Install iperf3 on both machines and enter the other machine's address on the Locations page (<code>sudo apt install iperf3</code>, and on the other end <code>iperf3 -s -D</code>). If the LAN is fast but the internet is slow, the problem is outside your house.</li>
+      <li><b>Timeline.</b> Outages, alerts, new devices, public-IP changes, route changes, link problems, reboots, Wi-Fi channel moves, backup failures and snoozes, in order with filters and search (<code>data/events.json</code> and InfluxDB).</li>
+      <li><b>Report &amp; Export.</b> A ready-to-send summary of the last 30 days with a credit estimate and the evidence PDF.</li>
+      <li><b>Navigation.</b> One sidebar (<code>web/nav.js</code>); a bottom tab bar and <i>More</i> drawer on phones, with badges for firing alerts and unfamiliar devices. Keyboard: <kbd>g</kbd> then <kbd>d</kbd> Dashboard, <kbd>a</kbd> Alerts, <kbd>v</kbd> Devices, <kbd>t</kbd> Timeline, <kbd>i</kbd> Insights, <kbd>o</kbd> Outage Summary, <kbd>l</kbd> Locations, <kbd>c</kbd> Support Call, <kbd>p</kbd> Report, <kbd>n</kbd> Incidents, <kbd>x</kbd> Diagnostics, <kbd>h</kbd> Health, <kbd>r</kbd> refresh, <kbd>?</kbd> list.</li>
+      <li><b>Settings.</b> Hides dashboard cards, sets the theme, PC or phone layout and 12 or 24-hour time for every page; <i>Restart monitor services</i> lives here. <code>status.html</code> (Settings &gt; Other pages) is a plain "is the internet working" page with no controls. The Locations page also compares uptime across every network the Pi has been on.</li>
+    </ul>
+  </section>
+
+  <section id="devices">
+    <h2>Devices and LAN security</h2>
+    <figure><svg class="fc" viewBox="0 0 570 368" role="img" aria-label="Device lifecycle">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M170 46 L210 46" class="ln" marker-end="url(#ar)"/>
+<path d="M285 72 L285 92 L95 92 L95 112" class="ln" marker-end="url(#ar)"/>
+<text x="190" y="87" class="el" text-anchor="middle">yes</text>
+<path d="M285 72 L285 92 L475 92 L475 112" class="ln" marker-end="url(#ar)"/>
+<text x="380" y="87" class="el" text-anchor="middle">no</text>
+<path d="M475 164 L475 204" class="ln" marker-end="url(#ar)"/>
+<path d="M475 256 L475 296" class="ln" marker-end="url(#ar)"/>
+<g class="nd n"><rect x="20" y="20" width="150" height="52" rx="8"/>
+<text x="95.0" y="50" text-anchor="middle">Scan every 5 min</text>
+</g>
+<g class="nd q"><rect x="210" y="20" width="150" height="52" rx="22"/>
+<text x="285.0" y="42" text-anchor="middle">First scan on a</text>
+<text x="285.0" y="58" text-anchor="middle">network?</text>
+</g>
+<g class="nd s"><rect x="20" y="112" width="150" height="52" rx="8"/>
+<text x="95.0" y="134" text-anchor="middle">Adopt all as</text>
+<text x="95.0" y="150" text-anchor="middle">known</text>
+</g>
+<g class="nd c"><rect x="400" y="112" width="150" height="52" rx="8"/>
+<text x="475.0" y="127" text-anchor="middle">New device:</text>
+<text x="475.0" y="142" text-anchor="middle">flagged new, counted</text>
+<text x="475.0" y="157" text-anchor="middle">in Unknown Devices</text>
+</g>
+<g class="nd u"><rect x="400" y="204" width="150" height="52" rx="8"/>
+<text x="475.0" y="226" text-anchor="middle">You rename, approve,</text>
+<text x="475.0" y="242" text-anchor="middle">forget, or Watch it</text>
+</g>
+<g class="nd c"><rect x="400" y="296" width="150" height="52" rx="8"/>
+<text x="475.0" y="311" text-anchor="middle">Watched: probed every</text>
+<text x="475.0" y="326" text-anchor="middle">minute; alert when quiet</text>
+<text x="475.0" y="341" text-anchor="middle">and when back</text>
+</g>
+</svg><figcaption>The first scan on a network trusts everything it sees; after that, anything new is flagged.</figcaption></figure>
+    <ul>
+      <li><b>Devices page.</b> Rename, approve or forget devices. Tick <i>Email me when an unfamiliar device joins</i> under Settings &gt; Email. Vendor names come from the <code>ieee-data</code> package; phones using private Wi-Fi addresses show as randomized. A device counts as offline after two missed scans.</li>
+      <li><b>Watch list.</b> Press <i>Watch</i> on a device (a radio receiver, repeater, NAS ...) and choose how many minutes it may be unreachable. It is probed every minute (ping, or a fresh ARP entry for devices that ignore ping); you get an alert when it goes quiet and another when it is back. Watched devices appear on the Alerts page.</li>
+      <li><b>ARP and duplicate-IP detection</b> flags two devices fighting over one IP (flaky for both, and what ARP spoofing looks like), your router's hardware address flapping (a rogue DHCP server or interception), and one device answering for many addresses.</li>
+      <li><b>Open-port scan</b> (every 6 hours, plain TCP connects, no root) checks each online device for about 40 services that are risky on a LAN: telnet, FTP, remote desktop, VNC, databases, Docker's API and so on. The first scan of a device is its baseline; a new risky port raises an event, and the <b>Risky open ports</b> alert stays on until you review the list on the Devices page and accept the ports you want. It also checks that this monitor's own database is not reachable from the network.</li>
+    </ul>
+  </section>
+
+  <section id="routerlog">
+    <h2>Router log and outside logins</h2>
+    <figure><svg class="fc" viewBox="0 0 570 276" role="img" aria-label="Router log pipeline">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M170 46 L210 46" class="ln" marker-end="url(#ar)"/>
+<path d="M360 46 L400 46" class="ln" marker-end="url(#ar)"/>
+<path d="M475 72 L475 92 L95 92 L95 112" class="ln" marker-end="url(#ar)"/>
+<path d="M475 72 L475 92 L285 92 L285 112" class="ln" marker-end="url(#ar)"/>
+<path d="M475 72 L475 112" class="ln" marker-end="url(#ar)"/>
+<path d="M95 164 L95 184 L285 184 L285 204" class="ln" marker-end="url(#ar)"/>
+<path d="M360 230 L400 230" class="ln" marker-end="url(#ar)"/>
+<g class="nd u"><rect x="20" y="20" width="150" height="52" rx="8"/>
+<text x="95.0" y="35" text-anchor="middle">Your router</text>
+<text x="95.0" y="50" text-anchor="middle">(Remote Log Server</text>
+<text x="95.0" y="65" text-anchor="middle">= Pi : 5514)</text>
+</g>
+<g class="nd c"><rect x="210" y="20" width="150" height="52" rx="8"/>
+<text x="285.0" y="35" text-anchor="middle">netmon-routerlog</text>
+<text x="285.0" y="50" text-anchor="middle">keeps only router lines,</text>
+<text x="285.0" y="65" text-anchor="middle">removes key values</text>
+</g>
+<g class="nd s"><rect x="400" y="20" width="150" height="52" rx="8"/>
+<text x="475.0" y="35" text-anchor="middle">data/router_log</text>
+<text x="475.0" y="50" text-anchor="middle">(30 days or 50 MB,</text>
+<text x="475.0" y="65" text-anchor="middle">stays on the Pi)</text>
+</g>
+<g class="nd c"><rect x="20" y="112" width="150" height="52" rx="8"/>
+<text x="95.0" y="134" text-anchor="middle">Router Log page</text>
+<text x="95.0" y="150" text-anchor="middle">(same login as Devices)</text>
+</g>
+<g class="nd c"><rect x="210" y="112" width="150" height="52" rx="8"/>
+<text x="285.0" y="127" text-anchor="middle">Timeline + Outage</text>
+<text x="285.0" y="142" text-anchor="middle">report (WAN lines,</text>
+<text x="285.0" y="157" text-anchor="middle">logins)</text>
+</g>
+<g class="nd c"><rect x="400" y="112" width="150" height="52" rx="8"/>
+<text x="475.0" y="127" text-anchor="middle">Two alerts: long drops</text>
+<text x="475.0" y="142" text-anchor="middle">repeating; login from</text>
+<text x="475.0" y="157" text-anchor="middle">outside</text>
+</g>
+<g class="nd c"><rect x="210" y="204" width="150" height="52" rx="8"/>
+<text x="285.0" y="226" text-anchor="middle">Outside Logins page</text>
+<text x="285.0" y="242" text-anchor="middle">(provider, abuse contact)</text>
+</g>
+<g class="nd q"><rect x="400" y="204" width="150" height="52" rx="22"/>
+<text x="475.0" y="219" text-anchor="middle">You review, then press</text>
+<text x="475.0" y="234" text-anchor="middle">Send (never automatic</text>
+<text x="475.0" y="249" text-anchor="middle">unless abuse reporting is on)</text>
+</g>
+</svg><figcaption>Lines flow in one direction; nothing is sent anywhere unless you press Send on a reviewed report.</figcaption></figure>
+    <ul>
+      <li><b>Setup.</b> Set your router's <i>Remote Log Server</i> to the Pi's address, port 5514. <code>netmon-routerlog</code> keeps what it sends in <code>data/router_log</code>, stamped with the Pi's clock. Only lines from the router are kept, up to 30 days or 50 MB. Key values the router writes into its log are removed before a line is saved. Lines hold device addresses, so they stay on the Pi: not in reports, backups or read-only share links. Syslog is unencrypted UDP, so lines can be lost, or forged from inside your network.</li>
+      <li><b>Router Log page</b> (same login as Devices): what needs attention; volume over time by kind and process; failed router logins by address, outside or home network (it says when no successful login appears, which is not proof there was none); WAN lines beside the outages and drops the monitor recorded; Wi-Fi joins and departures and DHCP per device, with devices you have not approved; message types, and which turn up near outages and long drops more often than chance; unrecognised lines; and a searchable, filterable list with CSV download. The router's WAN lines also appear on the Timeline, with any successful logins, and beside each outage on the Outage report.</li>
+      <li><b>Two alerts.</b> <i>Long drops repeating</i> (three or more drops of a minute or longer within 30 minutes) and <i>Router login from outside</i> (a login line from an internet address that does not report a failure).</li>
+      <li><b>Outside Logins page.</b> Lists each internet address in the router's login lines: its provider and published abuse contact (looked up at rdap.org), failed and rejected counts, timing, and a "brute force likely" mark (5 or more attempts within 10 minutes, or 20 or more in the period). <b>Review email</b> shows the exact recipient, sender, subject and text; nothing goes out until you press Send and confirm, and if anything changed since you read it you are asked to review again. What was sent is kept on the page. An address with a successful or unrecognised login line is never offered for reporting. Router log lines can be forged from inside your network, so read the evidence first. It needs the same login as other controls and is never part of a share link.</li>
+      <li><b>Abuse reporting (optional, off by default).</b> Once an outside address has made at least <code>ABUSE_MIN_ATTEMPTS</code> (default 3) failed or rejected attempts in a day, the monitor looks up who is responsible and emails their published abuse contact the evidence, using your mail account. This is a real email to a third party, <b>automatic and with no review step</b>. The same address is not reported again for <code>ABUSE_COOLDOWN_DAYS</code> (14), and at most <code>ABUSE_MAX_PER_RUN</code> (5) new reports go out per run. Turn on with <code>ABUSE_REPORT_ENABLED=true</code> then <code>netmon restart</code>; <code>netmon run abuse_report --dry-run</code> prints what would be sent without emailing or recording anything. Turn off with <code>ABUSE_REPORT_ENABLED=false</code> or <code>systemctl --user disable --now abuse_report.timer</code>.</li>
+    </ul>
+  </section>
+
+  <section id="provider">
+    <h2>Evidence for your provider</h2>
+    <figure><svg class="fc" viewBox="0 0 570 276" role="img" aria-label="Escalating to your provider">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M170 46 L210 46" class="ln" marker-end="url(#ar)"/>
+<path d="M285 72 L285 112" class="ln" marker-end="url(#ar)"/>
+<path d="M475 72 L475 92 L285 92 L285 112" class="ln" marker-end="url(#ar)"/>
+<path d="M95 72 L95 112" class="ln" marker-end="url(#ar)"/>
+<path d="M95 112 L95 92 L475 92 L475 72" class="ln" marker-end="url(#ar)"/>
+<path d="M360 138 L400 138" class="ln" marker-end="url(#ar)"/>
+<path d="M285 164 L285 204" class="ln" marker-end="url(#ar)"/>
+<g class="nd s"><rect x="20" y="20" width="150" height="52" rx="8"/>
+<text x="95.0" y="42" text-anchor="middle">Measurements</text>
+<text x="95.0" y="58" text-anchor="middle">(drops, pings, speed)</text>
+</g>
+<g class="nd c"><rect x="210" y="20" width="150" height="52" rx="8"/>
+<text x="285.0" y="42" text-anchor="middle">Outage diagnosis</text>
+<text x="285.0" y="58" text-anchor="middle">(where it broke)</text>
+</g>
+<g class="nd c"><rect x="400" y="20" width="150" height="52" rx="8"/>
+<text x="475.0" y="42" text-anchor="middle">Incident + ticket log</text>
+<text x="475.0" y="58" text-anchor="middle">(who you spoke to)</text>
+</g>
+<g class="nd c"><rect x="20" y="112" width="150" height="52" rx="8"/>
+<text x="95.0" y="134" text-anchor="middle">Support Call page</text>
+<text x="95.0" y="150" text-anchor="middle">(guided check + script)</text>
+</g>
+<g class="nd c"><rect x="210" y="112" width="150" height="52" rx="8"/>
+<text x="285.0" y="134" text-anchor="middle">Evidence PDF /</text>
+<text x="285.0" y="150" text-anchor="middle">case file</text>
+</g>
+<g class="nd s"><rect x="400" y="112" width="150" height="52" rx="8"/>
+<text x="475.0" y="134" text-anchor="middle">Hash-chained ledger</text>
+<text x="475.0" y="150" text-anchor="middle">(tamper-evident)</text>
+</g>
+<g class="nd u"><rect x="210" y="204" width="150" height="52" rx="8"/>
+<text x="285.0" y="234" text-anchor="middle">Your provider</text>
+</g>
+</svg><figcaption>The same measurements feed the guided call, the incident log and the PDF.</figcaption></figure>
+    <ul>
+      <li><b>Evidence PDF</b> (Report &amp; Export, or <code>netmon evidence 30</code>): availability, a timestamped outage log, speed against your plan, latency and loss, router lines, and a plain description of how it was measured. Enter plan speeds on the Locations page first.</li>
+      <li><b>Incidents and ticket log.</b> Create an incident (or start one from a recent outage; outages of 10 minutes or more create one automatically), then log each contact: how, rep, ticket number, what they promised, follow-up date. You get a reminder when a follow-up date passes. <i>Case file (PDF)</i> exports everything measured in the incident window against that location's normal, including a checklist ruling out your own equipment (cable, power, router), events in the window, the contact log and your notes.</li>
+      <li><b>Support call mode.</b> One button runs a full diagnostic (your cable and power, router, provider's first hop, internet, route, DNS, a few websites and a speed test) in about a minute, explains each result plainly, says where the problem is and writes a short script to read to the agent. It can save the result into an incident. <i>Talking points</i> below it are built from 7 to 90 days of your data, and statements are only included when the data supports them.</li>
+      <li><b>Service credit calculator</b> (Locations page): enter the monthly price, promised uptime and credit tiers (<code>99.9=5, 99=10</code> means "below 99.9% uptime, credit 5%; below 99%, credit 10%"). It shows each recent month's measured availability, how much of the month the monitor covered, whether the promise was missed and the credit to ask for (a pro-rata figure if no tier applies). Availability is measured by the Pi, so it can include faults in your own equipment.</li>
+      <li><b>Tamper-evident reports.</b> Every PDF (evidence, case file, monthly) is fingerprinted into a hash-chained ledger (<code>data/report_ledger.json</code>) and carries a Report ID. <code>netmon verify report.pdf</code>, or <i>Verify a report</i> on the Locations page (it fingerprints the file in your browser), confirms a file is genuine and unchanged. Altering or deleting a past entry breaks the chain. It proves a file came from this monitor at that time and has not changed, not that the measurements are right.</li>
+      <li><b>Monthly report email.</b> Tick <i>Email me a monthly report</i> under Settings &gt; Email; on the 1st you get a PDF for the previous month with the credit estimate and the ledger head hash.</li>
+    </ul>
+  </section>
+
+  <section id="locations">
+    <h2>Locations: moving the Pi</h2>
+    <p>Every network is identified by its router's hardware address, so a new router means a new location with its own history. Kept per location and starting empty at a new one: plan speed, provider details, the LAN-speed peer, watched services, notes, the outage log, the Timeline, the Ethernet-speed baseline, learned baselines, and the route and Wi-Fi snapshots.</p>
+    <ul>
+      <li>When the Pi lands on an unseen network it pushes and emails <i>Moved to a new network</i> asking you to name it, and resets the old location's firing alerts without messages.</li>
+      <li>The Locations page holds each location's provider (name, phone, account), plan speeds, LAN peer, notes, modem address, credit settings and its own evidence PDF.</li>
+      <li>If the router cannot be identified for a while (cable out, router rebooting) the monitor keeps the last known location for up to 6 hours instead of filing data under "unknown", unless the Pi rebooted in between.</li>
+    </ul>
+  </section>
+
+  <section id="weather">
+    <h2>Weather and outages</h2>
+    <p><code>weather.py</code> logs outdoor temperature, humidity, rain, wind and sunshine (whether the sun was out, its strength, cloud cover) every 15 minutes from Open-Meteo, which is only sent coordinates rounded to about 1 km. Each logged outage records the conditions at its start and end. <code>weather.py backfill 30</code> adds sunshine to older readings.</p>
+    <ul>
+      <li><b>The test.</b> Insights (and <code>netmon weather-report [days]</code>) asks whether outages are over-represented when it is cold, hot, humid, raining or sunny, compared with how many hours the area spent in each condition. It also compares sun with no direct sun at the same time of day and similar temperature, sunny days with cloudy ones, and repeats the checks for confirmed short drops.</li>
+      <li><b>Safeguards.</b> A pattern must hold up counting single outages and counting whole days, since outages come in bursts. It says "too early" until there are at least 8 outages and a week of weather, divides its significance bar by the number of comparisons made, and shows association only, never cause.</li>
+      <li><b>Setting the location.</b> On arrival at a new network the weather log starts at once, using a place found from the public IP (often miles off). For the exact spot: open Locations on your phone at its https (Tailscale) address and press <i>Use my phone's location</i>, paste a map link or <code>lat, lon</code> into the same card, or run <code>netmon weather-set LAT LON</code>.</li>
+    </ul>
+  </section>
+
+  <section id="selfmon">
+    <h2>The monitor watching itself</h2>
+    <ul>
+      <li><b>Daily self-check</b> (every morning; <code>netmon run selfcheck</code> now). Looks for a ping target that stopped answering, a drop log close to discarding recent history, gaps in the data, collectors that stopped or record impossible values, alert rules that failed for 6 hours or had no value for 48 hours while their data arrives, and failed or stopped services. A new problem goes to the Timeline and your alert channels; results are in <code>data/selfcheck.json</code>. It only reports.</li>
+      <li><b>Monitor Health page.</b> The last self-check, whether each enabled alert rule works, missed alerts for the last 28 days, recorded changes and their scores, and the latest weekly digest.</li>
+      <li><b>Weekly review digest</b> (Sundays 09:00; <code>netmon run review_digest</code> now). Saves a summary to <code>data/digests/</code>: 28 days of the figures below, recorded changes and scores, which self-check problems occurred each day, last week's errors counted by code location, and what became of earlier review pull requests. No log messages; nothing is sent anywhere. It notes whether anything looks worth reviewing (self-check problems, a change scored worse, or errors from the same place on 3 or more of the last 7 days); the self-check reports a digest more than 8 days old.</li>
+      <li><b>Did a change help?</b> After changing the monitor, run <code>netmon change add "what changed" false_alerts</code> (add the date it went live if not today). Measures: <code>false_alerts</code> (alerts that cleared within 10 minutes), <code>data_gap_minutes</code>, <code>missed_alerts</code> (outages of 2 minutes or more, or bursts losing 60 seconds or more, with no alert), <code>failed_services</code>, <code>selfcheck_problems</code>, <code>checks_not_run</code>; lower is better for all. After 14 full days it compares with the 14 days before and puts <i>better</i>, <i>worse</i>, <i>no clear difference</i> or <i>not enough data</i> (10 days with figures needed each side) on the Timeline. Outage and drop counts are left out because they depend mostly on your line, and a verdict shows what moved alongside a change, not that it caused it.</li>
+      <li><b>Backups.</b> Nightly at 03:30 to <code>data/backups/netmon-&lt;date&gt;.tar.gz</code> (history, dashboards, settings and secrets; newest 14 kept; update backups are counted apart). <code>netmon backup-setup user@host:/path</code> creates a dedicated SSH key, authorizes it and runs a test. <code>netmon restore &lt;file&gt;</code> loads history into <code>netmon_restored</code> without touching the live database; add <code>--config</code> to restore settings and timers too. Backups contain your SMTP password and login hash, so keep the destination private.</li>
+      <li><b>Safe updating.</b> <code>netmon update</code> fetches the new code and runs the test suite, the compile check and the config validator in a temporary folder, so the live folder is untouched until they pass. Then it applies it, waits for <code>netmon doctor</code> and rolls back automatically if unhealthy. It refuses to run with uncommitted changes (so rollback never loses work) and takes a backup first.</li>
+    </ul>
+  </section>
+
+  <section id="si">
+    <h2>Self-improvement in full</h2>
+    <p>See the two flowcharts in <a href="about.html#selfimprove">How it works</a>. <b>It ships off.</b> Everything here only happens after <code>netmon selfimprove on</code>.</p>
+    <h3>Commands</h3>
+    <table>
+      <tr><th>Command</th><th>What it does</th></tr>
+      <tr><td>on / off</td><td>Switch on (records the fingerprint of the gate and loop code) or off.</td></tr>
+      <tr><td>status / log</td><td>Where it is; <code>data/selfimprove.log</code>.</td></tr>
+      <tr><td>run-now</td><td>One live pass: collect a finding and start the session.</td></tr>
+      <tr><td>resume</td><td>Re-allow automatic deploys after a failed deploy.</td></tr>
+      <tr><td>feature NAME on|off</td><td>Switch an extra loop (thresholds, tests, measure, diagnosis, review).</td></tr>
+      <tr><td>proposals / approve ID / reject ID</td><td>See, apply or drop proposals from the extra loops.</td></tr>
+      <tr><td><code>touch data/selfimprove.STOP</code></td><td>Instant kill switch.</td></tr>
+    </table>
+    <h3>The loop</h3>
+    <ol>
+      <li>An hourly timer ticks. If the feature is off or the STOP file exists, it stops.</li>
+      <li>If a change is in flight, it moves it one step. Otherwise, after 08:00 and if none has started today, it collects findings: failed self-check items, errors repeating on 3 or more of 7 days, missed alerts, collectors whose last run took over 120 seconds, and, only if nothing else, a failing full test suite on master.</li>
+      <li>It picks one finding not tried in the last 14 days, creates a worktree and branch <code>selfimprove/&lt;id&gt;</code> from origin/master, and starts a background Claude session with a prompt of ids and counts only (no log text). The session cannot run <code>gh pr merge</code>, push to master, use netmon or systemctl, or sudo. If it opens no PR within 4 hours, it is given up on.</li>
+      <li>When a PR from that branch exists the gate gathers its own facts: the diff against master from git, the full test suite on that exact commit in a throwaway worktree (25-minute limit), and which modules are already imported. Claude's claims are never used.</li>
+    </ol>
+    <h3>What the gate allows</h3>
+    <table>
+      <tr><th>Kind</th><th>Allowed files</th><th>Extra rule</th></tr>
+      <tr><td>Wording and CSS</td><td><code>web/*.html</code>, <code>web/*.css</code> (not <code>share_more.html</code>)</td><td>No script, fetch or URLs. Any added line inside a <code>&lt;script&gt;</code> block is refused, as are innerHTML, outerHTML, insertAdjacent, document.write, <code>.src</code>, <code>.href=</code> and location changes.</td></tr>
+      <tr><td>Graph drawing</td><td><code>graphs</code>, <code>graph_tiles</code>, <code>outage_charts</code>, <code>outage_patterns</code>, <code>weather_report</code></td><td>Pure drawing modules only.</td></tr>
+      <tr><td>Unused code</td><td>Any other <code>src/*.py</code> not on the deny list</td><td>Pure removal (no added lines). Every deleted line must be an unused import (ruff F401) in the version of the file at the merge base.</td></tr>
+      <tr><td>Tests</td><td><code>tests/test_*.py</code></td><td>New tests only; no existing test line removed.</td></tr>
+    </table>
+    <p><b>Limits:</b> at most 60 lines added plus deleted, in at most 4 files, one kind of change per PR; no new dependency; no stored-format change; no import of a module the base tree does not already import.</p>
+    <p><b>Never automatic</b> (refused whatever else is true): alerts, snooze, notify, mail, events and the daily summary; outage summary, insights, trends, SLA, weekly and monthly reports; every collector that writes to InfluxDB, plus the self-check, digest and power watchers; evidence, abuse report, ledger, case files and PDF code; sharing, gateway, sign-in, API and web server; <code>web/auth.js</code>, <code>sw.js</code>, <code>pwa.js</code>, <code>config.js</code>; scripts, <code>bin/*</code>, install scripts, data, logs, JSON, config and env files; systemd units, requirements, test settings, CI and Claude settings; and the self-improvement code and its tests.</p>
+    <p><b>Added Python</b> is parsed and refused if it uses subprocess, network, file writes, eval or exec, dynamic attribute tricks (getattr, setattr, globals), os or shutil calls, mail or alert modules, secrets, or dunder access. Unparseable or unreadable code is refused. If ruff is missing, an unused-code PR is refused.</p>
+    <h3>Deploy, check and undo</h3>
+    <ol>
+      <li>The gate allows it: not halted, fingerprint unchanged, fewer than 2 deploys today, live folder clean, on master and level with origin.</li>
+      <li><code>scripts/backup.sh</code> must succeed; the previous commit is recorded; the kill switch is checked again.</li>
+      <li><code>gh pr merge --squash --match-head-commit &lt;sha&gt;</code> merges exactly the tested commit, then <code>netmon update</code> runs.</li>
+      <li>Health checks (retrying for about 2 minutes): core services active, the API answers, <code>netmon doctor</code> passes, and the newest per-minute reading is under 3 minutes old.</li>
+      <li>Any failure: <code>git reset --hard</code> to the previous commit and re-install (only if live is still on the deployed commit), the PR gets the <code>failed deploy</code> label and a comment, a revert PR is opened (auto-merged <b>only</b> if its tree is identical to the previously running tree), deploys are halted until <code>netmon selfimprove resume</code>, and a critical alert is sent.</li>
+    </ol>
+    <p>If the gate refuses, it comments on the PR and leaves it for you. The daily digest email has a Self-improvement paragraph saying what it opened and deployed.</p>
+    <h3>Protecting the protector</h3>
+    <ul>
+      <li>The gate and loop files are on the never-automatic list. Switching on stores a SHA-256 of <code>selfimprove_gate.py</code> and <code>selfimprove.py</code> (and the extras file); if any change, even by your own merge, automatic deploys stop until you run <code>netmon selfimprove on</code> again.</li>
+      <li>The loop runs from the live checkout, never from a PR's code.</li>
+      <li>A finding that was tried is not tried again for 14 days.</li>
+    </ul>
+    <h3>Extra loops, each off until switched on</h3>
+    <table>
+      <tr><th>Name</th><th>Details</th></tr>
+      <tr><td>thresholds</td><td>Weekly. Learns normal per hour and weekday for each alert rule from 28 days (at least 20 points per bucket) and writes proposals to raise limits that ordinary hours already reach (with a 15% margin). Never while serious problems went unannounced in the last 14 days, and never proposes loosening then. Alert rules stay on the deny list: only you apply one, with <code>approve ID</code>, which records it so missed and false alerts judge the change.</td></tr>
+      <tr><td>tests</td><td>Modules no test imports become lowest-priority findings. The job is tests-only; if the PR touches more, it needs your review. Tests for denied modules need your review anyway.</td></tr>
+      <tr><td>measure</td><td>After a deploy and health pass, the change stays in flight 30 minutes, then page load, CPU load and job times are compared with the week before. Slower means at least 1.5 times worse and by an absolute minimum (0.3 s page load, 0.25 CPU load, 5 s job time): same revert, label, revert PR, halt and critical alert. It needs 4 reference samples (noted every 6 hours while on), otherwise it cannot judge and does not revert. The constants live in a file the loop cannot edit.</td></tr>
+      <tr><td>diagnosis</td><td>After outages compares router log, drop data and Wi-Fi behaviour with past outages and proposes cause wording from fixed phrases only (no router text copied). Approving records it in <code>data/diagnosis_wording_approved.json</code>; no report or evidence uses it until you wire it in.</td></tr>
+      <tr><td>review</td><td>A separate read-only Claude session (Edit, Write, merge and push denied) posts a <code>SELF-REVIEW VERDICT:</code> comment. The loop waits up to 30 minutes and logs it; the gate decides regardless.</td></tr>
+    </table>
+    <div class="callout warn"><b>Residual risks.</b> The Claude session runs with your GitHub login, so its blocked-tools list is defence in depth, not a hard wall. GitHub branch protection is not available on a private repository on the free plan; the local pre-push hook only blocks pushes to master from this Pi and does not stop <code>gh pr merge</code>. Merging uses <code>gh pr merge</code>, so a revert PR is the only way master is undone (no force-push). A false failure in the health check causes a revert and a halt, which is the safe direction.</div>
+  </section>
+
+  <section id="remote">
+    <h2>Remote access and sharing</h2>
+    <figure><svg class="fc" viewBox="0 0 760 184" role="img" aria-label="Ways in">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M95 72 L95 112" class="ln" marker-end="url(#ar)"/>
+<path d="M285 72 L285 112" class="ln" marker-end="url(#ar)"/>
+<path d="M475 72 L475 112" class="ln" marker-end="url(#ar)"/>
+<path d="M665 72 L665 112" class="ln" marker-end="url(#ar)"/>
+<g class="nd u"><rect x="20" y="20" width="150" height="52" rx="8"/>
+<text x="95.0" y="42" text-anchor="middle">On your home</text>
+<text x="95.0" y="58" text-anchor="middle">network (LAN)</text>
+</g>
+<g class="nd u"><rect x="210" y="20" width="150" height="52" rx="8"/>
+<text x="285.0" y="42" text-anchor="middle">On Tailscale</text>
+<text x="285.0" y="58" text-anchor="middle">(your own devices)</text>
+</g>
+<g class="nd u"><rect x="400" y="20" width="150" height="52" rx="8"/>
+<text x="475.0" y="42" text-anchor="middle">Anywhere, signed in</text>
+<text x="475.0" y="58" text-anchor="middle">(netmon remote on)</text>
+</g>
+<g class="nd u"><rect x="590" y="20" width="150" height="52" rx="8"/>
+<text x="665.0" y="42" text-anchor="middle">Someone with a</text>
+<text x="665.0" y="58" text-anchor="middle">share link</text>
+</g>
+<g class="nd c"><rect x="20" y="112" width="150" height="52" rx="8"/>
+<text x="95.0" y="127" text-anchor="middle">Pages :8080</text>
+<text x="95.0" y="142" text-anchor="middle">API :5050</text>
+<text x="95.0" y="157" text-anchor="middle">(login for controls)</text>
+</g>
+<g class="nd c"><rect x="210" y="112" width="150" height="52" rx="8"/>
+<text x="285.0" y="134" text-anchor="middle">Same pages,</text>
+<text x="285.0" y="150" text-anchor="middle">no login needed</text>
+</g>
+<g class="nd c"><rect x="400" y="112" width="150" height="52" rx="8"/>
+<text x="475.0" y="127" text-anchor="middle">Gateway :10000</text>
+<text x="475.0" y="142" text-anchor="middle">password + code,</text>
+<text x="475.0" y="157" text-anchor="middle">lockout after 5</text>
+</g>
+<g class="nd c"><rect x="590" y="112" width="150" height="52" rx="8"/>
+<text x="665.0" y="134" text-anchor="middle">Share server</text>
+<text x="665.0" y="150" text-anchor="middle">read-only summary</text>
+</g>
+</svg><figcaption>Four doors, four different sets of rights.</figcaption></figure>
+    <h3>Who must log in</h3>
+    <p>Settings, mail, restart and reboot endpoints need the control-panel login <b>unless the request arrives over Tailscale</b> (<code>AUTH_MODE=tailnet</code>, the default). That exemption is only honoured for loopback or Tailscale connections that did not come through Funnel, that use a known host name (so DNS rebinding fails) and that the browser does not flag as cross-site; CORS is limited to the same host. Set <code>AUTH_MODE=always</code> to make everyone log in, and <code>API_ALLOWED_HOSTS</code> if you reach the Pi by another name. The diagnostics endpoints (ping, traceroute, speedtest) are open to your LAN. Secrets (<code>netmon.conf</code>, <code>data/</code>) are git-ignored and mode 600. InfluxDB is bound to 127.0.0.1.</p>
+    <h3>Tailscale HTTPS (private)</h3>
+    <p>Install Tailscale and sign in, run <code>sudo tailscale set --operator=$USER</code> once, then <code>scripts/tailscale-serve.sh</code>. You get a trusted HTTPS certificate and tailnet-only URLs: the control panel at <code>https://&lt;pi&gt;.&lt;tailnet&gt;.ts.net</code> and the API at port 8443. The plain http LAN ports keep working. <code>scripts/tailscale-serve.sh off</code> turns it off. HTTPS Certificates must be enabled in the Tailscale admin console (DNS page).</p>
+    <h3>The whole app from anywhere</h3>
+    <p><code>netmon remote setup</code> (a password of 12 or more characters plus an authenticator app), then <code>netmon remote on</code>. The app is then at your Tailscale name, port 10000, under <code>/netmon-app/</code>, controls included. <code>netmon remote off</code> closes it and ends all sessions. Five wrong tries from one address lock it out for 15 minutes; 30 from anywhere lock sign-in for an hour. Funnel points only at this sign-in, never at the app itself.</p>
+    <h3>Read-only share links</h3>
+    <p>The Sharing page makes one named link to the Outage Summary per person: name, optional note and welcome message, expiry or never, days of history, which sections they may open, and whether to push you the first time they open it. Per link you can copy it, share it, show a QR code, make a new link (the old one stops at once), extend, revoke, and see visits and failed attempts. A link allowed <i>Live status</i> also shows whether the internet is up now and the last 24 hours, refreshed every minute. Ticking <i>Also show drops, speeds and graphs</i> (or <i>Add graphs</i> on an existing link) adds a second page: time lost to short drops by day, the longest drops, and download, upload, latency, loss and jitter graphs; it is off unless switched on for that link.</p>
+    <p>A viewer sees times, durations, evidence, findings and charts drawn by the monitor, with no IP addresses, device names, location, router log or controls. They can press Refresh (at most once a minute) and download a PDF of exactly what their link shows. <code>netmon-share</code> serves this on 127.0.0.1 only; nothing reaches the internet until <code>netmon share on</code>, which explains what it exposes, asks first, then enables Tailscale Funnel for <code>/netmon</code> only. Funnel allows ports 443, 8443 and 10000; <code>SHARE_PORT</code> (default 10000) is the one given to sharing, and <code>tailscale-serve.sh</code> skips any port that is currently public. Until you run it, links only work for devices on your tailnet.</p>
+  </section>
+
+  <section id="phone">
+    <h2>Phone, widget and Home Assistant</h2>
+    <ul>
+      <li><b>Phone app.</b> Open the UI on your iPhone in Safari, tap <i>Share &gt; Add to Home Screen</i> (Android: <i>Install app</i>) and it opens full-screen with its own icon; long-press for shortcuts (At a glance, Alerts, Support call, Diagnostics). <b>At a Glance</b> is a one-screen page: a big green or red "Internet is up/DOWN", latency, call quality, short drops and loss in the last 24 hours, and the location, refreshing every 30 seconds. Over HTTPS a service worker lets the app open instantly and show the last saved pages when the Pi is unreachable; on plain http you still get the icon and full-screen mode but not the offline cache. Regenerate icons with <code>python3 scripts/make_icons.py</code>.</li>
+      <li><b>iPhone widget.</b> Open <code>widget.html</code> on the phone by the monitor's Tailscale address and follow the steps: it copies a script for the free <i>Scriptable</i> app showing up or down, latency, outages in the last 24 hours and the last 6 hours. The phone needs Tailscale on.</li>
+      <li><b>Home Assistant.</b> The API serves flat JSON at <code>/integrations/homeassistant</code> with no login: <code>internet_up</code>, <code>latency_ms</code>, <code>uptime_percent_24h</code> and <code>alerts_firing</code>. Point a REST sensor at <code>http://PI_ADDRESS:5050/integrations/homeassistant</code> with a 60-second scan interval (the README has the full YAML).</li>
+    </ul>
+  </section>
+
+  <section id="extend">
+    <h2>Extending and testing</h2>
+    <ul>
+      <li><b>New collector:</b> copy <code>src/sys_monitor.py</code>, change what it measures, add <code>systemd/&lt;name&gt;.service.in</code> and <code>.timer.in</code>, add the name to the <code>TIMERS</code> list in <code>install.sh</code> and <code>bin/netmon</code>, run <code>./install.sh --no-system</code>.</li>
+      <li><b>New metric on the report page:</b> add it to <code>ALLOWED_METRICS</code> in <code>src/monitor_api.py</code>. <b>New graphs:</b> add a panel to <code>PANELS</code> in <code>src/graphs.py</code>. <b>New settings:</b> add them to <code>src/config.py</code>.</li>
+      <li><b>Tests:</b> <code>pip install -r requirements-dev.txt &amp;&amp; python -m pytest</code> runs against a throwaway data directory and a fake InfluxDB, so they never touch real data or the network. They cover the alert state machine, location handling, parsers, incidents, API authentication and endpoints, PDF generation, the update script (in a scratch repository, including rollback paths), the self-improvement gate and loop, and guards on the repo (valid dashboards, units matching the unit list, shell syntax, example config keys). <code>tests/test_frontend_smoke.py</code> loads every page in headless Chromium and fails on JavaScript errors (skipped without Chromium).</li>
+    </ul>
+  </section>
+
+  <section id="files">
+    <h2>Files and ports at a glance</h2>
+    <table>
+      <tr><th>Port</th><th>What</th></tr>
+      <tr><td>8080</td><td>Web pages (LAN)</td></tr>
+      <tr><td>5050 / 8443</td><td>API (LAN) / API over Tailscale HTTPS</td></tr>
+      <tr><td>5514 (UDP)</td><td>Router syslog</td></tr>
+      <tr><td>10000</td><td>Sign-in gateway and/or public share link (only if you turned them on)</td></tr>
+      <tr><td>127.0.0.1 only</td><td>InfluxDB, the share server, the gateway behind Funnel</td></tr>
+    </table>
+    <table>
+      <tr><th>Path</th><th>What</th></tr>
+      <tr><td>install.sh, uninstall.sh</td><td>Setup and teardown.</td></tr>
+      <tr><td>bin/netmon</td><td>The management command.</td></tr>
+      <tr><td>src/</td><td>Python: collectors, API, mail, graphs, the self-improvement code.</td></tr>
+      <tr><td>web/</td><td>The pages (<code>index.html</code> is the dashboard; <code>nav.js</code> holds the menu).</td></tr>
+      <tr><td>systemd/*.in</td><td>Unit templates filled in by install.sh.</td></tr>
+      <tr><td>scripts/</td><td>Backup, maintenance, update, Tailscale helpers.</td></tr>
+      <tr><td>data/</td><td>events.json, outage_log.json, selfcheck.json, report_ledger.json, router_log/, backups/, digests/, selfimprove files (git-ignored).</td></tr>
+      <tr><td>legacy/</td><td>Superseded scripts kept for reference; do not run.</td></tr>
+    </table>
+  </section>
+  <section><p>Something not covered here? The README in the project folder is the source for this page. <a href="about.html">Back to the overview</a>.</p></section>
+</div>
+</body>
+</html>

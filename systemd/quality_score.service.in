@@ -1,0 +1,8 @@
+[Unit]
+Description=Pi Network Monitor: call-quality score
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/quality.py

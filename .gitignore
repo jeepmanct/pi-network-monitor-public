@@ -1,0 +1,13 @@
+# Local state and secrets - never commit these
+netmon.conf
+data/
+logs/
+.venv/
+bin/speedtest
+bin/speedtest.*
+web/config.js
+.mail_config.json
+.monitor_api_credentials
+*.log
+__pycache__/
+*.pyc

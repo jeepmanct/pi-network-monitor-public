@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: hop-by-hop route monitoring (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=4min
+OnUnitActiveSec=600s
+Unit=path_monitor.service
+
+[Install]
+WantedBy=timers.target

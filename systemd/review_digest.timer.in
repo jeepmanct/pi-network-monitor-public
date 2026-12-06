@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: weekly review digest (timer)
+
+[Timer]
+OnCalendar=Sun *-*-* 09:00:00
+RandomizedDelaySec=300
+Persistent=true
+Unit=review_digest.service
+
+[Install]
+WantedBy=timers.target

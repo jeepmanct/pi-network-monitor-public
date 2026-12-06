@@ -1,0 +1,12 @@
+[Unit]
+Description=Pi Network Monitor: router log receiver (syslog over UDP)
+After=network-online.target
+
+[Service]
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/router_log.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

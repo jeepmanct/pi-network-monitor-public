@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: abuse report (timer)
+
+[Timer]
+OnCalendar=*-*-* 06:15:00
+RandomizedDelaySec=300
+Persistent=true
+Unit=abuse_report.service
+
+[Install]
+WantedBy=timers.target

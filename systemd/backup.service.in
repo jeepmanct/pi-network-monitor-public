@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: backup (InfluxDB, dashboards, settings)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=/bin/bash @APP_DIR@/scripts/backup.sh
+TimeoutStartSec=600

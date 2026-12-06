@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: LAN speed test
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/lan_speed.py
+TimeoutStartSec=120

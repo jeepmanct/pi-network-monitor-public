@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: speedtest + bufferbloat (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=1min
+OnUnitActiveSec=900s
+Unit=speed_logger.service
+
+[Install]
+WantedBy=timers.target

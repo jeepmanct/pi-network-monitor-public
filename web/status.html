@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Is the internet working?</title>
+<style>
+  :root { color-scheme: light dark; --page: #f9f9f7; --card: #fcfcfb; --text: #0b0b0b; --muted: #6b6a66; --good: #0ca30c; --bad: #d03b3b; --border: rgba(11,11,11,.10); }
+  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --page: #0d0d0d; --card: #1a1a19; --text: #fff; --muted: #a8a79f; --good: #2ec52e; --bad: #e66767; --border: rgba(255,255,255,.12); } }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --card: #1a1a19; --text: #fff; --muted: #a8a79f; --good: #2ec52e; --bad: #e66767; --border: rgba(255,255,255,.12); }
+  :root[data-theme="light"] { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--page); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; padding: 1rem; text-align: center; }
+  .box { width: min(560px, 100%); }
+  .dot { width: 7rem; height: 7rem; border-radius: 50%; background: var(--muted); margin: 0 auto 1.2rem; }
+  .up .dot { background: var(--good); } .down .dot { background: var(--bad); animation: p 1.4s ease-in-out infinite; }
+  @keyframes p { 50% { opacity: .55; } }
+  h1 { font-size: 2.4rem; margin: 0 0 .4rem; } p { color: var(--muted); margin: .3rem 0; font-size: 1.05rem; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: .9rem 1rem; margin-top: 1.4rem; font-size: .95rem; color: var(--muted); }
+</style>
+<script src="config.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') window.NETMON.apiPort = window.NETMON.httpsApiPort;
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="box" id="box">
+  <div class="dot"></div>
+  <h1 id="head">Checking…</h1>
+  <p id="sub"></p>
+  <div class="card" id="last"></div>
+  <p id="stamp" style="font-size:.8rem;margin-top:1rem"></p>
+</div>
+<script>
+// A plain page for anyone at home: no menus, no settings, nothing to click. It only reads public status.
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const get = p => fetch(API + p).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const dur = s => s < 90 ? Math.round(s) + ' seconds' : s < 5400 ? Math.round(s / 60) + ' minutes' : (s / 3600).toFixed(1) + ' hours';
+async function refresh() {
+  const box = document.getElementById('box'), head = document.getElementById('head'), sub = document.getElementById('sub');
+  try {
+    const [st, out] = await Promise.all([get('/report/status'), get('/report/outages?days=7')]);
+    box.className = 'box ' + (st.up === true ? 'up' : st.up === false ? 'down' : '');
+    if (st.up === false) {
+      head.textContent = 'The internet is down';
+      sub.textContent = st.down_since ? `Since ${new Date(st.down_since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} (${dur((Date.now() - new Date(st.down_since)) / 1000)}).` : '';
+      if (st.diagnosis) sub.textContent += (st.diagnosis.cause === 'provider' ? ' It looks like a problem with the provider, not your equipment.' : st.diagnosis.cause === 'router' ? ' The router may be off or restarting.' : '');
+    } else if (st.up === true) { head.textContent = 'The internet is working'; sub.textContent = ''; }
+    else { head.textContent = 'No information yet'; sub.textContent = ''; }
+    const last = (out.outages || [])[0];
+    document.getElementById('last').textContent = last
+      ? `Last outage: ${new Date(last.start.replace(' UTC', 'Z').replace(' ', 'T')).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, lasted ${dur(last.duration_seconds)}.`
+      : 'No outages in the last week.';
+    document.getElementById('stamp').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } catch (e) { head.textContent = 'Cannot reach the monitor'; sub.textContent = 'Is the Pi switched on?'; box.className = 'box'; }
+}
+refresh(); setInterval(refresh, 30000);
+</script>
+</body>
+</html>

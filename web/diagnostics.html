@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Diagnostics</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-2: #e5742c; --good: #0ca30c; --warning: #c98a00; --critical: #d03b3b; --critical-wash: rgba(208,59,59,0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-2: #f08a4b; --warning: #fab219; --critical: #e66767; --critical-wash: rgba(230,103,103,0.14);
+    }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --series-1: #3987e5; --series-2: #f08a4b; --warning: #fab219; --critical: #e66767; --critical-wash: rgba(230,103,103,0.14); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } h2 { font-size: 1.05rem; margin: 2rem 0 0.2rem; }
+  .subtitle, .caption { color: var(--text-secondary); font-size: 0.85rem; } .caption { margin-bottom: 0.6rem; }
+  a { color: var(--series-1); text-decoration: none; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.7rem; }
+  .stat .n { font-size: 1.5rem; font-weight: 650; font-variant-numeric: tabular-nums; } .stat .l { color: var(--text-secondary); font-size: 0.78rem; }
+  .bad .n { color: var(--critical); } .warn .n { color: var(--warning); } .good .n { color: var(--good); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+  th, td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--gridline); vertical-align: middle; }
+  th { color: var(--text-secondary); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.03em; }
+  tr:last-child td { border-bottom: 0; } td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.culprit td { background: var(--critical-wash); }
+  .mono { font-family: ui-monospace, Menlo, monospace; font-size: 0.8rem; } .sub { color: var(--text-muted); font-size: 0.78rem; }
+  .bar { height: 0.5rem; border-radius: 3px; background: var(--series-1); min-width: 2px; display: inline-block; vertical-align: middle; }
+  .bar.loss { background: var(--critical); }
+  .pill { display: inline-block; padding: 0.05rem 0.55rem; border-radius: 999px; font-size: 0.76rem; border: 1px solid var(--border); }
+  .pill.up { color: var(--good); border-color: var(--good); } .pill.down { color: var(--critical); border-color: var(--critical); }
+  .note { color: var(--text-secondary); font-size: 0.85rem; margin-top: 0.6rem; } .err { color: var(--critical); }
+  input, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.6rem; }
+  button { cursor: pointer; } button:hover { border-color: var(--series-1); }
+  .tablewrap { overflow-x: auto; }
+  html.nv-mobile #route th, html.nv-mobile #route td { padding-left: 0.3rem; padding-right: 0.3rem; }
+  html.nv-mobile #route th:last-child, html.nv-mobile #route td:last-child { display: none; }
+  html.nv-mobile #route td:nth-child(2) { overflow-wrap: anywhere; }
+  svg { width: 100%; height: auto; display: block; } svg text { fill: var(--text-muted); font-size: 10px; }
+  .form { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.7rem; } .form input { flex: 1 1 140px; min-width: 0; }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Diagnostics</h1><div class="subtitle">Where a problem is, not just that there is one</div></div>
+  </header>
+
+  <h2>Route to the internet</h2>
+  <div class="caption" id="routeCap">Each hop between this Pi and the internet. Loss is blamed on a hop only if it continues all the way to the destination; a single hop that drops replies but passes traffic is just rate-limiting.</div>
+  <div class="card tablewrap" id="route">Loading…</div>
+
+  <h2>This Pi's network link</h2>
+  <div class="caption">The cable and switch port the Pi depends on. A bad cable shows up as a slower negotiated speed, link drops or error counts.</div>
+  <div class="card"><div class="grid" id="link">Loading…</div><div class="note" id="linkNote"></div></div>
+
+  <h2>LAN vs internet speed</h2>
+  <div class="card" id="lan">Loading…</div>
+
+  <h2>Call quality</h2>
+  <div class="caption">Latency, jitter and packet loss combined into the 1&ndash;4.5 score a voice or video call would get (4.0+ is good, below 3.6 sounds poor).</div>
+  <div class="card"><div class="grid" id="qnow"></div><div style="margin-top:.8rem" id="qhour"></div></div>
+
+  <h2>Cable modem</h2>
+  <div class="caption">Signal levels read from the modem's own status page. Healthy: downstream power −7 to +7 dBmV, SNR 33 dB or better, upstream power 35 to 51 dBmV, and no uncorrectable errors.</div>
+  <div class="card tablewrap" id="modem">Loading…</div>
+
+  <h2>Services</h2>
+  <div class="caption">Timed requests to sites you rely on, split into DNS, connect, TLS and server wait. Last 24 hours.</div>
+  <div class="card tablewrap" id="services">Loading…</div>
+  <div class="card" style="margin-top:.7rem">
+    <b>Add a service</b> <span class="sub">(for example your WebSDR)</span>
+    <div class="form"><input id="svcName" placeholder="Name" maxlength="40"><input id="svcUrl" placeholder="https://example.com/" style="flex:2 1 220px"><button id="svcAdd">Add</button></div>
+    <div class="note" id="svcMsg"></div>
+  </div>
+</div>
+
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+const stat = (n, l, cls = '') => `<div class="stat ${cls}"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+
+function authHeader(reprompt) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function api(path, opts, needAuth, retrying) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (needAuth) { const a = authHeader(!!retrying); if (!a) throw new Error('Sign-in cancelled'); headers.Authorization = a; }
+  const r = await fetch(API + path, { ...(opts || {}), headers });
+  if (r.status === 401 && needAuth && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return api(path, opts, needAuth, true); }
+  let body = null; try { body = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((body && body.output) || `HTTP ${r.status}`);
+  return body;
+}
+
+async function loadRoute() {
+  try {
+    const d = await api('/diagnostics/path');
+    const maxMs = Math.max(...d.hops.map(h => h.avg || 0), 1);
+    let html = `<table><thead><tr><th>#</th><th>Address</th><th>Who</th><th class="num">Loss</th><th class="num">Latency</th><th></th></tr></thead><tbody>` +
+      d.hops.map(h => `<tr class="${d.culprit && d.culprit.ttl === h.ttl ? 'culprit' : ''}">
+        <td>${h.ttl}</td><td class="mono">${esc(h.ip || '* * *')}<div class="sub">${esc(h.name)}</div></td><td>${esc(h.label)}</td>
+        <td class="num">${h.loss == null ? '–' : h.loss + '%'}</td><td class="num">${h.avg == null ? '–' : h.avg + ' ms'}</td>
+        <td style="width:25%"><span class="bar ${h.loss >= 30 ? 'loss' : ''}" style="width:${Math.max(2, 100 * (h.avg || 0) / maxMs)}%"></span></td></tr>`).join('') + '</tbody></table>';
+    const notes = [];
+    if (d.culprit) notes.push(`<span class="err"><b>Loss begins at hop ${d.culprit.ttl}</b> (${esc(d.culprit.ip)}, ${esc(d.culprit.label)}): ${d.culprit.loss}% of probes lost there and at every hop after it.</span>`);
+    else if (d.reached) notes.push('No end-to-end loss on the route. Hops that show loss above are just rate-limiting their replies.');
+    else notes.push('<span class="err">The destination was not reached on the last scan.</span>');
+    if (d.cgnat_suspected) notes.push('Your provider appears to use carrier-grade NAT (a 100.64.x.x hop), so you may not be reachable from the internet for port forwarding.');
+    if (d.route_changes_30d) notes.push(`The route's first hops changed ${d.route_changes_30d} time(s) in the last 30 days (see the Timeline).`);
+    notes.push(`Scanned ${new Date(d.time * 1000).toLocaleString()} (target ${esc(d.target)}).`);
+    $('route').innerHTML = html + `<div class="note">${notes.join('<br>')}</div>`;
+  } catch (e) { $('route').innerHTML = `<span class="caption">${esc(e.message)}</span>`; }
+}
+
+async function loadLink() {
+  try {
+    const d = await api('/diagnostics/link');
+    const slow = d.best_speed_mbps && d.speed_mbps && d.speed_mbps < d.best_speed_mbps;
+    $('link').innerHTML =
+      stat(d.carrier ? 'Up' : 'DOWN', d.iface + ' link', d.carrier ? 'good' : 'bad') +
+      stat(d.speed_mbps ? d.speed_mbps + ' Mbps' : '–', 'negotiated speed' + (d.best_speed_mbps ? ` (best seen ${d.best_speed_mbps})` : ''), slow ? 'bad' : '') +
+      stat(d.duplex || '–', 'duplex', d.duplex === 'half' ? 'bad' : '') +
+      stat(d.errors_24h, 'errors, 24 h', d.errors_24h > 20 ? 'bad' : '') + stat(d.drops_24h, 'dropped packets, 24 h', '') +
+      stat(d.flaps_24h, 'link flaps, 24 h', d.flaps_24h > 2 ? 'bad' : '');
+    $('linkNote').innerHTML = slow ? '<span class="err">The link is running slower than it has before. Reseat or replace the cable and try another switch port.</span>' : '';
+  } catch (e) { $('link').innerHTML = `<span class="caption">${esc(e.message)}</span>`; }
+}
+
+async function loadLan() {
+  try {
+    const d = await api('/diagnostics/lan');
+    if (!d.configured) {
+      $('lan').innerHTML = `<div>Not set up. This test measures real speed between the Pi and another machine on your network, so you can tell a slow cable or switch from a slow provider.</div>
+        <ol class="note"><li>On the other machine (for example backuphost): <span class="mono">sudo apt install iperf3</span>, then start its server: <span class="mono">sudo systemctl enable --now iperf3</span> (or just <span class="mono">iperf3 -s -D</span>).</li>
+        <li>On the Pi: <span class="mono">sudo apt install iperf3</span>, then enter that machine's address for this location on the <a href="locations.html">Locations page</a>.</li></ol>`;
+      return;
+    }
+    const f = v => v == null ? '–' : Math.round(v) + ' Mbps';
+    $('lan').innerHTML = (d.iperf3_installed ? '' : '<div class="err">iperf3 is not installed on this Pi (sudo apt install iperf3).</div>') +
+      (d.error ? `<div class="err">${esc(d.error)}</div>` : '') +
+      `<div class="grid">${stat(f(d.down_mbps), 'LAN download (from ' + esc(d.host) + ')')}${stat(f(d.up_mbps), 'LAN upload')}${stat(f(d.wan_down_7d), 'internet download (7-day median)')}${stat(d.retransmits ?? '–', 'TCP retransmits')}</div>` +
+      (d.verdict ? `<div class="note">${esc(d.verdict)}</div>` : '<div class="note">Waiting for results (the test runs hourly).</div>');
+  } catch (e) { $('lan').innerHTML = `<span class="caption">${esc(e.message)}</span>`; }
+}
+
+function bars(values, labels) {
+  const W = 700, H = 130, L = 30, B = 20, T = 8, n = values.length, cw = (W - L - 4) / n, max = 4.5;
+  const y = v => T + (H - T - B) * (1 - (v - 1) / (max - 1));
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Call quality by hour">`;
+  [1, 2, 3, 3.6, 4, 4.5].forEach(v => s += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--gridline)"/><text x="${L - 3}" y="${y(v) + 3}" text-anchor="end">${v}</text>`);
+  values.forEach((v, i) => {
+    const x = L + i * cw + cw * 0.12;
+    if (v != null) s += `<rect x="${x}" y="${y(v)}" width="${cw * 0.76}" height="${Math.max(0, H - B - y(v))}" rx="2" fill="${v < 3.6 ? 'var(--critical)' : v < 4 ? 'var(--warning)' : 'var(--series-1)'}"><title>${labels[i]}: ${v}</title></rect>`;
+    if (i % 3 === 0) s += `<text x="${x + cw * 0.38}" y="${H - 6}" text-anchor="middle">${labels[i]}</text>`;
+  });
+  return s + '</svg>';
+}
+async function loadQuality() {
+  try {
+    const d = await api('/diagnostics/quality?days=7');
+    const cls = d.mos == null ? '' : d.mos >= 4 ? 'good' : d.mos >= 3.6 ? 'warn' : 'bad';
+    $('qnow').innerHTML = stat(d.mos == null ? '–' : d.mos, 'right now', cls) + stat(d.rating || '–', 'rating', cls);
+    const labels = [...Array(24).keys()].map(h => ((h % 12) || 12) + (h < 12 ? 'a' : 'p'));
+    $('qhour').innerHTML = d.by_hour.some(v => v != null) ? `<div class="caption">Average by hour of day, last 7 days</div>${bars(d.by_hour, labels)}` : '<div class="caption">The hourly view appears after a few hours of data.</div>';
+  } catch (e) { $('qnow').innerHTML = `<span class="caption">${esc(e.message)}</span>`; }
+}
+
+async function loadModem() {
+  try {
+    const d = await api('/diagnostics/modem');
+    if (!d.configured) { $('modem').innerHTML = 'Not set up for this location. Add the modem\'s status-page address (often <span class="mono">http://192.168.100.1/</span>) on the <a href="locations.html">Locations page</a>.'; return; }
+    if (!d.parsed) { $('modem').innerHTML = 'Configured, but no reading yet. Run <span class="mono">netmon modem-test</span> to see what the Pi can read from it.'; return; }
+    const s = d.summary, L = d.limits, bad = (v, lo, hi) => v < lo || v > hi ? 'err' : '';
+    const ds = d.parsed.downstream.map(c => `<tr><td>${esc(c.channel ?? '')}</td><td>${esc(c.lock ?? '')}</td><td class="num">${c.freq_mhz ?? '–'}</td><td class="num ${bad(c.power, L.ds_power[0], L.ds_power[1])}">${c.power}</td><td class="num ${c.snr != null && c.snr < L.ds_snr_min ? 'err' : ''}">${c.snr ?? '–'}</td><td class="num">${c.corr ?? '–'}</td><td class="num ${c.uncorr > 0 ? 'err' : ''}">${c.uncorr ?? '–'}</td></tr>`).join('');
+    const us = d.parsed.upstream.map(c => `<tr><td>${esc(c.channel ?? '')}</td><td>${esc(c.lock ?? '')}</td><td class="num">${c.freq_mhz ?? '–'}</td><td class="num ${bad(c.power, L.us_power[0], L.us_power[1])}">${c.power}</td></tr>`).join('');
+    $('modem').innerHTML = (s.problems.length ? `<div class="err" style="margin-bottom:.5rem"><b>Out of range:</b> ${esc(s.problems.join('; '))}</div>` : '<div style="margin-bottom:.5rem">All readings are within the healthy range.</div>') +
+      `<table><thead><tr><th>Downstream channel</th><th>Lock</th><th class="num">MHz</th><th class="num">Power dBmV</th><th class="num">SNR dB</th><th class="num">Corrected</th><th class="num">Uncorrectable</th></tr></thead><tbody>${ds}</tbody></table>` +
+      (us ? `<table style="margin-top:.7rem"><thead><tr><th>Upstream channel</th><th>Lock</th><th class="num">MHz</th><th class="num">Power dBmV</th></tr></thead><tbody>${us}</tbody></table>` : '') +
+      `<div class="note">Read ${new Date(d.time * 1000).toLocaleString()}.</div>`;
+  } catch (e) { $('modem').innerHTML = `<span class="caption">${esc(e.message)}</span>`; }
+}
+
+let services = [];
+async function loadServices() {
+  try {
+    const d = await api('/diagnostics/services', null, true);
+    services = d.services.map(s => ({ name: s.name, url: s.url }));
+    const ms = v => v == null ? '–' : Math.round(v);
+    $('services').innerHTML = `<table><thead><tr><th>Service</th><th>Now</th><th class="num">Uptime</th><th class="num">Avg total</th><th class="num">DNS</th><th class="num">Connect</th><th class="num">TLS</th><th class="num">Wait</th><th></th></tr></thead><tbody>` +
+      d.services.map(s => `<tr><td>${esc(s.name)}<div class="sub">${esc(s.url)}</div></td>
+        <td><span class="pill ${s.up_now === false ? 'down' : s.up_now ? 'up' : ''}">${s.up_now === false ? 'down' : s.up_now ? 'up' : '–'}</span></td>
+        <td class="num">${s.up_pct_24h ?? '–'}%</td><td class="num">${ms(s.avg_total_ms)} ms</td><td class="num">${ms(s.last.dns)}</td><td class="num">${ms(s.last.connect)}</td><td class="num">${ms(s.last.tls)}</td><td class="num">${ms(s.last.ttfb)}</td>
+        <td><button data-rm="${esc(s.name)}" title="Remove">&times;</button></td></tr>`).join('') + '</tbody></table>' +
+      `<div class="note">Last four columns are the most recent check, in ms. IPv6: ${d.network.ipv6_available ? (d.network.ipv6_ok ? 'working' : '<span class="err">available but not working</span>') : 'not provided by your network (normal for many providers)'} · full-size packets: ${d.network.mtu_ok === 0 ? '<span class="err">blocked (MTU problem)</span>' : 'ok'}</div>`;
+  } catch (e) { $('services').innerHTML = `<span class="${/cancel/i.test(e.message) ? 'caption' : 'err'}">${esc(e.message)}</span>`; }
+}
+async function saveServices(list, msg) {
+  try { await api('/diagnostics/services', { method: 'POST', body: JSON.stringify({ services: list }) }, true); $('svcMsg').textContent = msg; await loadServices(); }
+  catch (e) { $('svcMsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+$('services').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b && confirm(`Stop checking ${b.dataset.rm}?`)) saveServices(services.filter(s => s.name !== b.dataset.rm), 'Removed.'); });
+$('svcAdd').addEventListener('click', () => {
+  const name = $('svcName').value.trim(), url = $('svcUrl').value.trim();
+  if (!name || !url) { $('svcMsg').textContent = 'Enter a name and a URL.'; return; }
+  saveServices([...services, { name, url }], 'Added. The first result appears within 5 minutes.'); $('svcName').value = $('svcUrl').value = '';
+});
+
+loadRoute(); loadLink(); loadModem(); loadLan(); loadQuality(); loadServices();
+setInterval(() => { loadRoute(); loadLink(); loadModem(); loadQuality(); }, 60000);
+</script>
+</body>
+</html>

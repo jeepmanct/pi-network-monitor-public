@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: ping / outage check (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=30s
+OnUnitActiveSec=60s
+Unit=netcheck.service
+
+[Install]
+WantedBy=timers.target

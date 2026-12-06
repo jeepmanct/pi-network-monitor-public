@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: weekly summary
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/weekly_report.py
+TimeoutStartSec=120

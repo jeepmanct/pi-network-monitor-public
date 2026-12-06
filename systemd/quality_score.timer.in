@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: call-quality score (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=3min
+OnUnitActiveSec=300s
+Unit=quality_score.service
+
+[Install]
+WantedBy=timers.target

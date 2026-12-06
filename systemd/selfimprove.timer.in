@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: self-improvement loop (timer; hourly, starts at most one fix a day after the 08:00 digest)
+
+[Timer]
+OnCalendar=*-*-* *:20:00
+RandomizedDelaySec=120
+Persistent=false
+Unit=selfimprove.service
+
+[Install]
+WantedBy=timers.target

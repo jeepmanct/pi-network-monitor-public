@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: device discovery (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=45s
+OnUnitActiveSec=300s
+Unit=device_scan.service
+
+[Install]
+WantedBy=timers.target

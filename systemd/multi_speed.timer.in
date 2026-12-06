@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: multi-server speed test (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=30min
+OnUnitActiveSec=43200s
+Unit=multi_speed.service
+
+[Install]
+WantedBy=timers.target

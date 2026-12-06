@@ -1,0 +1,7 @@
+[Unit]
+Description=Pi Network Monitor: weekly dashboard backup and log pruning
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=/bin/bash @APP_DIR@/scripts/maintenance.sh

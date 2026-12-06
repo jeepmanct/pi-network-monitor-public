@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Locations</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-1-wash: rgba(42,120,214,0.10); --good: #0ca30c; --warning: #c98a00; --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767;
+    }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } .subtitle { color: var(--text-secondary); font-size: 0.85rem; }
+  a { color: var(--series-1); text-decoration: none; font-size: 0.9rem; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1rem; }
+  .card.current { border-color: var(--series-1); }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; }
+  .head .name { font-size: 1.1rem; font-weight: 650; }
+  .pill { display: inline-block; padding: 0.05rem 0.6rem; border-radius: 999px; font-size: 0.74rem; border: 1px solid var(--border); color: var(--text-secondary); }
+  .pill.here { color: var(--good); border-color: var(--good); } .pill.unnamed { color: var(--warning); border-color: var(--warning); }
+  .meta { color: var(--text-secondary); font-size: 0.82rem; margin-bottom: 0.8rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.6rem 0.9rem; }
+  label { display: block; font-size: 0.76rem; color: var(--text-secondary); margin-bottom: 0.15rem; }
+  input, textarea, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.6rem; width: 100%; }
+  textarea { min-height: 4.5rem; resize: vertical; }
+  button { cursor: pointer; width: auto; } button:hover { border-color: var(--series-1); }
+  button.primary { background: var(--series-1); color: #fff; border-color: transparent; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.8rem; }
+  h3 { font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); margin: 1rem 0 0.4rem; }
+  .msg { font-size: 0.85rem; color: var(--text-secondary); } .err { color: var(--critical); }
+  .hint { color: var(--text-muted); font-size: 0.78rem; }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Locations</h1><div class="subtitle">Each network the Pi has been on keeps its own history, plan speed, provider details and LAN test. Nothing carries over when you move it.</div></div>
+  </header>
+  <div class="card" id="overviewCard" style="display:none">
+    <div class="head"><span class="name">Status by location</span></div>
+    <div id="overview"></div>
+  </div>
+  <div id="list"><div class="card">Loading…</div></div>
+
+  <div class="card">
+    <div class="head"><span class="name">Verify a report</span></div>
+    <div class="hint" style="margin-bottom:.5rem">Check that a PDF from this monitor is genuine and unchanged. Nothing is uploaded; the file is fingerprinted in your browser.</div>
+    <input type="file" id="verifyFile" accept="application/pdf"><div class="msg" id="verifyOut" style="margin-top:.5rem"></div>
+  </div>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+(async function overview() {
+  try {
+    const nets = (await (await fetch(API + '/network/overview')).json()).networks;
+    if (nets.length < 2) return;                                        // one location: nothing to compare
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const ago = iso => { const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000); return m < 90 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+    const pct = v => v == null ? '–' : v.toFixed(2) + '%';
+    document.getElementById('overview').innerHTML = '<table style="width:100%;border-collapse:collapse;font-size:.9rem"><thead><tr style="text-align:left;color:var(--text-secondary)"><th>Location</th><th>Now</th><th>24 h</th><th>7 days</th><th>Last seen</th></tr></thead><tbody>' +
+      nets.map(n => `<tr><td style="padding:.3rem 0">${esc(n.label)}${n.is_current ? ' <span class="hint">(here)</span>' : ''}</td><td>${n.is_current ? (n.up === false ? '<b style="color:var(--critical)">Down</b>' : n.up ? 'Up' : '–') : '<span class="hint">not connected</span>'}</td><td>${pct(n.uptime_24h)}</td><td>${pct(n.uptime_7d)}</td><td>${n.last_seen ? ago(n.last_seen) : '–'}</td></tr>`).join('') + '</tbody></table>';
+    document.getElementById('overviewCard').style.display = '';
+  } catch (e) {}
+})();
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function authHeader(reprompt) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function request(path, opts, retrying) {
+  const a = authHeader(!!retrying); if (!a) throw new Error('Sign-in cancelled');
+  const r = await fetch(API + path, { ...(opts || {}), headers: { 'Content-Type': 'application/json', Authorization: a } });
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return request(path, opts, true); }
+  return r;
+}
+async function api(path, opts) {
+  const r = await request(path, opts); let body = null; try { body = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((body && (body.output || body.error)) || `HTTP ${r.status}`);
+  return body;
+}
+const ago = ts => { if (!ts) return 'never'; const s = Date.now() / 1000 - ts; return s < 120 ? 'just now' : s < 7200 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
+
+const tiersText = tiers => (tiers || []).map(t => `${t.below_pct}=${t.credit_pct}`).join(', ');
+function card(n) {
+  const s = n.settings, p = s.provider || {}, id = esc(n.id), unnamed = !n.label || n.label === n.id;
+  return `<div class="card ${n.is_current ? 'current' : ''}" data-id="${id}">
+    <div class="head"><span class="name">${esc(n.name)}</span>
+      ${n.is_current ? '<span class="pill here">connected now</span>' : ''}${unnamed ? '<span class="pill unnamed">not named yet</span>' : ''}
+      <button data-act="rename">${unnamed ? 'Name this location' : 'Rename'}</button></div>
+    <div class="meta">${id} · first seen ${ago(n.first_seen)} · last data ${n.is_current ? 'now' : ago(n.last_seen)}${n.detected_isp ? ' · network registered to ' + esc(n.detected_isp) : ''}</div>
+    <h3>Provider</h3>
+    <div class="grid">
+      <div><label>Provider name</label><input data-f="provider.name" value="${esc(p.name)}" placeholder="e.g. GammaNet"></div>
+      <div><label>Support phone</label><input data-f="provider.phone" value="${esc(p.phone)}"></div>
+      <div><label>Account number</label><input data-f="provider.account" value="${esc(p.account)}"></div>
+      <div><label>Support website</label><input data-f="provider.website" value="${esc(p.website)}"></div>
+    </div>
+    <h3>Plan you pay for (Mbps)</h3>
+    <div class="grid">
+      <div><label>Download</label><input type="number" min="0" data-f="plan.down" value="${s.plan.down || ''}"></div>
+      <div><label>Upload</label><input type="number" min="0" data-f="plan.up" value="${s.plan.up || ''}"></div>
+    </div>
+    <h3>Service credit (optional)</h3>
+    <div class="grid">
+      <div><label>Monthly price ($)</label><input type="number" min="0" step="0.01" data-f="sla.price" value="${s.sla.price || ''}"></div>
+      <div><label>Promised uptime (%)</label><input type="number" min="90" max="100" step="0.01" data-f="sla.target_pct" value="${s.sla.target_pct}"></div>
+      <div><label>Credit tiers from your contract</label><input data-f="sla.tiers" value="${esc(tiersText(s.sla.tiers))}" placeholder="99.9=5, 99=10, 95=25"></div>
+    </div>
+    <div class="hint">Tiers read "below this uptime %, credit this % of the monthly price". Save, then calculate what you can ask for.
+      <button data-act="sla" style="padding:.15rem .6rem;font-size:.78rem;margin-left:.4rem">Calculate last 3 months</button></div>
+    <div class="slaOut meta"></div>
+    <h3>Cable modem (optional)</h3>
+    <div class="grid">
+      <div><label>Status page address</label><input data-f="modem.url" value="${esc(s.modem.url)}" placeholder="http://192.168.100.1/"></div>
+      <div><label>Login (if it needs one)</label><input data-f="modem.user" value="${esc(s.modem.user)}" autocomplete="off"></div>
+      <div><label>Password</label><input type="password" data-f="modem.password" value="" placeholder="${s.modem.password_set ? 'saved (leave blank to keep)' : ''}" autocomplete="new-password"></div>
+    </div>
+    <div class="hint">Reads signal power, SNR and error counts from the modem's own page: the strongest evidence for a cable provider. Test it with <code>netmon modem-test</code>.</div>
+    <h3>LAN speed test</h3>
+    <div class="grid">
+      <div><label>iperf3 server (IP or name)</label><input data-f="lan_peer" value="${esc(s.lan_peer || '')}" placeholder="none"></div>
+      <div><label>Port</label><input type="number" min="1" max="65535" data-f="lan_port" value="${s.lan_port || ''}" placeholder="5201"></div>
+    </div>
+    <div class="hint">Run <code>iperf3 -s -D</code> on a machine at this location. Leave blank to skip the LAN test here.</div>
+    <h3>Weather location</h3>
+    <div class="grid">
+      <div><label>Latitude</label><input data-f="coords.lat" value="${esc(s.coords.lat ?? '')}" placeholder="from your internet connection"></div>
+      <div><label>Longitude</label><input data-f="coords.lon" value="${esc(s.coords.lon ?? '')}" placeholder="from your internet connection"></div>
+      <div><label>Or paste a map link / "lat, lon"</label><input class="paste" placeholder="https://maps.apple.com/?ll=41.12,-72.99"></div>
+    </div>
+    <div class="row">${n.is_current ? '<button data-act="gps">Use my phone\'s location</button>' : ''}
+      <button data-act="coordsPaste">Use pasted location</button><button data-act="coordsClear">Back to automatic</button><span class="coordsOut meta"></span></div>
+    <div class="hint">${s.coords.lat != null ? `<b>Exact location set</b> (${esc({phone: "from a phone", pasted: "pasted", typed: "typed"}[s.coords.source] || 'set by hand')}${s.coords.accuracy_m ? ', accurate to about ' + s.coords.accuracy_m + ' m' : ''}).` : 'Using the area found from your internet connection, which can be miles off.'}
+      Temperature and humidity are looked up for this spot. On your phone, open this page at its <code>https://</code> address (Tailscale) so the browser will share your location; ${n.is_current ? 'stand at the site first.' : 'the phone button only works on the location you are connected to now.'}</div>
+    <h3>Notes</h3>
+    <textarea data-f="notes" placeholder="Modem model, cabling, what you've tried, ticket numbers…">${esc(s.notes)}</textarea>
+    <div class="row"><button class="primary" data-act="save">Save</button>
+      <button data-act="evidence" title="A dated PDF for this location, for your provider">Evidence report (PDF)</button><span class="msg"></span></div>
+  </div>`;
+}
+async function load() {
+  try {
+    const d = await api('/networks');
+    document.getElementById('list').innerHTML = d.networks.map(card).join('') || '<div class="card">No networks yet.</div>';
+  } catch (e) { document.getElementById('list').innerHTML = `<div class="card ${/cancel/i.test(e.message) ? '' : 'err'}">${esc(e.message)}</div>`; }
+}
+function collect(card) {
+  const out = { provider: {}, plan: {}, sla: {}, modem: {} };
+  const coords = {};
+  card.querySelectorAll('[data-f]').forEach(el => {
+    const [a, b] = el.dataset.f.split('.');
+    const v = el.value.trim();
+    if (a === 'coords') { coords[b] = v; return; }
+    if (a === 'modem') { if (b !== 'password' || v !== '') out.modem[b] = v; }
+    else if (a === 'sla') out.sla[b] = b === 'tiers' ? v : (v === '' ? 0 : parseFloat(v));
+    else if (b) out[a][b] = (a === 'plan') ? (v === '' ? 0 : parseInt(v, 10)) : v; else out[a] = (a === 'lan_port') ? (v === '' ? null : parseInt(v, 10)) : v;
+  });
+  if (coords.lat !== '' || coords.lon !== '') out.coords = { lat: coords.lat, lon: coords.lon, source: 'typed' };
+  return out;
+}
+const gps = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 }));
+document.getElementById('list').addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-act]'); if (!btn) return;
+  const cardEl = btn.closest('.card'), id = cardEl.dataset.id, msg = cardEl.querySelector('.msg');
+  const say = (t, bad) => { const o = ['gps','coordsPaste','coordsClear'].includes(btn.dataset.act) ? cardEl.querySelector('.coordsOut') : msg; if (o) { o.textContent = t; o.className = (o === msg ? 'msg' : 'meta coordsOut') + (bad ? ' err' : ''); } };
+  try {
+    if (btn.dataset.act === 'rename') {
+      const cur = cardEl.querySelector('.name').textContent;
+      const name = prompt('What should this location be called? (it appears in alert emails and reports)', cur === id ? '' : cur);
+      if (name === null) return;
+      await api('/network/label', { method: 'POST', body: JSON.stringify({ network_id: id, label: name }) }); await load();
+    } else if (btn.dataset.act === 'gps') {
+      const out = cardEl.querySelector('.coordsOut');
+      if (!window.isSecureContext || !navigator.geolocation) throw new Error("Your browser only shares location on https pages. Open this panel at its https:// (Tailscale) address, or paste a map link instead.");
+      out.textContent = 'Asking your phone… (allow location access if it asks)';
+      let pos;
+      try { pos = await gps(); } catch (ge) {
+        throw new Error(ge.code === 1 ? 'Location access was denied. Allow it for this site in your browser settings, or paste a map link.' : ge.code === 3 ? 'Timed out waiting for a GPS fix. Try again outdoors, or paste a map link.' : 'Your phone could not work out its location. Paste a map link instead.');
+      }
+      const acc = Math.round(pos.coords.accuracy);
+      if (acc > 5000) throw new Error(`Only accurate to about ${(acc / 1000).toFixed(0)} km, which is no better than the automatic location. Try on a phone with GPS, or paste a map link.`);
+      await api(`/networks/${id}/settings`, { method: 'POST', body: JSON.stringify({ coords: { lat: pos.coords.latitude, lon: pos.coords.longitude, source: 'phone', accuracy_m: acc } }) });
+      await load(); document.querySelector(`.card[data-id="${id}"] .coordsOut`).textContent = `Saved, accurate to about ${acc} m. Weather will now be logged for this exact spot.`;
+    } else if (btn.dataset.act === 'coordsPaste') {
+      const text = cardEl.querySelector('.paste').value.trim();
+      if (!text) throw new Error('Paste a map link or "lat, lon" first.');
+      await api(`/networks/${id}/settings`, { method: 'POST', body: JSON.stringify({ coords: { text } }) });
+      await load(); document.querySelector(`.card[data-id="${id}"] .coordsOut`).textContent = 'Saved.';
+    } else if (btn.dataset.act === 'coordsClear') {
+      await api(`/networks/${id}/settings`, { method: 'POST', body: JSON.stringify({ coords: { lat: null, lon: null } }) });
+      await load(); document.querySelector(`.card[data-id="${id}"] .coordsOut`).textContent = 'Back to the automatic location.';
+    } else if (btn.dataset.act === 'save') {
+      await api(`/networks/${id}/settings`, { method: 'POST', body: JSON.stringify(collect(cardEl)) }); say('Saved.');
+    } else if (btn.dataset.act === 'sla') {
+      await api(`/networks/${id}/settings`, { method: 'POST', body: JSON.stringify(collect(cardEl)) });
+      const d = await api(`/sla?months=3&network=${encodeURIComponent(id)}`);
+      cardEl.querySelector('.slaOut').innerHTML = d.sentences.map(s => `<div>${esc(s)}</div>`).join('');
+    } else if (btn.dataset.act === 'evidence') {
+      say('Building report…');
+      const r = await request(`/report/evidence.pdf?days=30&network=${encodeURIComponent(id)}`);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const url = URL.createObjectURL(await r.blob());
+      const a = Object.assign(document.createElement('a'), { href: url, download: `isp-evidence-${id}-${new Date().toISOString().slice(0, 10)}.pdf` });
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); say('Downloaded.');
+    }
+  } catch (err) { say(err.message, true); }
+});
+document.getElementById('verifyFile').addEventListener('change', async e => {
+  const out = document.getElementById('verifyOut'), f = e.target.files[0]; if (!f) return;
+  try {
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join('');
+    const d = await (await fetch(`${API}/ledger/lookup?sha256=${hash}`)).json();
+    out.className = 'msg' + (d.found ? '' : ' err');
+    out.textContent = !d.chain_ok ? 'The ledger has been altered; results cannot be trusted.'
+      : d.found ? `Genuine: report #${d.report.seq} (${d.report.kind}), produced ${new Date(d.report.time * 1000).toLocaleString()}, unchanged since.`
+      : 'Not found: this file was not produced by this monitor, or it has been modified since.';
+  } catch (err) { out.className = 'msg err'; out.textContent = 'Could not check: ' + err.message; }
+});
+load();
+</script>
+</body>
+</html>

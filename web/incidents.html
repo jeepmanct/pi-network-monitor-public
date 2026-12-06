@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Incidents</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-1-wash: rgba(42,120,214,0.10); --good: #0ca30c; --warning: #c98a00; --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767;
+    }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } h2 { font-size: 1.05rem; margin: 1.6rem 0 0.4rem; } .subtitle, .hint { color: var(--text-secondary); font-size: 0.85rem; }
+  a { color: var(--series-1); text-decoration: none; font-size: 0.9rem; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1.1rem; margin-bottom: 0.8rem; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.7rem; }
+  .title { font-weight: 650; font-size: 1.02rem; flex: 1 1 220px; }
+  .pill { display: inline-block; padding: 0.05rem 0.6rem; border-radius: 999px; font-size: 0.74rem; border: 1px solid var(--border); color: var(--text-secondary); }
+  .pill.open { color: var(--warning); border-color: var(--warning); } .pill.resolved { color: var(--good); border-color: var(--good); }
+  .meta { color: var(--text-secondary); font-size: 0.82rem; margin: 0.3rem 0 0.5rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.5rem 0.8rem; }
+  label { display: block; font-size: 0.74rem; color: var(--text-secondary); margin-bottom: 0.12rem; }
+  input, select, textarea, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.38rem 0.6rem; width: 100%; }
+  textarea { min-height: 3.4rem; resize: vertical; }
+  button { cursor: pointer; width: auto; } button:hover { border-color: var(--series-1); }
+  button.primary { background: var(--series-1); color: #fff; border-color: transparent; }
+  button.danger:hover { border-color: var(--critical); color: var(--critical); }
+  .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
+  details { margin-top: 0.6rem; } summary { cursor: pointer; font-size: 0.88rem; color: var(--series-1); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.84rem; margin: 0.5rem 0; }
+  th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--gridline); vertical-align: top; }
+  th { color: var(--text-secondary); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; }
+  .note { padding: 0.35rem 0; border-bottom: 1px solid var(--gridline); font-size: 0.88rem; } .note .t { color: var(--text-muted); font-size: 0.76rem; }
+  .msg { font-size: 0.85rem; color: var(--text-secondary); } .err { color: var(--critical); }
+  .tablewrap { overflow-x: auto; }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Incidents</h1><div class="subtitle">Track a problem from first report to fix, and export a case file of everything the monitor measured.</div></div>
+    <span><a href="call.html">On the phone now? Support Call</a></span>
+  </header>
+
+  <div class="card">
+    <b>New incident</b>
+    <div class="grid" style="margin-top:.5rem">
+      <div style="grid-column: 1 / -1"><label>What happened</label><input id="nTitle" maxlength="200" placeholder="e.g. Constant drops every evening this week"></div>
+      <div><label>Started</label><input id="nStart" type="datetime-local"></div>
+      <div><label>Ended (blank if ongoing)</label><input id="nEnd" type="datetime-local"></div>
+    </div>
+    <div class="row"><select id="nFrom" style="max-width:340px"><option value="">…or start from a recent outage</option></select>
+      <button class="primary" id="nCreate">Create incident</button><span class="msg" id="nMsg"></span></div>
+  </div>
+
+  <div id="list"><div class="card">Loading…</div></div>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = ts => ts ? new Date(ts * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '–';
+const toLocalInput = ts => { const d = new Date(ts * 1000), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+function authHeader(reprompt) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function request(path, opts, retrying) {
+  const a = authHeader(!!retrying); if (!a) throw new Error('Sign-in cancelled');
+  const r = await fetch(API + path, { ...(opts || {}), headers: { 'Content-Type': 'application/json', Authorization: a } });
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return request(path, opts, true); }
+  return r;
+}
+async function api(path, opts) {
+  const r = await request(path, opts); let body = null; try { body = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((body && body.output) || `HTTP ${r.status}`);
+  return body;
+}
+const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) });
+let openIds = new Set();
+
+function card(i) {
+  const tix = (i.tickets || []).map(t => `<span class="pill">${esc(t)}</span>`).join(' ');
+  const contacts = i.contacts.length ? `<div class="tablewrap"><table><thead><tr><th>When</th><th>How</th><th>Rep</th><th>Ticket</th><th>Outcome</th><th>Follow-up</th></tr></thead><tbody>` +
+    i.contacts.map((c, idx) => `<tr><td>${fmt(c.t)}</td><td>${esc(c.channel)}</td><td>${esc(c.rep) || '–'}</td><td>${esc(c.ticket) || '–'}</td><td>${esc(c.outcome) || '–'}</td>
+      <td>${c.followup ? fmt(c.followup) + (c.followup_done ? ' ✓' : ` <button data-act="done" data-idx="${idx}" style="padding:.05rem .4rem;font-size:.74rem">done</button>`) : '–'}</td></tr>`).join('') + '</tbody></table></div>' : '<div class="hint">No contacts logged yet.</div>';
+  const notes = i.notes.map(n => `<div class="note"><div class="t">${fmt(n.t)}</div>${esc(n.text)}</div>`).join('') || '<div class="hint">No notes yet.</div>';
+  return `<div class="card" data-id="${esc(i.id)}">
+    <div class="head"><span class="title">${esc(i.title)}</span><span class="pill ${i.status}">${i.status}</span>${i.source === 'auto-outage' ? '<span class="pill">auto-created</span>' : ''}</div>
+    <div class="meta">${fmt(i.start)} → ${i.end ? fmt(i.end) : 'ongoing'} · ${tix || 'no ticket yet'}</div>
+    <div class="row" style="margin-top:0">
+      <button class="primary" data-act="case">Case file (PDF)</button>
+      <button data-act="toggle">${i.status === 'open' ? 'Mark resolved' : 'Reopen'}</button>
+      <button class="danger" data-act="delete">Delete</button><span class="msg"></span></div>
+    <details ${openIds.has(i.id) ? 'open' : ''}><summary>Contacts, notes and follow-ups</summary>
+      <h2 style="font-size:.95rem">Contact log</h2>${contacts}
+      <div class="grid"><div><label>How</label><select data-f="channel"><option>phone</option><option>chat</option><option>email</option><option>in person</option><option>other</option></select></div>
+        <div><label>Rep's name</label><input data-f="rep"></div><div><label>Ticket / reference #</label><input data-f="ticket"></div>
+        <div><label>Follow up on</label><input type="datetime-local" data-f="followup"></div></div>
+      <div style="margin-top:.5rem"><label>What they said / promised</label><textarea data-f="outcome"></textarea></div>
+      <div class="row"><button data-act="contact">Log contact</button><span class="hint">You'll get a reminder when the follow-up date passes.</span></div>
+      <h2 style="font-size:.95rem">Notes</h2>${notes}
+      <div class="row"><input data-f="note" placeholder="Add a note (what you tried, observations…)" style="flex:1"><button data-act="note">Add</button></div>
+    </details></div>`;
+}
+async function load() {
+  try {
+    const d = await api('/incidents');
+    document.getElementById('list').innerHTML = d.incidents.map(card).join('') || '<div class="card hint">No incidents yet. Create one when you start having trouble, or one is created automatically after an outage of 10 minutes or more.</div>';
+  } catch (e) { document.getElementById('list').innerHTML = `<div class="card ${/cancel/i.test(e.message) ? '' : 'err'}">${esc(e.message)}</div>`; }
+}
+async function loadOutages() {
+  try {
+    const d = await (await fetch(`${API}/report/outages?days=30`)).json();
+    const sel = document.getElementById('nFrom');
+    d.outages.slice(0, 15).forEach(o => {
+      const end = Date.parse(o.end.replace(' UTC', 'Z').replace(' ', 'T')) / 1000, start = Date.parse(o.start.replace(' UTC', 'Z').replace(' ', 'T')) / 1000;
+      const opt = new Option(`${new Date(start * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · ${Math.round(o.duration_seconds / 60 * 10) / 10} min${o.cause_label ? ' · ' + o.cause_label : ''}`, `${start},${end},${Math.round(o.duration_seconds / 60)}`);
+      sel.add(opt);
+    });
+  } catch (e) {}
+}
+document.getElementById('nFrom').addEventListener('change', e => {
+  if (!e.target.value) return; const [s, en, m] = e.target.value.split(',').map(Number);
+  document.getElementById('nStart').value = toLocalInput(s - 300); document.getElementById('nEnd').value = toLocalInput(en + 300);
+  if (!document.getElementById('nTitle').value) document.getElementById('nTitle').value = `Internet outage of ${m} minutes`;
+});
+document.getElementById('nCreate').addEventListener('click', async () => {
+  const msg = document.getElementById('nMsg'), v = id => document.getElementById(id).value;
+  try {
+    if (!v('nStart')) throw new Error('Pick when it started.');
+    await post('/incidents', { title: v('nTitle'), start: v('nStart'), end: v('nEnd') || null });
+    ['nTitle', 'nStart', 'nEnd'].forEach(id => document.getElementById(id).value = ''); msg.textContent = 'Created.'; await load();
+  } catch (e) { msg.textContent = e.message; msg.className = 'msg err'; }
+});
+document.getElementById('list').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const card = b.closest('.card'), id = card.dataset.id, msg = card.querySelector('.msg'), val = f => (card.querySelector(`[data-f="${f}"]`) || {}).value || '';
+  const keep = () => { if (card.querySelector('details').open) openIds.add(id); else openIds.delete(id); };
+  try {
+    keep();
+    if (b.dataset.act === 'case') {
+      msg.textContent = 'Building case file…';
+      const r = await request(`/incidents/${id}/case.pdf`); if (!r.ok) throw new Error('HTTP ' + r.status);
+      const url = URL.createObjectURL(await r.blob()), a = Object.assign(document.createElement('a'), { href: url, download: `case-${id}.pdf` });
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); msg.textContent = 'Downloaded.';
+    } else if (b.dataset.act === 'toggle') {
+      await post(`/incidents/${id}`, { status: b.textContent.includes('resolved') ? 'resolved' : 'open' }); await load();
+    } else if (b.dataset.act === 'delete') {
+      if (confirm('Delete this incident and its notes and contact log?')) { await api(`/incidents/${id}`, { method: 'DELETE' }); await load(); }
+    } else if (b.dataset.act === 'contact') {
+      await post(`/incidents/${id}/contacts`, { channel: val('channel'), rep: val('rep'), ticket: val('ticket'), outcome: val('outcome'), followup: val('followup') || null }); await load();
+    } else if (b.dataset.act === 'note') {
+      await post(`/incidents/${id}/notes`, { text: val('note') }); await load();
+    } else if (b.dataset.act === 'done') {
+      await post(`/incidents/${id}/contacts/${b.dataset.idx}/done`, { done: true }); await load();
+    }
+  } catch (err) { if (msg) { msg.textContent = err.message; msg.className = 'msg err'; } }
+});
+load(); loadOutages();
+</script>
+</body>
+</html>

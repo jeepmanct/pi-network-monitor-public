@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Outage Patterns</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10); --critical: #d03b3b;
+    --good: #0ca30c; --warning: #c98a00; --s1: #2a78d6; --s2: #e5742c; --s4: #d28e05; --gridline: #e1e0d9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --critical: #e66767; --s1: #3987e5; --s2: #e76624; --s4: #d28e05;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+    --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --critical: #e66767; --s1: #3987e5; --s2: #e76624; --s4: #d28e05;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } .subtitle { color: var(--text-secondary); font-size: 0.85rem; }
+  a { color: #3987e5; text-decoration: none; font-size: 0.9rem; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  select, button { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.6rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+  .chart { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.8rem 0.9rem; margin-top: 0.9rem; }
+  .chart h2 { font-size: 1.05rem; margin: 0 0 0.2rem; } .chart h3 { font-size: 0.9rem; margin: 0.6rem 0 0.2rem; }
+  .chart p { color: var(--text-secondary); font-size: 0.8rem; margin: 0 0 0.5rem; }
+  .scroll { overflow-x: auto; }
+  .scroll svg { width: 100%; height: auto; display: block; }
+  .scroll svg text { fill: var(--text-muted); font-size: 11px; }
+  .gl { stroke: var(--gridline); } .bar, .dot { fill: var(--s1); } .bar.part { opacity: 0.4; }
+  .dot { stroke: var(--surface-1); stroke-width: 2; }
+  .cell { fill: var(--s1); } .cell.none { fill: var(--gridline); opacity: 0.6; } .cell.later { fill: none; }
+  .hit { fill: transparent; } .hit:hover { fill: var(--text-muted); fill-opacity: 0.12; }
+  .key { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.4rem; }
+  .key i { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px; background: var(--s1); vertical-align: -1px; margin-right: 0.3rem; }
+  .key i.none { background: var(--gridline); }
+  details summary { font-size: 0.8rem; color: var(--text-secondary); cursor: pointer; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.8rem; font-variant-numeric: tabular-nums; margin-top: 0.4rem; }
+  th, td { text-align: right; padding: 0.2rem 0.5rem; border-top: 1px solid var(--gridline); } th:first-child, td:first-child { text-align: left; }
+  .gl { stroke: var(--gridline); }
+  .line { fill: none; stroke: var(--s2); stroke-width: 2; stroke-linejoin: round; } .line.sun { stroke: var(--s4); }
+  .dot.t { fill: var(--s2); } .dot.sun { fill: var(--s4); } .bar.thin { opacity: 0.35; } .bar2 { fill: var(--s2); }
+  td.thin { color: var(--text-muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0.9rem; margin-top: 0.6rem; }
+  .grid svg { width: 100%; height: auto; display: block; } .grid svg text { fill: var(--text-muted); font-size: 11px; }
+  .findings { list-style: none; margin: 0; padding: 0; font-size: 0.9rem; } .findings li { padding: 0.4rem 0; border-bottom: 1px solid var(--gridline); } .findings li:last-child { border-bottom: 0; }
+  .ctitle { font-weight: 600; font-size: 0.9rem; margin: 0.8rem 0 0.2rem; } .caption { color: var(--text-secondary); font-size: 0.8rem; margin-bottom: 0.4rem; }
+  table.bands { table-layout: fixed; min-width: 480px; margin-top: 0.6rem; } table.bands th:first-child { width: 38%; }
+  tr.notable td:first-child::after { content: "notable"; margin-left: 0.5rem; font-size: 0.7rem; color: var(--text-secondary); border: 1px solid var(--text-muted); border-radius: 999px; padding: 0 0.4rem; }
+  .part { scroll-margin-top: 0.6rem; font-size: 1.15rem; margin: 1.6rem 0 0; }
+  #jump { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; margin-top: 0.6rem; }
+    .heat-wrap { overflow-x: auto; font-size: 0.78rem; }
+    .heat { display: grid; grid-template-columns: 2.2rem repeat(24, 1fr); gap: 2px; align-items: center; }
+    .heat .hh, .heat .hd { font-size: 0.66rem; color: var(--text-muted); }
+    .hc { position: relative; min-height: 16px; border-radius: 3px; background: color-mix(in srgb, var(--critical) calc(var(--a) * 100%), var(--border)); }
+    .hc.dr::after { content: ''; position: absolute; right: 2px; top: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--text-primary); }
+  #msg { margin: 0.8rem 0; color: var(--text-secondary); } #msg:empty { display: none; } .err { color: var(--critical); }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="icons.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Outage Patterns</h1><div class="subtitle">When outages happen, whether weather or sun goes with them, and whether things are changing. This location.</div></div>
+  </header>
+  <div class="toolbar">
+    <select id="days" aria-label="Time range"><option value="1">1 day</option><option value="7">7 days</option><option value="14">14 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">12 months</option></select>
+    <button id="refresh">Refresh</button>
+  </div>
+  <nav id="jump" aria-label="Sections"><a href="#week">Time of week</a><a href="#daymap">Day by day</a><a href="#weather">Weather and sun</a></nav>
+
+  <h2 class="part" id="week">Time of week</h2>
+  <div class="chart">
+    <h2>Weekday by hour</h2>
+    <p>Darker red means more minutes down; a dot marks hours with short drops. Times are the Pi's local time.</p>
+    <div class="heat-wrap" id="heat">Loading…</div>
+  </div>
+  <div class="grid">
+    <div class="chart"><h3>When outages start</h3><p>Outages by hour of day (local time)</p><div id="chOutage">Loading…</div></div>
+    <div class="chart"><h3>Outages by weekday</h3><p>Which days it tends to fail</p><div id="chDow">Loading…</div></div>
+  </div>
+
+  <h2 class="part" id="daymap">Day by day</h2>
+  <div id="msg">Loading…</div>
+  <div id="body" hidden>
+    <div class="chart">
+      <h2>Day by hour</h2>
+      <p>Each row is a day, newest at the top; darker squares had more outages beginning in that hour. On the right: the day's outages and its total sunlight. An empty square can also mean the monitor was off.</p>
+      <div class="scroll" id="map"></div>
+      <div class="key" id="key"></div>
+    </div>
+    <div class="chart">
+      <h2>Per day</h2>
+      <p>Paler bars are part days: today, and the day logging began. Downtime is the logged length of outages, counted on the day each began.</p>
+      <h3>Outages</h3><div class="scroll" id="count"></div>
+      <h3>Downtime (minutes)</h3><div class="scroll" id="down"></div>
+      <details id="all"><summary>Table of every day</summary><div class="scroll" id="table"></div></details>
+    </div>
+  </div>
+
+  <h2 class="part" id="weather">Weather and sun</h2>
+  <div class="chart">
+    <p>A pattern here is not proof of a cause: warm hours are also sunny, busy ones. Sunlight is the figure for your area, not what reaches your cable.</p>
+    <ul class="findings" id="wxFindings"><li>Loading…</li></ul>
+  </div>
+  <div class="chart">
+    <h2>Through the day</h2>
+    <p>The last 90 days of logged weather; the time range above does not apply to this and the next chart.</p>
+    <select id="day" aria-label="Day"></select>
+    <div class="scroll" id="daily">Loading…</div>
+  </div>
+  <div class="chart">
+    <h2>Sunlight and temperature together</h2>
+    <p>Outages per hour in daylight, with the hours behind each figure. Grey figures have under 12 hours, too few to rely on. Strong sun mostly falls late morning to early afternoon, so time of day is mixed in.</p>
+    <div id="suntemp">Loading…</div>
+  </div>
+  <div class="chart">
+    <h2>Outages by temperature</h2>
+    <p>Over the time range chosen above. Outages per hour spent in each 5°F step (40° means 40 to under 45°F). Pale bars have under 12 hours of weather, too few to rely on.</p>
+    <div class="scroll" id="bytemp">Loading…</div>
+  </div>
+  <div class="chart" id="scatterCard">
+    <h2>Daily sunlight against outages</h2>
+    <p id="scatterNote"></p>
+    <div class="scroll" id="scatter"></div>
+  </div>
+  <details class="chart" id="wxMore">
+    <summary>Weather figures in detail: temperature, humidity, rain, sun and short drops</summary>
+    <div class="scroll" id="wxTable"></div><div class="scroll" id="wxDays"></div><div class="scroll" id="wxDrops"></div>
+  </details>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+const day = s => new Date(s + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' });
+const hourName = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const minutes = s => +(s / 60).toFixed(1);
+// Fixed steps, so a square means the same thing whatever range is chosen.
+const STEPS = [[1, 1, 0.3, '1'], [2, 2, 0.5, '2'], [3, 4, 0.75, '3 or 4'], [5, Infinity, 1, '5 or more']];
+let request = 0, latest = null, weather = null, wxRequest = 0;
+const open = new Set();                                                  // tables the reader opened stay open across redraws
+// Charts are drawn at the width they are shown at, so text stays readable on a phone.
+const width = () => Math.max(300, Math.min(1000, $('map').clientWidth || 720));
+
+function heatmap(days) {
+  const W = width(), narrow = W < 560, L = 46, R = narrow ? 62 : 106, T = 16, RH = 17, cw = (W - L - R) / 24, H = T + days.length * RH + 2;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Outages by day and hour">`;
+  for (let h = 0; h < 24; h += narrow ? 6 : 3) s += `<text x="${L + h * cw + cw / 2}" y="11" text-anchor="middle">${hourName(h)}</text>`;
+  s += `<text x="${W - (narrow ? 32 : 58)}" y="11" text-anchor="end">${narrow ? 'No.' : 'Outages'}</text><text x="${W}" y="11" text-anchor="end">Sun</text>`;
+  [...days].reverse().forEach((d, i) => {
+    const y = T + i * RH;
+    s += `<text x="${L - 6}" y="${y + 12}" text-anchor="end">${esc(day(d.date))}</text>`;
+    d.outages.forEach((n, h) => {
+      if (n == null) return;
+      const step = STEPS.find(x => n >= x[0] && n <= x[1]);
+      s += `<rect class="cell${step ? '' : ' none'}" ${step ? `fill-opacity="${step[2]}"` : ''} x="${L + h * cw + 1}" y="${y + 1}" width="${cw - 2}" height="${RH - 2}" rx="2"><title>${esc(day(d.date))}, ${hourName(h)}: ${plural(n, 'outage')}</title></rect>`;
+    });
+    s += `<text x="${W - (narrow ? 32 : 58)}" y="${y + 12}" text-anchor="end">${d.total}</text><text x="${W}" y="${y + 12}" text-anchor="end">${d.sun_kwh == null ? '–' : d.sun_kwh.toFixed(1)}</text>`;
+  });
+  return s + '</svg>';
+}
+
+function axes(W, H, L, T, B, max, y) {
+  let s = '';
+  for (let i = 0; i <= 2; i++) {
+    const v = max * i / 2;
+    s += `<line class="gl" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 4}" y="${y(v) + 4}" text-anchor="end">${+v.toFixed(1)}</text>`;
+  }
+  return s;
+}
+const nice = v => { const unit = Math.pow(10, Math.floor(Math.log10(v))); return [1, 2, 4, 5, 8, 10].map(m => m * unit).find(x => x >= v); };
+
+function scatter(days) {
+  const pts = days.filter(d => d.sun_kwh != null);
+  $('scatterNote').textContent = `One dot per complete day with a full day of sunlight figures: ${plural(pts.length, 'day')}. Sunlight is the day's total for your area, in kWh per square metre. ` +
+    (pts.length < 30 ? 'This is still few days, so treat any slope with caution.' : 'A slope here is not proof of a cause.');
+  if (!pts.length) return '<p>No complete days with sunlight figures yet.</p>';
+  const W = width(), H = 280, L = 38, T = 10, B = 36;
+  const xmax = nice(Math.max(1, ...pts.map(d => d.sun_kwh))), ymax = nice(Math.max(4, ...pts.map(d => d.total)));
+  const x = v => L + (W - L - 10) * v / xmax, y = v => T + (H - T - B) * (1 - v / ymax);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily sunlight against outages">` + axes(W, H, L, T, B, ymax, y);
+  for (let i = 0; i <= 4; i++) s += `<text x="${x(xmax * i / 4)}" y="${H - 20}" text-anchor="middle">${+(xmax * i / 4).toFixed(2)}</text>`;
+  s += `<text x="${(W + L) / 2}" y="${H - 4}" text-anchor="middle">Sunlight that day (kWh/m²) →</text><text x="${L + 4}" y="${T + 10}">Outages that day</text>`;
+  s += pts.map(d => `<circle class="dot" cx="${x(d.sun_kwh)}" cy="${y(d.total)}" r="6"><title>${esc(day(d.date))}: ${d.sun_kwh} kWh/m², ${plural(d.total, 'outage')}${d.temp_f == null ? '' : ', average ' + d.temp_f + '°F'}</title></circle>`).join('');
+  return s + '</svg>';
+}
+
+function daily(days, value, unit, label) {
+  const W = width(), H = 150, L = 38, T = 8, B = 20, cw = (W - L - 4) / days.length;
+  const max = nice(Math.max(1, ...days.map(value))), y = v => T + (H - T - B) * (1 - v / max);
+  const every = Math.ceil(days.length / (W < 560 ? 4 : 8));
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">` + axes(W, H, L, T, B, max, y);
+  days.forEach((d, i) => {
+    const x = L + i * cw, v = value(d);
+    if (v) s += `<rect class="bar${d.complete ? '' : ' part'}" x="${x + Math.min(1, cw * 0.1)}" y="${y(v)}" width="${Math.max(1, cw - 2)}" height="${y(0) - y(v)}" rx="2"/>`;
+    if ((days.length - 1 - i) % every === 0) s += `<text x="${x + cw / 2}" y="${H - 5}" text-anchor="middle">${esc(day(d.date))}</text>`;
+    s += `<rect class="hit" x="${x}" y="${T}" width="${cw}" height="${H - T - B}"><title>${esc(day(d.date))}: ${v} ${unit}${d.complete ? '' : ' (part day)'}</title></rect>`;
+  });
+  return s + '</svg>';
+}
+
+function render(days) {
+  latest = days;
+  $('map').innerHTML = heatmap(days);
+  $('key').innerHTML = '<span><i class="none"></i>none</span>' + STEPS.map(x => `<span><i style="opacity:${x[2]}"></i>${x[3]}</span>`).join('') + '<span>Sun: kWh/m² for the day; – where the day is incomplete</span>';
+  $('scatter').innerHTML = scatter(days); $('scatterCard').hidden = false;
+  $('count').innerHTML = daily(days, d => d.total, 'outages', 'Outages per day');
+  $('down').innerHTML = daily(days, d => minutes(d.downtime_s), 'minutes down', 'Downtime per day');
+  $('table').innerHTML = '<table><thead><tr><th>Date</th><th>Outages</th><th>Downtime (min)</th><th>Sunlight (kWh/m²)</th><th>Average °F</th></tr></thead><tbody>' +
+    [...days].reverse().map(d => `<tr><td>${esc(day(d.date))}${d.complete ? '' : ' (part)'}</td><td>${d.total}</td><td>${minutes(d.downtime_s)}</td><td>${d.sun_kwh ?? '–'}</td><td>${d.temp_f ?? '–'}</td></tr>`).join('') + '</tbody></table>';
+}
+
+async function load(quiet) {
+  const mine = ++request;
+  if (!quiet) $('msg').textContent = 'Loading…';
+  try {
+    const r = await fetch(`${API}/insights/outage-patterns?days=${$('days').value}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json();
+    if (mine !== request) return;                            // a newer choice was made
+    $('body').hidden = !d.days.length; $('scatterCard').hidden = !d.days.length;
+    $('msg').textContent = d.days.length ? '' : 'No outages have been logged yet.';
+    if (d.days.length) render(d.days);
+  } catch (e) {
+    if (mine === request) $('msg').innerHTML = `<span class="err">Could not load: ${esc(e.message)}</span>`;
+  }
+}
+
+const hourLabel = h => ((h % 12) || 12) + (h < 12 ? 'a' : 'p');
+async function get(path) { const r = await fetch(API + path); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }
+const failed = (id, e) => { $(id).innerHTML = `<span class="err">Could not load: ${esc(e.message)}</span>`; };
+
+// weekday x hour grid of downtime (red) with a dot where short drops happened
+async function loadWeek() {
+  try {
+    const p = await get(`/report/patterns?days=${$('days').value}`);
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], max = Math.max(1, ...p.down_min.flat());
+    let html = '<div class="heat"><span></span>' + Array.from({ length: 24 }, (_, h) => `<span class="hh">${h % 3 === 0 ? hourLabel(h) : ''}</span>`).join('');
+    const scored = [];
+    p.down_min.forEach((row, d) => {
+      html += `<span class="hd">${days[d]}</span>`;
+      row.forEach((m, h) => {
+        const n = p.drops[d][h];
+        if (m || n) scored.push({ d, h, score: m + n * 0.3 });
+        html += `<span class="hc${n ? ' dr' : ''}" style="--a:${(m / max).toFixed(2)}" title="${days[d]} ${hourLabel(h)}: ${Math.round(m)} min down${n ? `, ${n} short drop${n > 1 ? 's' : ''}` : ''}"></span>`;
+      });
+    });
+    scored.sort((a, b) => b.score - a.score);
+    const top = scored.slice(0, 3).map(c => `${days[c.d]} ${hourLabel(c.h)}`).join(', ');
+    $('heat').innerHTML = html + `</div><p style="margin:.4rem 0 0">${p.outages ? `${plural(p.outages, 'outage')} in ${p.days} days. Worst times: ${esc(top)}.` : `No outages in the last ${p.days} days.` + (top ? ` Short drops cluster around ${esc(top)}.` : '')}</p>`;
+  } catch (e) { failed('heat', e); }
+}
+
+async function loadStarts() {
+  try {
+    const o = (await get(`/insights/isp?days=${$('days').value}`)).outages, hours = [...Array(24).keys()];
+    $('chOutage').innerHTML = o.by_hour.some(v => v) ? bars(o.by_hour, hours.map(hourLabel), { every: 3, min: 2, label: 'Outages by hour' }) : '<p>No outages in this period.</p>';
+    $('chDow').innerHTML = o.by_weekday.some(v => v) ? bars(o.by_weekday, o.weekday_labels, { min: 2, label: 'Outages by weekday' }) : '<p>No outages in this period.</p>';
+  } catch (e) { failed('chOutage', e); failed('chDow', e); }
+}
+
+async function loadFindings() {
+  try {
+    const d = await get(`/insights/weather?days=${$('days').value}`);
+    $('wxFindings').innerHTML = d.findings.map(f => `<li>${esc(f)}</li>`).join('') || '<li>No weather findings for this period yet.</li>';
+    drawByTemp(d.by_temp || []);
+    $('wxTable').innerHTML = bandTables(d.factors || [], 'Outages');
+    $('wxDays').innerHTML = dayTable(d.sun_days);
+    $('wxDrops').innerHTML = dropTables(d.drops);
+  } catch (e) { failed('wxFindings', e); failed('bytemp', e); ['wxTable', 'wxDays', 'wxDrops'].forEach(id => $(id).innerHTML = ''); }
+}
+
+/* Simple SVG bar chart. values: array (null = no data); labels: array; opts.line draws a reference line. */
+function bars(values, labels, o = {}) {
+  const W = 340, H = 150, L = 30, B = 20, T = 8, n = values.length, cw = (W - L - 4) / n;
+  const nums = values.filter(v => v != null), max = Math.max(o.line || 0, ...nums, o.min || 1) * 1.1;
+  const y = v => T + (H - T - B) * (1 - v / max);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label || 'chart')}">`;
+  for (let i = 0; i <= 3; i++) {
+    const v = max / 1.1 * i / 3;
+    s += `<line class="gl" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 3}" y="${y(v) + 3}" text-anchor="end">${v >= 10 ? Math.round(v) : v.toFixed(1)}</text>`;
+  }
+  values.forEach((v, i) => {
+    const x = L + i * cw + cw * 0.12;
+    if (v != null) s += `<rect class="${o.cls ? o.cls(i) : 'bar'}" x="${x}" y="${y(v)}" width="${cw * 0.76}" height="${Math.max(0, H - B - y(v))}" rx="1.5"><title>${esc(labels[i])}: ${v}${o.unit || ''}</title></rect>`;
+    if (i % (o.every || 1) === 0) s += `<text x="${x + cw * 0.38}" y="${H - 6}" text-anchor="middle">${esc(labels[i])}</text>`;
+  });
+  if (o.line) s += `<line class="plan" x1="${L}" x2="${W}" y1="${y(o.line)}" y2="${y(o.line)}"/>`;
+  return s + '</svg>';
+}
+const nonEmpty = a => a.some(v => v);
+
+function bandTables(factors, what) {
+  return factors.map(f => `<table class="bands" style="margin-top:.6rem"><thead><tr><th>${esc(f.name)}</th><th class="num">Hours</th><th class="num">${what}</th><th class="num">Expected</th><th class="num">Per 100 h</th></tr></thead><tbody>` +
+    f.bands.map(b => `<tr class="${b.notable ? 'notable' : ''}"><td>${esc(b.label)}</td><td class="num">${b.hours} (${b.hours_pct}%)</td><td class="num">${b.outages}</td><td class="num">${b.expected}</td><td class="num">${b.per_100h}</td></tr>`).join('') + '</tbody></table>').join('');
+}
+
+function dayTable(sun) {
+  if (!sun) return '';
+  const date = s => new Date(s + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `<div class="ctitle" style="margin-top:1rem">Day by day (daylight hours only)</div><table><thead><tr><th>Date</th><th>Sky</th><th class="num">Sun out</th><th class="num">Temp</th><th class="num">Hours</th><th class="num">Outages</th><th class="num">Per 10 h</th></tr></thead><tbody>` +
+    sun.days.map(d => `<tr><td>${esc(date(d.date))}</td><td>${esc(d.kind)}</td><td class="num">${d.sun_pct}%</td><td class="num">${d.temp_f}°F</td><td class="num">${d.hours}</td><td class="num">${d.outages}</td><td class="num">${d.per_10h}</td></tr>`).join('') + '</tbody></table>';
+}
+
+function dropTables(drops) {
+  if (!drops || !drops.factors.length) return '';
+  return `<div class="ctitle" style="margin-top:1rem">Short drops and weather${drops.enough ? '' : ' (preliminary)'}</div>` +
+    `<div class="caption">${drops.outages} confirmed short drops over ${drops.hours} hours of weather.${drops.enough ? '' : ' Too little data to draw conclusions yet.'}</div>` +
+    `<div class="tablewrap">${bandTables(drops.factors, 'Drops')}</div>`;
+}
+
+// One small SVG chart. values: one per slot (null = nothing known); tips: hover text per slot.
+function plot(values, labels, tips, o) {
+  const W = 720, H = o.height || 150, L = 38, T = 8, B = 20, n = values.length, cw = (W - L - 4) / n;
+  const nums = values.filter(v => v != null);
+  let lo = 0, hi = Math.max(o.min || 1, ...nums) * 1.1;
+  if (o.line && !o.zero) { lo = Math.floor((Math.min(...nums) - 2) / 5) * 5; hi = Math.ceil((Math.max(...nums) + 2) / 5) * 5; }
+  const y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo)), x = i => L + i * cw;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label)}">`;
+  for (let i = 0; i <= 2; i++) {
+    const v = lo + (hi - lo) / (o.line && !o.zero ? 1 : 1.1) * i / 2;
+    s += `<line class="gl" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 4}" y="${y(v) + 4}" text-anchor="end">${hi - lo >= 8 ? Math.round(v) : v.toFixed(1)}${o.unit || ''}</text>`;
+  }
+  if (o.line) {
+    let path = '', pen = 'M';
+    values.forEach((v, i) => { if (v == null) { pen = 'M'; return; } path += `${pen}${x(i) + cw / 2} ${y(v)}`; pen = 'L'; });
+    const kind = o.kind ? ' ' + o.kind : '';
+    s += `<path class="line${kind}" d="${path}"/>` + values.map((v, i) => v == null ? '' : `<circle class="dot t${kind}" cx="${x(i) + cw / 2}" cy="${y(v)}" r="2.5"/>`).join('');
+  } else {
+    values.forEach((v, i) => { if (v) s += `<rect class="bar${o.thin && o.thin[i] ? ' thin' : ''}" x="${x(i) + 1}" y="${y(v)}" width="${cw - 2}" height="${y(0) - y(v)}" rx="2"/>`; });
+  }
+  labels.forEach((l, i) => { if (i % (o.every || 1) === 0) s += `<text x="${x(i) + cw / 2}" y="${H - 5}" text-anchor="middle">${esc(l)}</text>`; });
+  s += tips.map((t, i) => `<rect class="hit" x="${x(i)}" y="${T}" width="${cw}" height="${H - T - B}"><title>${esc(t)}</title></rect>`).join('');
+  return s + '</svg>';
+}
+const table = (id, head, rows) => `<details data-id="${id}"${open.has(id) ? ' open' : ''}><summary>Table</summary><div class="scroll"><table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>` +
+  `<tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+function keepOpen(box) {
+  box.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => d.open ? open.add(d.dataset.id) : open.delete(d.dataset.id)));
+}
+
+const HOURS = [...Array(24).keys()];
+const dayName = s => new Date(s + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+
+function drawDay() {
+  const days = weather.daily, pick = $('day').value, box = $('daily');
+  if (!days.length) { box.innerHTML = '<p>No weather has been logged yet.</p>'; return; }
+  const average = pick === 'average';
+  let temp, sun, outs;
+  if (average) {                                       // only hours that have weather, so both lines cover the same hours
+    const seen = HOURS.map(h => days.filter(d => d.temp_f[h] != null && d.outages[h] != null));
+    temp = seen.map((ds, h) => ds.length ? +mean(ds.map(d => d.temp_f[h])).toFixed(1) : null);
+    outs = seen.map((ds, h) => ds.length ? +mean(ds.map(d => d.outages[h])).toFixed(2) : null);
+    sun = seen.map((ds, h) => { const v = ds.map(d => d.sun_wm2[h]).filter(x => x != null); return v.length ? Math.round(mean(v)) : null; });
+  } else {
+    const d = days.find(d => d.date === pick) || days[days.length - 1];
+    temp = d.temp_f; sun = d.sun_wm2; outs = d.outages;
+  }
+  const what = average ? 'outages per day' : 'outages';
+  const tips = HOURS.map(h => `${hourName(h)}: ${temp[h] == null ? 'no temperature' : temp[h] + '°F'}, ${sun[h] == null ? 'no sunlight figure' : sun[h] + ' W/m² sun'}, ${outs[h] == null ? 'no data yet' : outs[h] + ' ' + what}`);
+  const labels = HOURS.map(hourName), total = outs.reduce((a, v) => a + (v || 0), 0);
+  box.innerHTML = '<h3>Temperature (°F)</h3>' +
+    (temp.some(v => v != null) ? plot(temp, labels, tips, { line: true, unit: '°', every: 3, label: 'Temperature by hour of day' }) : '<p>No temperature logged.</p>') +
+    '<h3>Sunlight (W/m²)</h3>' +
+    (sun.some(v => v != null) ? plot(sun, labels, tips, { line: true, zero: true, kind: 'sun', min: 100, every: 3, label: 'Sunlight by hour of day' }) : '<p>No sunlight logged.</p>') +
+    `<h3>${average ? 'Average outages per day, by the hour they began' : 'Outages, by the hour they began'}</h3>` +
+    `<p>${average ? `Average of ${days.length} days; ${total.toFixed(1)} outages a day.` : `${total} outage${total === 1 ? '' : 's'} this day.`}</p>` +
+    plot(outs, labels, tips, { every: 3, min: average ? 0.5 : 2, label: 'Outages by hour of day' }) +
+    table('day', ['Hour', 'Temperature °F', 'Sunlight W/m²', average ? 'Outages per day' : 'Outages'], HOURS.map(h => [hourName(h), temp[h] ?? '–', sun[h] ?? '–', outs[h] ?? '–']));
+  keepOpen(box);
+}
+
+function drawSunTemp() {
+  const g = weather.sun_temp, box = $('suntemp');
+  if (!g.hours) { box.innerHTML = '<p>No sunlight has been logged yet.</p>'; return; }
+  box.innerHTML = `<div class="scroll"><table><thead><tr><th>Sunlight</th>${g.temps.map(t => `<th>${esc(t)}</th>`).join('')}</tr></thead><tbody>` +
+    g.rows.map(r => `<tr><td>${esc(r.sun)}</td>${r.cells.map(c => `<td class="${c.thin ? 'thin' : ''}">${c.hours ? `${c.per_hour.toFixed(1)} (${c.hours} h)` : '–'}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>';
+}
+
+function drawByTemp(rows) {
+  const box = $('bytemp');
+  if (!rows.length) { box.innerHTML = '<p>No weather has been logged yet.</p>'; return; }
+  const labels = rows.map(r => `${r.from_f}°`);
+  box.innerHTML = plot(rows.map(r => r.per_hour), labels, rows.map(r => `${r.from_f}°F: ${r.per_hour ?? 'no'} outages per hour (${r.outages} in ${r.hours} hours)`),
+      { thin: rows.map(r => r.thin), every: Math.ceil(rows.length / 14), height: 170, label: 'Outages per hour by temperature' }) +
+    table('temp', ['From °F', 'Hours of weather', 'Outages', 'Per hour'], rows.map(r => [r.from_f, r.hours, r.outages, r.per_hour ?? '–']));
+  keepOpen(box);
+}
+
+async function loadWeatherCharts() {
+  const mine = ++wxRequest;
+  try {
+    const r = await fetch(`${API}/insights/weather/charts?days=90&network=current`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json();
+    if (mine !== wxRequest) return;
+    weather = d;
+    const chosen = $('day').value, dates = d.daily.map(x => x.date).reverse();
+    $('day').innerHTML = dates.map(x => `<option value="${esc(x)}">${esc(dayName(x))}</option>`).join('') + '<option value="average">Average day</option>';
+    if (chosen === 'average' || dates.includes(chosen) && $('day').dataset.picked) $('day').value = chosen;
+    drawDay(); drawSunTemp();
+  } catch (e) {
+    if (mine === wxRequest) $('daily').innerHTML = $('suntemp').innerHTML = `<p class="err">Could not load: ${esc(e.message)}</p>`;
+  }
+}
+function loadAll() { load(); loadWeek(); loadStarts(); loadFindings(); loadWeatherCharts(); }
+let shownAt = 0;
+window.addEventListener('resize', () => { if (latest && width() !== shownAt) { shownAt = width(); render(latest); } });
+$('days').addEventListener('change', () => { load(); loadWeek(); loadStarts(); loadFindings(); });
+$('day').addEventListener('change', () => { $('day').dataset.picked = $('day').selectedIndex ? '1' : ''; if (weather) drawDay(); });     // the newest day is followed until another is picked
+$('refresh').addEventListener('click', loadAll);
+setInterval(() => { if (!document.hidden) { load(true); loadWeek(); loadStarts(); } }, 300000);
+setInterval(() => { if (!document.hidden) { loadWeatherCharts(); loadFindings(); } }, 900000);      // weather is logged every 15 minutes
+window.nvRefresh = loadAll;
+try { const t = localStorage.getItem('theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+loadAll();
+// the page grows as it loads, so go back to a requested section once the nav has settled it
+if (location.hash) setTimeout(() => { const t = document.querySelector(location.hash); if (t) t.scrollIntoView(); }, 1500);
+</script>
+</body>
+</html>

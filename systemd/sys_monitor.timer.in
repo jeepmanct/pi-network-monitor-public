@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: system stats (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=30s
+OnUnitActiveSec=60s
+Unit=sys_monitor.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: monthly report (timer)
+
+[Timer]
+OnCalendar=*-*-01 08:30:00
+RandomizedDelaySec=300
+Persistent=true
+Unit=monthly_report.service
+
+[Install]
+WantedBy=timers.target

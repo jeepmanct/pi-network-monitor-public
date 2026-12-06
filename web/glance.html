@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>At a Glance</title>
+<style>
+  :root { color-scheme: light dark; --page: #f9f9f7; --card: #fcfcfb; --text: #0b0b0b; --muted: #6b6a66; --good: #0ca30c; --bad: #d03b3b; --warn: #c98a00; --border: rgba(11,11,11,.10); }
+  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --page: #0d0d0d; --card: #1a1a19; --text: #fff; --muted: #a8a79f; --good: #2ec52e; --bad: #e66767; --warn: #fab219; --border: rgba(255,255,255,.12); } }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --card: #1a1a19; --text: #fff; --muted: #a8a79f; --good: #2ec52e; --bad: #e66767; --warn: #fab219; --border: rgba(255,255,255,.12); }
+  :root[data-theme="light"] { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--page); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
+  .wrap { max-width: 520px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .8rem; color: var(--muted); font-size: .88rem; }
+  a { color: inherit; }
+  .hero { border-radius: 20px; padding: 1.6rem 1.2rem; text-align: center; color: #fff; background: var(--good); }
+  .hero.down { background: var(--bad); } .hero.unknown { background: var(--muted); }
+  .hero .big { font-size: 2.6rem; font-weight: 700; line-height: 1.1; } .hero .sub { opacity: .92; margin-top: .3rem; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; margin-top: .8rem; }
+  .tile { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: .9rem 1rem; }
+  .tile .n { font-size: 1.7rem; font-weight: 650; font-variant-numeric: tabular-nums; } .tile .l { color: var(--muted); font-size: .8rem; }
+  .good .n { color: var(--good); } .warn .n { color: var(--warn); } .bad .n { color: var(--bad); }
+  nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; margin-top: 1rem; }
+  nav a { text-align: center; text-decoration: none; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: .6rem .2rem; font-size: .8rem; }
+  nav a span { display: block; font-size: 1.3rem; }
+  .foot { color: var(--muted); font-size: .76rem; text-align: center; margin-top: 1rem; }
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="config.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<script src="icons.js"></script>
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header><span id="loc">Pi Network Monitor</span><a href="index.html">Dashboard &rarr;</a></header>
+  <div class="hero unknown" id="hero"><div class="big" id="state">Checking…</div><div class="sub" id="detail"></div></div>
+  <div class="grid">
+    <div class="tile" id="tLat"><div class="n">–</div><div class="l">latency</div></div>
+    <div class="tile" id="tQ"><div class="n">–</div><div class="l">call quality</div></div>
+    <div class="tile" id="tDrops"><div class="n">–</div><div class="l">short drops, 24 h</div></div>
+    <div class="tile" id="tCause"><div class="n">–</div><div class="l">packet loss, 24 h</div></div>
+  </div>
+  <nav><a href="alerts.html"><span><i data-i="bell"></i></span>Alerts</a><a href="diagnostics.html"><span><i data-i="activity"></i></span>Diagnose</a><a href="call.html"><span><i data-i="call"></i></span>Call</a><a href="incidents.html"><span><i data-i="ticket"></i></span>Tickets</a><a href="health.html"><span><i data-i="shield"></i></span>Health</a></nav>
+  <div class="foot" id="stamp"></div>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const get = p => fetch(API + p).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const tile = (id, text, cls) => { const t = document.getElementById(id); t.className = 'tile ' + (cls || ''); t.querySelector('.n').textContent = text; };
+async function refresh() {
+  try {
+    const [st, q, bl, nets] = await Promise.all([get('/report/status'), get('/diagnostics/quality?days=1'), get('/insights/blips?days=1'), get('/network/list')]);
+    const hero = document.getElementById('hero');
+    hero.className = 'hero ' + (st.up === true ? '' : st.up === false ? 'down' : 'unknown');
+    document.getElementById('state').textContent = st.up === true ? 'Internet is up' : st.up === false ? 'Internet is DOWN' : 'No data yet';
+    document.getElementById('detail').textContent = st.latency_ms != null ? `${Math.round(st.latency_ms)} ms to the internet` : '';
+    tile('tLat', st.latency_ms != null ? Math.round(st.latency_ms) + ' ms' : '–', st.latency_ms > 150 ? 'bad' : st.latency_ms > 80 ? 'warn' : 'good');
+    tile('tQ', q.mos != null ? `${q.mos.toFixed(1)} ${q.rating}` : '–', q.mos == null ? '' : q.mos >= 4 ? 'good' : q.mos >= 3.6 ? 'warn' : 'bad');
+    tile('tDrops', bl.count, bl.count === 0 ? 'good' : bl.count < 5 ? 'warn' : 'bad');
+    const loss = bl.segment_loss && bl.segment_loss.internet;
+    tile('tCause', loss != null ? loss.toFixed(2) + '%' : '–', loss == null ? '' : loss < 1 ? 'good' : loss < 3 ? 'warn' : 'bad');
+    const cur = nets.networks.find(n => n.is_current); if (cur) document.getElementById('loc').innerHTML = icon('pin') + ' ' + cur.label.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    document.getElementById('stamp').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  } catch (e) {
+    document.getElementById('hero').className = 'hero unknown';
+    document.getElementById('state').textContent = 'Monitor unreachable';
+    document.getElementById('detail').textContent = 'Is the Pi on, and are you on the same network (or Tailscale)?';
+  }
+}
+refresh(); setInterval(refresh, 30000); document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sharing</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-1-wash: rgba(42,120,214,0.10); --good: #0ca30c; --warning: #c98a00; --critical: #d03b3b;
+    --warning-wash: rgba(201,138,0,0.12); --critical-wash: rgba(208,59,59,0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767;
+      --warning-wash: rgba(250,178,25,0.12); --critical-wash: rgba(230,103,103,0.12);
+    }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767; --warning-wash: rgba(250,178,25,0.12); --critical-wash: rgba(230,103,103,0.12); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } h2 { font-size: 1.05rem; margin: 0 0 0.6rem; }
+  .subtitle { color: var(--text-secondary); font-size: 0.85rem; }
+  a { color: var(--series-1); text-decoration: none; font-size: 0.9rem; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 1rem; }
+  select, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.7rem; cursor: pointer; }
+  button.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 1rem; margin-bottom: 1rem; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+  .kpi { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 0.7rem 0.9rem; }
+  .kpi .v { font-size: 1.5rem; font-weight: 650; font-variant-numeric: tabular-nums; } .kpi .l { color: var(--text-secondary); font-size: 0.78rem; }
+  .cause { border-top: 1px solid var(--gridline); padding: 0.8rem 0; } .cause:first-of-type { border-top: 0; padding-top: 0; }
+  .cause h3 { margin: 0 0 0.25rem; font-size: 0.98rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .pill { font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.55rem; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); }
+  .pill.high { background: var(--critical-wash); color: var(--critical); border-color: transparent; }
+  .pill.medium { background: var(--warning-wash); color: var(--warning); border-color: transparent; }
+  ul { margin: 0.25rem 0 0.4rem; padding-left: 1.2rem; } li { margin: 0.15rem 0; font-size: 0.9rem; }
+  .try { color: var(--text-secondary); font-size: 0.82rem; font-weight: 600; margin-top: 0.4rem; }
+  .day-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem; }
+  .day-head .date { font-weight: 650; } .day-head .stats { color: var(--text-secondary); font-size: 0.86rem; }
+  .strip { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; height: 34px; align-items: end; margin: 0.6rem 0 0.1rem; }
+  .strip div { background: var(--gridline); min-height: 3px; border-radius: 2px; } .strip div.on { background: var(--critical); }
+  .strip-l { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 0.7rem; }
+  details { border-top: 1px solid var(--gridline); padding: 0.5rem 0; } details:first-of-type { margin-top: 0.6rem; }
+  summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; font-size: 0.9rem; }
+  summary .t { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 4.6rem; } summary .d { min-width: 3.8rem; color: var(--text-secondary); }
+  .tag { font-size: 0.75rem; padding: 0.02rem 0.5rem; border-radius: 999px; background: var(--series-1-wash); color: var(--series-1); }
+  .tag.provider { background: var(--critical-wash); color: var(--critical); } .tag.route { background: var(--warning-wash); color: var(--warning); }
+  .ev { margin: 0.35rem 0 0 0.3rem; font-size: 0.85rem; color: var(--text-secondary); display: grid; grid-template-columns: 5.2rem 1fr; gap: 0.5rem; }
+  .ev b { color: var(--text-muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; padding-top: 0.1rem; }
+  .ai pre { white-space: pre-wrap; font: inherit; margin: 0.6rem 0 0; font-size: 0.92rem; }
+  .note { color: var(--text-muted); font-size: 0.78rem; margin-top: 0.5rem; }
+  .base { border-radius: 12px; padding: 0.7rem 1rem; margin-bottom: 1rem; border: 1px solid var(--border); background: var(--surface-1); font-size: 0.92rem; }
+  .base.worse { background: var(--critical-wash); border-color: transparent; } .base.better { background: var(--series-1-wash); border-color: transparent; }
+  code { overflow-wrap: anywhere; }
+  table.t { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.86rem; margin: 0.4rem 0; font-variant-numeric: tabular-nums; }
+  table.t th { text-align: left; color: var(--text-muted); font-weight: 600; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.2rem 0.4rem; }
+  table.t td { padding: 0.25rem 0.4rem; border-top: 1px solid var(--gridline); } table.t td.n, table.t th.n { text-align: right; width: 5.5rem; } table.t td:last-child:not(.n) { width: 100px; overflow: hidden; } table.t td:last-child:not(.n) .bar { max-width: 100%; box-sizing: border-box; }
+  @media (max-width: 560px) { table.t td.n, table.t th.n { width: 3.6rem; } table.t td:last-child:not(.n), table.t th:last-child:not(.n) { width: 15%; } table.t th { font-size: 0.66rem; letter-spacing: 0; } }
+  table.t tr.hot td { color: var(--critical); font-weight: 600; }
+  .bar { display: inline-block; height: 0.5rem; border-radius: 3px; background: var(--series-1); vertical-align: middle; min-width: 2px; }
+  pre.pack { white-space: pre-wrap; font: 0.82rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; max-height: 22rem; overflow: auto; margin: 0.6rem 0 0; }
+  input[type=text] { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.7rem; min-width: 12rem; }
+  .linkrow { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; justify-content: space-between; border-top: 1px solid var(--gridline); padding: 0.45rem 0; font-size: 0.88rem; }
+  .newlink { background: var(--series-1-wash); border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.6rem 0; word-break: break-all; font: 0.82rem ui-monospace, Menlo, monospace; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .ch-line { stroke: var(--series-1); fill: none; stroke-width: 1.5; stroke-linejoin: round; } .ch-dot { fill: var(--series-1); }
+  .ch-mark { fill: var(--critical); opacity: 0.45; } .ch-grid { stroke: var(--gridline); stroke-width: 1; }
+  .ch-txt { fill: var(--text-muted); font: 11px system-ui, sans-serif; } .ch-bar { fill: var(--series-1); }
+  a.btn { display: inline-block; font-size: 1rem; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.7rem; }
+  .asof button, .asof a.btn { font-size: 0.92rem; }
+  .asof { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 1rem; color: var(--text-secondary); font-size: 0.86rem; }
+  #msg { margin: 0.8rem 0; color: var(--text-secondary); } .err { color: var(--critical); }
+  .now { border-left: 6px solid var(--text-muted); } .now.up { border-left-color: var(--good); } .now.down { border-left-color: var(--critical); }
+  .now .v { font-size: 1.6rem; font-weight: 700; }
+  .blocks { display: flex; gap: 1px; height: 28px; margin: 0.7rem 0 0.15rem; } .blocks i { flex: 1; background: var(--gridline); }
+  .blocks i.up { background: var(--good); } .blocks i.loss { background: var(--warning); } .blocks i.down { background: var(--critical); }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Sharing</h1><div class="subtitle">Read-only links to your <a href="outage_summary.html">Outage Summary</a> for other people, and who has opened them.</div></div>
+  </header>
+  <div id="msg">Loading…</div>
+  <div id="shareCard"></div>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function authHeader(reprompt) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function api(path, opts, retrying) {
+  const a = authHeader(!!retrying); if (!a) throw new Error('Sign-in cancelled');
+  const r = await fetch(API + path, { ...opts, headers: { ...(opts && opts.headers), Authorization: a } });
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return api(path, opts, true); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+  return body;
+}
+let shares = null;
+const ago = ts => { const m = Math.round((Date.now() / 1000 - ts) / 60); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+const fdate = ts => new Date(ts * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' });
+async function loadShares() {
+  const m = document.getElementById('msg');
+  try { shares = await api('/outage-summary/shares'); m.textContent = ''; document.getElementById('shareCard').outerHTML = renderShare(); }
+  catch (e) { m.innerHTML = `<span class="${/cancel/i.test(e.message) ? '' : 'err'}">${esc(e.message)}</span>`; }
+}
+const linkUrl = l => `${shares.base_url}/s/${l.token}/`;
+function renderShare() {
+  if (!shares) return '<div id="shareCard"></div>';
+  const on = shares.public;
+  const status = on ? `<span class="pill high">public</span>` : `<span class="pill medium">tailnet only</span>`;
+  const banner = shares.base_url ? '' : `<div class="base worse">No address could be worked out because Tailscale isn't signed in here. Set <code>SHARE_URL</code> in <code>netmon.conf</code>.</div>`;
+  const a = shares.access;
+  const rows = shares.links.length ? shares.links.map(l => `<tr><td><b>${esc(l.name)}</b>${l.note ? `<div class="note" style="margin:0">${esc(l.note)}</div>` : ''}
+      <div class="note" style="margin:0">created ${fdate(l.created)}${l.expires ? (l.expired ? ' · <b class="err">expired</b>' : ' · expires ' + fdate(l.expires)) : ' · never expires'} · up to ${l.max_days} days of history${l.sections.length ? ' · only: ' + l.sections.join(', ') : ''}${l.welcome ? ' · welcome note' : ''}${l.graphs ? ' · <b>drops, speeds and graphs</b>' : ''}${l.notify ? '' : ' · no push on open'}${l.idle_days >= 30 && !l.expired ? ' · <b style="color:var(--warning)">unused for ' + l.idle_days + ' days</b>' : ''}</div></td>
+      <td class="n">${l.week}</td><td class="n">${l.visits}</td><td>${l.last ? ago(l.last) : 'never'}</td>
+      <td style="text-align:right;white-space:normal">
+        <button data-sh="copy" data-url="${esc(linkUrl(l))}">Copy link</button>
+        ${navigator.share ? `<button data-sh="send" data-url="${esc(linkUrl(l))}" data-name="${esc(l.name)}">Share…</button>` : ''}
+        <button data-sh="qr" data-url="${esc(linkUrl(l))}" data-name="${esc(l.name)}">QR</button>
+        <button data-sh="invite" data-url="${esc(linkUrl(l))}" data-name="${esc(l.name)}" data-exp="${l.expires || 0}">Copy invite</button>
+        ${l.expires ? `<button data-sh="extend" data-id="${l.id}" title="Push the end date out 30 days">Extend 30 d</button>` : ''}
+        <button data-sh="graphs" data-id="${l.id}" data-name="${esc(l.name)}" data-on="${l.graphs ? '' : '1'}">${l.graphs ? 'Hide graphs' : 'Add graphs'}</button>
+        <button data-sh="rotate" data-id="${l.id}">New link</button>
+        <button data-sh="revoke" data-id="${l.id}" data-name="${esc(l.name)}">Revoke</button></td></tr>`).join('')
+    : '<tr><td colspan="5" class="note">No links yet.</td></tr>';
+  const idle = shares.links.filter(l => l.idle_days >= 30);
+  const idleBox = idle.length ? `<div class="card"><b>${idle.length} link${idle.length === 1 ? '' : 's'} unused for 30+ days:</b> <span class="note">${idle.map(l => esc(l.name)).join(', ')}.</span> <button data-sh="revoke_idle">Revoke ${idle.length === 1 ? 'it' : 'them'}</button></div>` : '';
+  const act = a.recent.length ? `<table class="t"><tr><th>When</th><th>Who</th><th>What</th><th>From</th></tr>${a.recent.slice(0, 15).map(r => `<tr><td>${ago(r.ts)}</td><td>${esc(r.name)}</td><td>${esc(r.what)}${r.code >= 400 ? ` <span class="err">${r.code}</span>` : ''}</td><td class="note" style="margin:0">${esc(r.ip)}</td></tr>`).join('')}</table>` : '<div class="note">Nothing yet.</div>';
+  const cmd = `netmon share on`;
+  return `<div id="shareCard"><div class="card"><h2>New link ${status}</h2>
+    <div class="note" style="margin:0 0 0.6rem">Each link opens a read-only copy of the Outage Summary for one person, no Tailscale needed: live status, outage times, durations, evidence and findings. No IP addresses, device names or location; they can't change anything or run the AI. Revoke or make a new link to cut someone off immediately.</div>${banner}
+    <div class="toolbar"><input type="text" id="shName" maxlength="60" placeholder="Name (who is it for?)"><input type="text" id="shNote" maxlength="120" placeholder="Note (optional)">
+      <select id="shExp">${shares.expiry_choices.map(t => `<option value="${t}" ${t === 30 ? 'selected' : ''}>${t ? 'Expires in ' + t + ' day' + (t > 1 ? 's' : '') : 'Never expires'}</option>`).join('')}</select>
+      <select id="shDays">${shares.day_choices.map(t => `<option value="${t}" ${t === 30 ? 'selected' : ''}>up to ${t} days of history</option>`).join('')}</select></div>
+    <div class="toolbar"><input type="text" id="shWelcome" maxlength="300" style="flex:1;min-width:16rem" placeholder="Welcome note shown on their page (optional), e.g. Hi Walt - this is what the line has been doing">
+      <label class="note" style="margin:0"><input type="checkbox" id="shNotify" checked> Push me the first time they open it</label>
+      <label class="note" style="margin:0"><input type="checkbox" id="shGraphs"> Also show drops, speeds and graphs</label>
+      <button class="primary" data-sh="create">Create link</button></div>
+    <details style="border:0;padding:0;margin:0"><summary class="note">Limit which sections this link can open (default: all)</summary>
+      <div id="shSecs" style="display:flex;gap:0.8rem;flex-wrap:wrap;margin-top:0.4rem">${shares.sections.map(x => `<label class="note" style="margin:0"><input type="checkbox" value="${esc(x.key)}"> ${esc(x.label)}</label>`).join('')}</div></details>
+    <div id="shMsg" class="note"></div></div>
+    <div class="card"><h2>Links</h2><table class="t"><tr><th>Name</th><th class="n">Visits 7 d</th><th class="n">Total</th><th>Last</th><th></th></tr>${rows}</table></div>${idleBox}
+    <div class="card"><h2>Recent activity</h2><div class="note" style="margin:0 0 0.4rem">Last 14 days, kept on this Pi only. ${a.failed_24h ? `<b class="err">${a.failed_24h} failed attempt${a.failed_24h === 1 ? '' : 's'} in the last 24 hours</b>${a.failed_ips.length ? ' (top: ' + a.failed_ips.map(([ip, n]) => esc(ip) + ' x' + n).join(', ') + ')' : ''}.` : 'No failed attempts in the last 24 hours.'}</div>${act}</div>
+    <details class="card"><summary><b>How links reach the internet</b> ${on ? '<span class="pill">on</span>' : '<span class="pill medium">off</span>'}</summary>
+      <div class="note" style="margin-top:0.5rem">Links are served by Tailscale Funnel: only <code>${esc(shares.base_url || 'https://<this-pi>.ts.net:' + shares.port + '/netmon')}/…</code> is public, and every page there needs a valid link. The monitor itself, the API and every other page stay tailnet-only.
+      <br>${on ? 'It is on now.' : 'It is off, so links only work for devices on your tailnet.'} Turn it on or off from the Pi (it explains what it exposes and asks first):
+      <div class="newlink">netmon share on<br>netmon share off</div>Port ${shares.port} is the one Funnel port given to sharing (<code>SHARE_PORT</code> in <code>netmon.conf</code>; Funnel only allows 443, 8443 and 10000).</div></details></div>`;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-sh]'); if (!b) return;
+  const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const msg = t => { const m = document.getElementById('shMsg'); if (m) m.textContent = t; };
+  const act = b.dataset.sh;
+  try {
+    if (act === 'copy') { try { await navigator.clipboard.writeText(b.dataset.url); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy link', 1500); } catch { prompt('Copy this link:', b.dataset.url); } }
+    else if (act === 'send') { try { await navigator.share({ title: 'Internet outage report', text: 'Internet outage report for ' + b.dataset.name, url: b.dataset.url }); } catch {} }
+    else if (act === 'invite') {
+      const exp = +b.dataset.exp, text = `Hi ${b.dataset.name},\n\nHere is a read-only link to my home internet outage report: ${b.dataset.url}\n\nIt shows when the connection dropped, for how long, and the evidence. The link is just for you, so please don't forward it.${exp ? '\nIt works until ' + new Date(exp * 1000).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) + '.' : ''}`;
+      try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy invite', 1500); } catch { prompt('Copy this invite:', text); }
+    } else if (act === 'qr') {
+      if (!window.qrcode) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'vendor/qrcode.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('QR library failed to load')); document.head.appendChild(sc); });
+      const q = qrcode(0, 'M'); q.addData(b.dataset.url); q.make();
+      const ov = document.createElement('div'); ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:99';
+      ov.innerHTML = `<div style="background:#fff;color:#111;border-radius:14px;padding:16px;max-width:300px;text-align:center"><div style="width:240px;margin:0 auto">${q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}</div><div style="margin-top:8px;font-weight:600">${esc(b.dataset.name)}</div><div style="font-size:12px;color:#555;margin:2px 0 10px">Scan with a phone camera. This link is private.</div><button id="qrclose" style="color:#111;background:#eee">Close</button></div>`;
+      ov.addEventListener('click', ev => { if (ev.target === ov || ev.target.id === 'qrclose') ov.remove(); });
+      document.body.appendChild(ov);
+    } else if (act === 'create') {
+      const name = document.getElementById('shName').value.trim(); if (!name) { msg('Give the link a name (who it is for).'); return; }
+      b.disabled = true;
+      shares = await post('/outage-summary/shares', { name, note: document.getElementById('shNote').value, expires_days: +document.getElementById('shExp').value, max_days: +document.getElementById('shDays').value,
+        welcome: document.getElementById('shWelcome').value, notify: document.getElementById('shNotify').checked, graphs: document.getElementById('shGraphs').checked, sections: [...document.querySelectorAll('#shSecs input:checked')].map(x => x.value) });
+      document.getElementById('shareCard').outerHTML = renderShare(); msg(`Link for ${name} created: use Copy link, Share or QR below.`);
+    } else if (act === 'graphs') {
+      const on = b.dataset.on === '1';
+      if (!on || confirm(`Let ${b.dataset.name}'s link also show short drops, speeds and graphs?`)) { shares = await post(`/outage-summary/shares/${b.dataset.id}/graphs`, { on }); document.getElementById('shareCard').outerHTML = renderShare(); }
+    } else if (act === 'extend') { shares = await post(`/outage-summary/shares/${b.dataset.id}/extend`, { days: 30 }); document.getElementById('shareCard').outerHTML = renderShare(); }
+    else if (act === 'rotate') { if (confirm('Make a new link for this person? The old one stops working right away.')) { shares = await post(`/outage-summary/shares/${b.dataset.id}/rotate`); document.getElementById('shareCard').outerHTML = renderShare(); } }
+    else if (act === 'revoke') { if (confirm(`Revoke the link for ${b.dataset.name}? They lose access immediately.`)) { shares = await api(`/outage-summary/shares/${b.dataset.id}`, { method: 'DELETE' }); document.getElementById('shareCard').outerHTML = renderShare(); } }
+    else if (act === 'revoke_idle') { if (confirm('Revoke every link that has not been opened for 30 days? Those people lose access right away.')) { shares = await post('/outage-summary/shares-revoke-idle', { days: 30 }); document.getElementById('shareCard').outerHTML = renderShare(); } }
+  } catch (err) { b.disabled = false; alert(err.message); }
+});
+window.nvRefresh = loadShares;
+loadShares();
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+[Unit]
+Description=Pi Network Monitor: short-drop monitor (1 Hz pings)
+After=network-online.target
+
+[Service]
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/blipmon.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

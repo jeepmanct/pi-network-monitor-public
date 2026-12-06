@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: daily self-check (timer)
+
+[Timer]
+OnCalendar=*-*-* 07:30:00
+RandomizedDelaySec=300
+Persistent=true
+Unit=selfcheck.service
+
+[Install]
+WantedBy=timers.target

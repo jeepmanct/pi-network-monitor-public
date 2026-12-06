@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Router Log</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10); --critical: #d03b3b;
+    --good: #0ca30c; --warning: #c98a00; --s1: #2a78d6; --s2: #e5742c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --critical: #e66767; --s1: #3987e5; --s2: #e76624;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+    --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --critical: #e66767; --s1: #3987e5; --s2: #e76624;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } .subtitle { color: var(--text-secondary); font-size: 0.85rem; }
+  a { color: #3987e5; text-decoration: none; font-size: 0.9rem; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  select, button, input { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.6rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+  button { cursor: pointer; }
+  button.small { padding: 0.1rem 0.45rem; font-size: 0.75rem; }
+  .jump { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; margin-top: 0.7rem; } .jump a { font-size: 0.8rem; }
+  .chart { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.8rem 0.9rem; margin-top: 0.9rem; scroll-margin-top: 0.5rem; }
+  .chart h2 { font-size: 1.05rem; margin: 0 0 0.2rem; } .chart h3 { font-size: 0.9rem; margin: 0.8rem 0 0.2rem; }
+  .chart p { color: var(--text-secondary); font-size: 0.8rem; margin: 0 0 0.5rem; }
+  .scroll { overflow-x: auto; }
+  .scroll > svg { width: 100%; height: auto; display: block; }
+  svg text { fill: var(--text-muted); font-size: 11px; }
+  .gl { stroke: var(--gridline); } .bar { fill: var(--s1); } .bar.two { fill: var(--s2); } .bar.bad { fill: var(--critical); }
+  .hit { fill: transparent; cursor: pointer; } .hit:hover { fill: var(--text-muted); fill-opacity: 0.12; }
+  .spark { width: 110px; height: 22px; display: block; }
+  .key { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.4rem; }
+  .key i { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px; background: var(--s1); vertical-align: -1px; margin-right: 0.3rem; }
+  .key i.two { background: var(--s2); } .key i.bad { background: var(--critical); }
+  details summary { font-size: 0.8rem; color: var(--text-secondary); cursor: pointer; margin-top: 0.4rem; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.8rem; font-variant-numeric: tabular-nums; margin-top: 0.4rem; }
+  th, td { text-align: left; vertical-align: top; padding: 0.25rem 0.5rem; border-top: 1px solid var(--gridline); }
+  th.n, td.n { text-align: right; } td.n .sub { white-space: nowrap; } th { color: var(--text-secondary); font-weight: 600; }
+  .mono, .raw { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.76rem; }
+  .raw { overflow-wrap: anywhere; min-width: 14rem; }
+  .sub { color: var(--text-muted); font-size: 0.74rem; }
+  .tag { display: inline-block; font-size: 0.7rem; border: 1px solid var(--border); border-radius: 999px; padding: 0 0.4rem; white-space: nowrap; }
+  .tag.bad { color: var(--critical); border-color: var(--critical); } .tag.warn { color: var(--warning); border-color: var(--warning); }
+  .note { border-left: 4px solid var(--s1); padding: 0.35rem 0.7rem; margin-top: 0.5rem; font-size: 0.85rem; }
+  .note b { display: block; } .note.bad { border-color: var(--critical); } .note.warn { border-color: var(--warning); }
+  .stats { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
+  .stat { flex: 1 1 8rem; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.55rem 0.8rem; }
+  .stat .v { font-size: 1.4rem; font-weight: 700; } .stat .l { font-size: 0.74rem; color: var(--text-secondary); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.6rem; }
+  .mini { border: 1px solid var(--gridline); border-radius: 8px; padding: 0.4rem 0.5rem; text-align: left; background: transparent; }
+  .mini span { display: flex; justify-content: space-between; font-size: 0.8rem; } .mini svg { width: 100%; height: 34px; display: block; }
+  .filters { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0; } .filters input { flex: 1 1 12rem; }
+  #active:empty { display: none; } #active { font-size: 0.8rem; margin-bottom: 0.4rem; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  #msg { margin: 0.8rem 0; color: var(--text-secondary); } #msg:empty { display: none; } .err { color: var(--critical); }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="icons.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Router Log</h1><div class="subtitle" id="subtitle">What the router is sending to this Pi. This location.</div></div>
+  </header>
+  <div class="toolbar">
+    <select id="days" aria-label="Time range"><option value="0.125">3 hours</option><option value="1" selected>24 hours</option><option value="7">7 days</option><option value="30">30 days</option></select>
+    <button id="refresh">Refresh</button>
+  </div>
+  <div id="msg">Loading…</div>
+  <div id="body" hidden>
+    <nav class="jump" aria-label="Sections"><a href="#attention">Attention</a><a href="#volume">Volume</a><a href="#together">Beside outages</a><a href="#logins">Logins</a><a href="#wan">WAN</a><a href="#wifi">Wi-Fi</a><a href="#dhcp">Addresses</a><a href="#types">Message types</a><a href="#unrecognised">Unrecognised</a><a href="#lines">Lines</a></nav>
+    <div class="stats" id="stats"></div>
+
+    <section class="chart" id="attention"><h2>What deserves attention</h2><div id="notes"></div></section>
+
+    <section class="chart" id="volume">
+      <h2>Lines over time</h2>
+      <p id="volumeNote"></p>
+      <div class="scroll" id="volumeChart"></div>
+      <h3>By kind</h3>
+      <p>Each small chart has its own scale; the number is the total. Press one to list those lines.</p>
+      <div class="grid" id="kinds"></div>
+      <details><summary>By process</summary><div class="scroll" id="processes"></div></details>
+      <details><summary>Table of lines over time</summary><div class="scroll" id="volumeTable"></div></details>
+    </section>
+
+    <section class="chart" id="together">
+      <h2>Beside outages and short drops</h2>
+      <p>One time axis: what the monitor recorded on top, what the router said underneath. Press anywhere to list the router's lines around that moment. Things happening together does not show that one caused the other.</p>
+      <div class="scroll" id="lanes"></div>
+    </section>
+
+    <section class="chart" id="logins">
+      <h2>Router logins</h2>
+      <p><a href="outside_logins.html">Outside addresses, their providers, and reporting them &rarr;</a></p>
+      <p id="loginNote"></p>
+      <div class="scroll" id="loginChart"></div>
+      <div class="key"><span><i class="two"></i>from outside the home network</span><span><i></i>from a private (home) address</span></div>
+      <div class="scroll" id="loginTable"></div>
+      <details><summary>Latest login lines</summary><div class="scroll" id="loginRecent"></div></details>
+    </section>
+
+    <section class="chart" id="wan">
+      <h2>WAN (internet link) lines beside the monitor's record</h2>
+      <p id="wanNote"></p>
+      <div class="scroll" id="wanTable"></div>
+      <details><summary id="missSummary">Outages with no WAN line near them</summary><div class="scroll" id="missTable"></div></details>
+    </section>
+
+    <section class="chart" id="wifi">
+      <h2>Wi-Fi joins and departures</h2>
+      <p>One row per device. The several lines the router writes for one join or departure are counted once. "Approved" comes from the Devices page. Names are whatever the device or you gave it. The small chart shows when the changes happened.</p>
+      <div class="scroll" id="wifiTable"></div>
+    </section>
+
+    <section class="chart" id="dhcp">
+      <h2>Addresses handed out (DHCP)</h2>
+      <p id="dhcpNote"></p>
+      <h3>Devices you have not approved</h3>
+      <div class="scroll" id="strangers"></div>
+      <h3>All devices in DHCP lines</h3>
+      <div class="scroll" id="dhcpTable"></div>
+    </section>
+
+    <section class="chart" id="types">
+      <h2>Message types, and which turn up near trouble</h2>
+      <p id="typeNote"></p>
+      <div class="toolbar"><select id="typeKind" aria-label="Kind of message type"><option value="">All kinds</option></select>
+        <select id="typeSort" aria-label="Order"><option value="n">Most lines</option><option value="outage">Most above chance near outages</option><option value="drop">Most above chance near long drops</option><option value="first">Newest to appear</option></select></div>
+      <div class="scroll" id="typeTable"></div>
+    </section>
+
+    <section class="chart" id="unrecognised">
+      <h2>Unrecognised lines</h2>
+      <p>Sorts of line this page has no rule for, with the newest example of each. New kinds of router message show up here.</p>
+      <div class="scroll" id="oddTable"></div>
+    </section>
+  </div>
+
+  <section class="chart" id="lines" hidden>
+    <h2>The lines</h2>
+    <p>Newest first, with the Pi's clock. Key values are hidden.</p>
+    <form class="filters" id="filters">
+      <input type="search" id="q" placeholder="Search: address, device, word" maxlength="100" aria-label="Search lines">
+      <select id="kind" aria-label="Kind"><option value="">All kinds</option></select>
+      <select id="process" aria-label="Process"><option value="">All processes</option></select>
+      <button type="submit">Search</button>
+      <button type="button" id="clear">Clear</button>
+      <button type="button" id="csv">Download shown (CSV)</button>
+    </form>
+    <div id="active"></div>
+    <div class="sub" id="lineMsg"></div>
+    <div class="scroll" id="lineTable"></div>
+    <button id="older" hidden>Older lines</button>
+  </section>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+// Everything from the log is text that outsiders can influence: it only ever reaches the page through esc().
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+const plural = (n, w, ws) => `${n} ${n === 1 ? w : ws || w + 's'}`;
+const when = t => t ? new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '–';
+const tick = (t, span) => new Date(t * 1000).toLocaleString([], span > 100000 ? { month: 'short', day: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
+const dur = s => s == null ? '–' : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+const FAMILIAR = { known: ['approved', ''], unapproved: ['not approved', 'warn'], unlisted: ['not in device list', 'bad'] };
+let D = null, request = 0, lineRequest = 0, shown = [], next = null, extra = { type: '', at: 0 };
+
+function authHeader(reprompt, quiet) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    if (quiet) return null;
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function api(path, quiet, retrying) {
+  const auth = authHeader(!!retrying, quiet); if (!auth) throw new Error('Sign-in needed. Press Refresh.');
+  const r = await fetch(API + path, { headers: { Authorization: auth }, cache: 'no-store' });
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return api(path, quiet, true); }
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+const table = (head, rows, empty) => rows.length ? `<table><thead><tr>${head.map(h => `<th${h[1] ? ' class="n"' : ''}>${h[0]}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>` : `<p>${empty}</p>`;
+const btn = (label, data) => `<button type="button" class="small" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>${label}</button>`;
+const width = () => Math.max(300, Math.min(1000, $('volumeChart').clientWidth || 760));
+const nice = v => { const unit = Math.pow(10, Math.floor(Math.log10(v))); return [1, 2, 4, 5, 8, 10].map(m => m * unit).find(x => x >= v); };
+const stepName = s => s === 600 ? '10 minutes' : s === 3600 ? 'hour' : `${s / 3600} hours`;
+
+// Bars over time; `layers` are stacked, first at the bottom.
+function bars(layers, label) {
+  const W = width(), H = 150, L = 38, T = 8, B = 20, n = D.times.length, cw = (W - L - 4) / Math.max(1, n);
+  const max = nice(Math.max(4, ...D.times.map((_, i) => layers.reduce((a, l) => a + l.v[i], 0)))), y = v => T + (H - T - B) * (1 - v / max);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">`;
+  for (let i = 0; i <= 2; i++) s += `<line class="gl" x1="${L}" x2="${W}" y1="${y(max * i / 2)}" y2="${y(max * i / 2)}"/><text x="${L - 4}" y="${y(max * i / 2) + 4}" text-anchor="end">${+(max * i / 2).toFixed(1)}</text>`;
+  const every = Math.ceil(n / (W < 560 ? 4 : 8));
+  D.times.forEach((t, i) => {
+    const x = L + i * cw; let base = 0;
+    layers.forEach(l => {
+      if (!l.v[i]) return;
+      s += `<rect class="bar ${l.cls || ''}" x="${x + Math.min(1, cw * 0.1)}" y="${y(base + l.v[i])}" width="${Math.max(1, cw - 2)}" height="${Math.max(0.5, y(base) - y(base + l.v[i]) - (base ? 1 : 0))}" rx="1"/>`;
+      base += l.v[i];
+    });
+    if (i % every === 0) s += `<text x="${x}" y="${H - 5}">${esc(tick(t, D.now - D.from))}</text>`;
+    s += `<rect class="hit" data-at="${t + D.step / 2}" data-window="${D.step / 2}" x="${x}" y="${T}" width="${cw}" height="${H - T - B}"><title>${esc(when(t))}: ${esc(layers.map(l => `${l.v[i]} ${l.name}`).join(', '))}</title></rect>`;
+  });
+  return s + '</svg>';
+}
+function spark(v, w = 110, h = 22) {
+  const max = Math.max(1, ...v), cw = w / Math.max(1, v.length);
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><line class="gl" x1="0" x2="${w}" y1="${h - 0.5}" y2="${h - 0.5}"/>` +
+    v.map((n, i) => n ? `<rect class="bar" x="${i * cw}" y="${h - Math.max(2, h * n / max)}" width="${Math.max(0.8, cw - 0.5)}" height="${Math.max(2, h * n / max)}"/>` : '').join('') + '</svg>';
+}
+
+function lanes() {
+  const W = width(), L = W < 560 ? 84 : 128, RH = 24, a = D.from, span = Math.max(1, D.now - a), T = D.timeline;
+  const x = t => L + (W - L - 4) * Math.min(1, Math.max(0, (t - a) / span));
+  const rows = [
+    ['Outages', T.outages.map(o => [o.start, o.end, 'bad', `Outage ${when(o.start)}, ${dur(o.seconds)}${o.cause ? ', ' + o.cause : ''}`])],
+    ['Short drops', T.drops.map(d => [d.t, d.t + d.s, 'two', `Drop ${when(d.t)}, ${dur(d.s)}`])],
+    ['WAN lines', T.wan.map(e => [e.t, e.t, e.state === 'restored' ? '' : 'bad', `WAN ${e.state} ${when(e.t)}`])],
+    ['Login attempts', T.logins.map(t => [t, t, '', `Login line ${when(t)}`])],
+    ...['wifi', 'dhcp'].map(k => { const row = D.kinds.find(r => r.kind === k); return [k === 'wifi' ? 'Wi-Fi lines' : 'DHCP lines', row ? D.times.map((t, i) => row.series[i] ? [t, t + D.step, '', `${row.series[i]} lines from ${when(t)}`, row.series[i] / Math.max(...row.series)] : null).filter(Boolean) : []]; })];
+  const H = rows.length * RH + 22;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Outages, drops and router lines on one time axis"><rect class="hit lanes" data-left="${L}" data-w="${W}" x="${L}" y="0" width="${W - L - 4}" height="${rows.length * RH}"/>`;
+  rows.forEach(([name, marks], i) => {
+    const y = i * RH;
+    s += `<line class="gl" x1="0" x2="${W}" y1="${y + RH}" y2="${y + RH}"/><text x="0" y="${y + 16}">${name}</text>`;
+    marks.forEach(([from, to, cls, title, strength]) => {
+      s += `<rect class="bar hitmark ${cls}" data-at="${(from + to) / 2}" data-window="${Math.max(120, (to - from) / 2 + 60)}" ${strength ? `fill-opacity="${0.2 + 0.8 * strength}"` : ''} x="${x(from)}" y="${y + 5}" width="${Math.max(2, x(to) - x(from))}" height="${RH - 10}"><title>${esc(title)}</title></rect>`;
+    });
+  });
+  const ticks = W < 560 ? 3 : 6;
+  for (let i = 0; i <= ticks; i++) s += `<text x="${x(a + span * i / ticks)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === ticks ? 'end' : 'middle'}">${esc(tick(a + span * i / ticks, span))}</text>`;
+  return s + '</svg>';
+}
+
+function device(r) {
+  const title = r.name || r.hostname || r.mac, [label, cls] = FAMILIAR[r.familiar] || FAMILIAR.unlisted;
+  return `${esc(title)} <span class="tag ${cls}">${label}</span>${r.private_address ? ' <span class="tag" title="A made-up address, as phones and laptops use for privacy">private address</span>' : ''}` +
+    `<div class="sub mono">${esc(r.mac)}${r.hostname && r.hostname !== title ? ' · calls itself ' + esc(r.hostname) : ''}</div>`;
+}
+
+function drawCharts() {
+  $('volumeChart').innerHTML = bars([{ v: D.volume, name: 'lines' }], 'Router lines over time');
+  const L = D.logins.series;
+  $('loginChart').innerHTML = D.logins.failed ? bars([{ v: L.home, name: 'from home addresses' }, { v: L.outside, cls: 'two', name: 'from outside' }], 'Failed or rejected logins over time') : '';
+  $('lanes').innerHTML = lanes();
+}
+
+function typeRows() {
+  const sort = $('typeSort').value, kind = $('typeKind').value;
+  const excess = (r, k) => r['near_' + k].near < 3 ? -1 : r['near_' + k].near / Math.max(0.5, r['near_' + k].expected);
+  const rows = D.types.map((r, i) => [r, i]).filter(([r]) => !kind || r.kind === kind);
+  rows.sort(([a], [b]) => sort === 'n' ? b.n - a.n : sort === 'first' ? b.first - a.first : excess(b, sort) - excess(a, sort) || b.n - a.n);
+  const near = (r, k) => D.near[k].times ? `${r['near_' + k].near}<div class="sub">chance ≈ ${r['near_' + k].expected}</div>` : '–';
+  $('typeTable').innerHTML = table([['Message type'], ['Lines', 1], ['When'], ['Near outages', 1], ['Near long drops', 1], ['']],
+    rows.map(([r, i]) => `<tr><td class="raw" title="${esc(r.example)}">${esc(r.shape)}<div class="sub">${esc(kindName(r.kind))} · first ${esc(when(r.first))}</div></td><td class="n">${r.n}</td><td>${spark(r.series)}</td><td class="n">${near(r, 'outage')}</td><td class="n">${near(r, 'drop')}</td><td>${r.shape.startsWith('(') ? '' : btn('Lines', { type: i })}</td></tr>`),
+    'No lines of this kind.');
+}
+const KIND = { login: 'Router login', wan: 'WAN (internet link)', wifi: 'Wi-Fi', dhcp: 'DHCP (addresses)', dns: 'DNS', kernel: 'Router system', unrecognised: 'Unrecognised' };
+const kindName = k => KIND[k] || k;
+
+function options(select, first, list) {
+  const had = select.value;
+  select.innerHTML = `<option value="">${first}</option>` + list.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  select.value = list.some(([v]) => v === had) ? had : '';
+}
+
+function render() {
+  const L = D.logins, W = D.wan;
+  $('subtitle').textContent = D.total ? `Lines from ${when(D.from)} to now. Latest line ${when(D.last_line)}. This location.` : 'What the router is sending to this Pi. This location.';
+  $('stats').innerHTML = [[D.total, 'lines'], [L.outside.failed, 'failed logins from outside'], [L.home.failed, 'failed logins from home'], [L.success || 'none seen', 'successful logins'],
+    [`${W.restored} / ${W.lost}`, 'WAN restored / lost lines'], [D.unfamiliar.length, 'devices not approved']].map(([v, l]) => `<div class="stat"><div class="v">${esc(v)}</div><div class="l">${l}</div></div>`).join('');
+  $('notes').innerHTML = D.notes.length ? D.notes.map(n => `<div class="note ${esc(n.level)}"><b>${esc(n.title)}</b>${esc(n.text)}${n.at ? ' ' + esc(when(n.at)) + '.' : ''} <a href="#${esc(n.section)}">See</a></div>`).join('') : '<p>Nothing stands out in these lines.</p>';
+  $('volumeNote').textContent = D.total ? `Each bar is ${stepName(D.step)}. The chart starts where the stored lines do. A gap can mean a quiet router, lost packets, or the receiver being off. Press a bar to list its lines.` : 'No lines are stored for this period.';
+  $('kinds').innerHTML = D.kinds.map(k => `<button type="button" class="mini" data-kind="${esc(k.kind)}"><span><b>${esc(k.label)}</b><b>${k.lines}</b></span>${spark(k.series, 220, 34)}</button>`).join('');
+  $('processes').innerHTML = table([['Process'], ['Lines', 1], ['']], D.processes.map(p => `<tr><td class="mono">${esc(p.name)}</td><td class="n">${p.lines}</td><td>${btn('Lines', { process: p.name })}</td></tr>`), 'None.');
+  $('volumeTable').innerHTML = table([['From'], ...D.kinds.map(k => [esc(k.label), 1]), ['All', 1]], D.times.map((t, i) => `<tr><td>${esc(when(t))}</td>${D.kinds.map(k => `<td class="n">${k.series[i]}</td>`).join('')}<td class="n">${D.volume[i]}</td></tr>`).reverse(), 'None.');
+
+  $('loginNote').textContent = (L.failed ? `${plural(L.failed, 'failed or rejected login line')}: ${L.outside.failed} from ${plural(L.outside.addresses, 'outside address', 'outside addresses')}, ${L.home.failed} from ${plural(L.home.addresses, 'home address', 'home addresses')}. ` : 'No failed router logins in these lines. ') +
+    (L.success ? `${plural(L.success, 'line reports', 'lines report')} a successful login.` : 'Successful logins are not seen: no line here reports one, and this log cannot show that none happened.') +
+    ' "Rejected" is a captcha error. A steady usual gap suggests an automated program.';
+  $('loginTable').innerHTML = table([['From address'], ['Where'], ['Failed', 1], ['Rejected', 1], ['Succeeded', 1], ['Through'], ['Usual gap', 1], ['First'], ['Latest'], ['']],
+    L.sources.map(r => `<tr><td class="mono">${esc(r.ip)}</td><td><span class="tag ${r.where === 'home' ? '' : 'bad'}">${r.where === 'home' ? 'home network' : r.where === 'outside' ? 'outside' : 'unknown'}</span></td><td class="n">${r.failed}</td><td class="n">${r.rejected}</td><td class="n">${r.success || '–'}</td><td>${esc(r.via.join(', '))}</td><td class="n">${r.usual_gap_s ? dur(r.usual_gap_s) : '–'}</td><td>${esc(when(r.first))}</td><td>${esc(when(r.last))}</td><td>${btn('Lines', { q: r.ip })}</td></tr>`),
+    'No login lines in this period.') + (L.addresses > L.sources.length ? `<p>Showing ${L.sources.length} of ${L.addresses} addresses.</p>` : '');
+  $('loginRecent').innerHTML = table([['Time'], ['Address'], ['Through'], ['Result']], L.recent.map(r => `<tr><td>${esc(when(r.t))}</td><td class="mono">${esc(r.ip)}</td><td>${esc(r.via)}</td><td>${esc(r.outcome)}</td></tr>`), 'None.');
+
+  const wanLines = W.restored + W.lost + W.other;
+  $('wanNote').textContent = `${W.restored} restored, ${W.lost} lost or failing, ${W.other} other. ` + (W.restored && !W.lost ? 'No loss lines arrived, so the router does not say when an interruption began. ' : '') +
+    `The monitor recorded ${plural(W.outages, 'outage')} in the time these lines cover.` + (wanLines ? ` ${W.lines_near_outage} of ${wanLines} WAN lines are within a minute before an outage's start and 3 minutes after its end; about ${W.chance_percent ?? '–'}% of the whole period is that close to one, so some would be by coincidence.` : '') +
+    ' Drops are those the second target confirmed, from 3 minutes before the line to 30 seconds after.';
+  $('wanTable').innerHTML = table([['Router line'], ['Says'], ['Monitor outage near it'], ['Drops around it', 1], ['']],
+    W.events.map(e => `<tr><td>${esc(when(e.t))}</td><td><span class="tag ${e.state === 'restored' ? '' : 'bad'}">${esc(e.state)}</span><div class="sub">${esc(e.text)}</div></td><td>${e.outage ? `${esc(when(e.outage.start))}, ${dur(e.outage.seconds)}<div class="sub">${esc(e.outage.cause || '')} · line ${dur(Math.abs(e.t - e.outage.end))} ${e.t >= e.outage.end ? 'after' : 'before'} it ended</div>` : 'none recorded'}</td><td class="n">${e.drops ? `${e.drops}<div class="sub">longest ${dur(e.longest_drop)}</div>` : '0'}</td><td>${btn('Around', { at: e.t, window: 120 })}</td></tr>`),
+    'No WAN lines in this period.');
+  $('missSummary').textContent = `Outages with no WAN line near them (${W.outages_without_line.length}${W.outages_without_line.length === 100 ? ' shown' : ''})`;
+  $('missTable').innerHTML = table([['Outage began'], ['Lasted', 1], ['Monitor\'s cause'], ['']], W.outages_without_line.map(o => `<tr><td>${esc(when(o.start))}</td><td class="n">${dur(o.seconds)}</td><td>${esc(o.cause || '–')}</td><td>${btn('Around', { at: (o.start + o.end) / 2, window: Math.round((o.end - o.start) / 2 + 120) })}</td></tr>`), 'None.');
+
+  $('wifiTable').innerHTML = table([['Device'], ['Joins', 1], ['Departures', 1], ['Failed', 1], ['Usual time between joins', 1], ['Changes over time'], ['Signal', 1], ['Latest'], ['']],
+    D.wifi.map(r => `<tr><td>${device(r)}</td><td class="n">${r.joins}</td><td class="n">${r.leaves}</td><td class="n">${r.failed}</td><td class="n">${r.usual_rejoin_s ? dur(r.usual_rejoin_s) : '–'}</td><td>${spark(r.series)}</td><td class="n">${r.rssi ? r.rssi + ' dBm' : '–'}</td><td>${esc(when(r.last))}<div class="sub">${esc(r.reason || '')}</div></td><td>${btn('Lines', { q: r.mac })}</td></tr>`),
+    'No Wi-Fi lines in this period.');
+
+  const types = Object.entries(D.dhcp.types);
+  $('dhcpNote').textContent = types.length ? 'Messages: ' + types.map(([k, v]) => `${v} ${k}`).join(', ') + '. DISCOVER asks for any address, REQUEST for one, ACK grants it, RELEASE gives it back, NAK refuses. A device with a fixed address may never appear.' : 'No DHCP lines in this period.';
+  $('strangers').innerHTML = table([['Device'], ['Address'], ['Latest'], ['']], D.unfamiliar.map(r => `<tr><td>${device(r)}</td><td class="mono">${esc(r.ip || '–')}</td><td>${esc(when(r.last))}</td><td>${btn('Lines', { q: r.mac })}</td></tr>`),
+    'Every address in Wi-Fi and DHCP lines is approved on the Devices page.') + (D.unfamiliar.length ? '<p><a href="devices.html">Approve or name devices on the Devices page</a></p>' : '');
+  $('dhcpTable').innerHTML = table([['Device'], ['Address'], ['Messages'], ['Latest'], ['']], D.dhcp.devices.map(r => `<tr><td>${device(r)}</td><td class="mono">${esc(r.ip || '–')}</td><td>${esc(Object.entries(r.types).map(([k, v]) => `${v} ${k}`).join(', '))}</td><td>${esc(when(r.last))}</td><td>${btn('Lines', { q: r.mac })}</td></tr>`), 'None.');
+
+  const near = D.near;
+  $('typeNote').textContent = `Lines that differ only in addresses and numbers count as one type. "Near" means within a minute of one of the ${plural(near.outage.times, 'outage')} (${near.outage.share_percent}% of the period) or of the ${plural(near.drop.times, 'drop')} lasting 10 s or more (${near.drop.share_percent}%). "Chance" is how many would be near if the type had nothing to do with them. Small counts and bunched lines can beat chance by luck, and a message may be a result of trouble rather than its cause.` + (D.types_total > D.types.length ? ` Showing the ${D.types.length} commonest of ${D.types_total} types.` : '');
+  options($('typeKind'), 'All kinds', D.kinds.map(k => [k.kind, k.label]));
+  typeRows();
+  $('oddTable').innerHTML = table([['Newest example'], ['Lines', 1], ['First'], ['Latest']], D.unrecognised.map(o => `<tr><td class="raw">${esc(o.example)}</td><td class="n">${o.n}</td><td>${esc(when(o.first))}</td><td>${esc(when(o.last))}</td></tr>`), 'Every line in this period matched a rule.') +
+    (D.unrecognised_sorts > D.unrecognised.length ? `<p>Showing ${D.unrecognised.length} of ${D.unrecognised_sorts} sorts.</p>` : '');
+  options($('kind'), 'All kinds', D.kinds.map(k => [k.kind, k.label]));
+  options($('process'), 'All processes', D.processes.map(p => [p.name, p.name]));
+}
+
+// ---------------------------------------------------------------- the line list
+async function loadLines(more) {
+  const mine = ++lineRequest;
+  const p = new URLSearchParams({ days: $('days').value, limit: 100, q: $('q').value, kind: $('kind').value, process: $('process').value, type: extra.type });
+  if (extra.at) { p.set('at', extra.at); p.set('window', extra.window); }
+  if (more && next) p.set('before', next);
+  $('active').innerHTML = (extra.type ? `<span>Type: <span class="mono">${esc(extra.type)}</span></span>` : '') +
+    (extra.at ? `<span>Within ${dur(extra.window)} of ${esc(when(extra.at))}</span>` : '') + (extra.type || extra.at ? btn('Remove', { drop: 1 }) : '');
+  $('lineMsg').textContent = 'Loading lines…';
+  try {
+    const d = await api('/router-log/lines?' + p);
+    if (mine !== lineRequest) return;
+    shown = more ? shown.concat(d.lines) : d.lines; next = d.next;
+    $('lineTable').innerHTML = table([['Time'], ['Kind'], ['Line']], shown.map(l => `<tr><td>${esc(when(l.t))}</td><td>${esc(kindName(l.kind))}<div class="sub">${esc(l.process)}</div></td><td class="raw">${esc(l.text)}</td></tr>`), 'No lines match.');
+    $('lineMsg').textContent = shown.length ? `${plural(shown.length, 'line')} shown${next ? '; there may be more' : ''}.` : '';
+    $('older').hidden = !next;
+  } catch (e) { if (mine === lineRequest) $('lineMsg').innerHTML = `<span class="err">Could not load lines: ${esc(e.message)}</span>`; }
+}
+function showLines(filter) {
+  $('q').value = filter.q || ''; $('kind').value = filter.kind || ''; $('process').value = filter.process || '';
+  extra = { type: filter.type || '', at: filter.at || 0, window: filter.window || 120 };
+  loadLines(); $('lines').scrollIntoView({ behavior: 'smooth' });
+}
+document.addEventListener('click', e => {
+  const lane = e.target.closest('rect.lanes');
+  if (lane) {                                                    // an empty spot on the shared time axis
+    const box = lane.getBoundingClientRect(), f = (e.clientX - box.left) / box.width;
+    return showLines({ at: Math.round(D.from + f * (D.now - D.from)), window: Math.max(120, Math.round((D.now - D.from) / 200)) });
+  }
+  const el = e.target.closest('[data-at],[data-q],[data-kind],[data-process],[data-type],[data-drop]');
+  if (!el) return;
+  const d = el.dataset;
+  if (d.drop) { extra = { type: '', at: 0 }; return loadLines(); }
+  if (d.at) return showLines({ at: Math.round(+d.at), window: Math.round(+d.window) });
+  if (d.type !== undefined) return showLines({ type: D.types[+d.type].shape });
+  showLines({ q: d.q, kind: d.kind, process: d.process });
+});
+$('filters').addEventListener('submit', e => { e.preventDefault(); loadLines(); });
+$('kind').addEventListener('change', () => loadLines());
+$('process').addEventListener('change', () => loadLines());
+$('clear').addEventListener('click', () => { $('q').value = ''; $('kind').value = ''; $('process').value = ''; extra = { type: '', at: 0 }; loadLines(); });
+$('older').addEventListener('click', () => loadLines(true));
+$('typeSort').addEventListener('change', typeRows);
+$('typeKind').addEventListener('change', typeRows);
+// A spreadsheet would run a cell that starts like a formula, so such a cell is made plain text.
+const cell = v => `"${String(v).replace(/^(?=[=+\-@\t\r])/, "'").replace(/"/g, '""')}"`;
+$('csv').addEventListener('click', () => {
+  const text = ['time,kind,process,line', ...shown.map(l => [new Date(l.t * 1000).toISOString(), l.kind, l.process, l.text].map(cell).join(','))].join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = 'router-log.csv';
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+async function load(quiet) {
+  const mine = ++request;
+  if (!quiet) $('msg').textContent = 'Loading…';
+  try {
+    const d = await api(`/router-log?days=${$('days').value}`, quiet);
+    if (mine !== request) return;                            // a newer choice was made
+    D = d; $('body').hidden = false; $('lines').hidden = false; $('msg').textContent = '';
+    render(); drawCharts();
+    if (!quiet) loadLines();
+  } catch (e) {
+    if (mine === request) $('msg').innerHTML = `<span class="err">Could not load: ${esc(e.message)}</span>`;
+  }
+}
+
+let drawnAt = 0;
+window.addEventListener('resize', () => { if (D && width() !== drawnAt) { drawnAt = width(); drawCharts(); } });
+$('days').addEventListener('change', () => { extra = { type: '', at: 0 }; load(); });
+$('refresh').addEventListener('click', () => load());
+setInterval(() => { if (!document.hidden) load(true); }, 300000);
+window.nvRefresh = () => load();
+try { const t = localStorage.getItem('theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+load();
+</script>
+</body>
+</html>

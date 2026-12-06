@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: open-port scan (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=10min
+OnUnitActiveSec=21600s
+Unit=port_scan.service
+
+[Install]
+WantedBy=timers.target

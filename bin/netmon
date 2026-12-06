@@ -1,0 +1,170 @@
+#!/bin/bash
+# netmon - manage Pi Network Monitor.   Run `netmon help` for commands.
+APP_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+PY="$APP_DIR/.venv/bin/python"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+[ -f "$APP_DIR/netmon.conf" ] && { set -a; . "$APP_DIR/netmon.conf"; set +a; }
+
+. "$APP_DIR/scripts/units.sh"
+read -ra TIMERS <<< "$TIMER_LIST"
+read -ra SERVICES <<< "$SERVICE_LIST"
+ALL_UNITS=("${SERVICES[@]/%/.service}" "${TIMERS[@]/%/.timer}")
+# Units the installer left switched off (opt-in features): data/disabled_units, one unit name per line.
+if [ -s "$APP_DIR/data/disabled_units" ]; then
+  _all=("${ALL_UNITS[@]}"); ALL_UNITS=()
+  for _u in "${_all[@]}"; do grep -qx "$_u" "$APP_DIR/data/disabled_units" || ALL_UNITS+=("$_u"); done
+fi
+
+usage() { cat <<EOF
+Usage: netmon <command>
+
+  status            what is running, and when each check last/next runs
+  start|stop|restart   all monitor services and timers (InfluxDB untouched)
+  logs [name]       follow logs; name = netcheck, netmon-api, ... (default: api)
+  run <check>       run one check right now: netcheck | net_advanced | speed_logger | multi_speed | modem_stats | sys_monitor | device_scan | weekly_report | monthly_report | dns_check | wifi_scan | pi_health | alerts | path_monitor | link_health | lan_speed | service_check | weather | daily_summary | selfcheck | review_digest | abuse_report
+  change add|list   record a change and see whether it helped: netmon change add "title" false_alerts[,...] [date]
+  share on|off|status  public read-only link to the Outage Summary via Tailscale Funnel (links are made on the Sharing page)
+  passwd            change the control-panel login password
+  backup            back up InfluxDB and settings now (also runs daily)
+  backup-setup T    send backups to another machine: netmon backup-setup user@host:/path
+  snooze <2h|90m|off>  mute notifications for a while (critical alerts still come through)
+  notify-setup [topic]  set up ntfy push alerts (makes a private topic name if you don't give one)
+  notify-test       send a test push notification
+  restore FILE      restore a backup into a new database (add --config to restore settings too)
+  evidence [days]   write an ISP evidence report (PDF) to data/evidence/
+  weather-set LAT LON  set this location's exact coordinates for the weather log; also takes a pasted map link (default: found from the public IP; 'weather-set clear' undoes it)
+  weather-report [days]  do outages line up with temperature, humidity or rain? (default: last 90 days)
+  modem-test [FILE] show what was read from the cable modem page (or from a saved .html page)
+  selfimprove CMD   the monitor fixes small problems itself, behind a fixed gate (OFF by default): on, off, status, run-now, log, resume, feature NAME on|off, proposals, approve ID, reject ID
+  remote CMD        the whole app from anywhere behind a sign-in: setup, on, off, signout, status
+  router-log [N]    what the router has sent, with the newest N lines (default 20)
+  verify FILE       check that a report PDF was really produced by this monitor and is unchanged
+  doctor            test every moving part and say what is wrong
+  config            edit netmon.conf, then restart
+  update [--check]  safe update: test the new version first, apply, verify, roll back if unhealthy
+  config-check      validate netmon.conf
+  uninstall         remove services (keeps your data)
+EOF
+}
+
+backup_setup() {
+  local target="$1" key="$APP_DIR/data/backup_key"
+  [[ "$target" == *:* && "$target" == *@* ]] || { echo "Usage: netmon backup-setup user@host:/path"; return 2; }
+  local host="${target%%:*}" path="${target#*:}"
+  mkdir -p "$APP_DIR/data"
+  [ -f "$key" ] || ssh-keygen -q -t ed25519 -N "" -C "pi-network-monitor@$(hostname)" -f "$key"
+  local sshopts=(-i "$key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10)
+  if ! ssh -o BatchMode=yes "${sshopts[@]}" "$host" true 2>/dev/null; then
+    echo "Authorizing the backup key on $host (you'll be asked for that machine's password once)..."
+    ssh-copy-id -i "$key.pub" -o StrictHostKeyChecking=accept-new "$host" || { echo "Could not authorize the key."; return 1; }
+  fi
+  ssh -o BatchMode=yes "${sshopts[@]}" "$host" "mkdir -p '$path' && command -v rsync >/dev/null" \
+    || { echo "Connected, but could not create $path or rsync is missing on $host (sudo apt install rsync)."; return 1; }
+  if grep -q '^BACKUP_TARGET=' "$APP_DIR/netmon.conf"; then sed -i "s|^BACKUP_TARGET=.*|BACKUP_TARGET=$target|" "$APP_DIR/netmon.conf"
+  else echo "BACKUP_TARGET=$target" >> "$APP_DIR/netmon.conf"; fi
+  echo "Remote backups enabled -> $target"; echo "Testing with a backup now..."; "$APP_DIR/scripts/backup.sh"
+}
+
+notify_setup() {
+  local topic="${1:-}"
+  [ -n "$topic" ] || topic="netmon-$("$PY" -c 'import secrets,string;print("".join(secrets.choice(string.ascii_lowercase+string.digits) for _ in range(18)))')"
+  for kv in "NTFY_SERVER=${NTFY_SERVER:-https://ntfy.sh}" "NTFY_TOPIC=$topic"; do
+    k="${kv%%=*}"; if grep -q "^$k=" "$APP_DIR/netmon.conf"; then sed -i "s|^$k=.*|$kv|" "$APP_DIR/netmon.conf"; else echo "$kv" >> "$APP_DIR/netmon.conf"; fi
+  done
+  echo "Topic: $topic   Server: ${NTFY_SERVER:-https://ntfy.sh}"
+  echo "On your iPhone: open ntfy -> + -> enter the topic above -> Subscribe."
+  echo "Anyone who knows the topic name can read and post to it, so keep it private."
+  echo "Sending a test notification..."; NETMON_NTFY_TOPIC="$topic" "$PY" "$APP_DIR/src/notify.py" test
+}
+
+restore_backup() {
+  local file="$1" cfg="$2"
+  [ -f "$file" ] || { echo "Usage: netmon restore data/backups/netmon-....tar.gz [--config]"; return 2; }
+  local dir; dir="$(mktemp -d "$APP_DIR/data/restore-XXXXXX")"; tar -xzf "$file" -C "$dir" || return 1
+  local newdb="${INFLUX_DB:-netmon}_restored"
+  influxd restore -portable -host "${INFLUX_BACKUP_HOST:-127.0.0.1:8088}" -db "${INFLUX_DB:-netmon}" -newdb "$newdb" "$dir/influx" || return 1
+  echo "History restored into database '$newdb' (your live '${INFLUX_DB:-netmon}' was not touched)."
+  echo "To make it the live data: stop collectors (netmon stop), then in InfluxDB run"
+  echo "  SELECT * INTO ${INFLUX_DB:-netmon}..:MEASUREMENT FROM $newdb..:MEASUREMENT GROUP BY *   (per measurement)"
+  echo "or set INFLUX_DB=$newdb in netmon.conf."
+  if [ "$cfg" = "--config" ]; then
+    cp -p "$dir"/config/netmon.conf "$APP_DIR/netmon.conf" && for f in mail_config.json api_credentials devices.json network_registry.json plan.json changes.json change_metrics.json selfcheck_history.json; do
+      [ -f "$dir/config/$f" ] && cp -p "$dir/config/$f" "$APP_DIR/data/$f"; done
+    cp -p "$dir"/config/systemd-user/*.timer "$HOME/.config/systemd/user/" 2>/dev/null; systemctl --user daemon-reload
+    echo "Settings, secrets and timers restored. Run: netmon restart"
+  else echo "Settings are in $dir/config (re-run with --config to restore them)."; fi
+}
+
+doctor() {
+  local bad=0
+  chk() { if eval "$2" >/dev/null 2>&1; then printf '  \033[32m✓\033[0m %s\n' "$1"; else printf '  \033[31m✗\033[0m %s   -> %s\n' "$1" "$3"; bad=1; fi; }
+  chk "InfluxDB answers"            "curl -fsS ${INFLUX_URL:-http://localhost:8086}/ping"            "sudo systemctl status influxdb"
+  chk "database '${INFLUX_DB:-netmon}' has data" "curl -fsS -G ${INFLUX_URL:-http://localhost:8086}/query --data-urlencode db=${INFLUX_DB:-netmon} --data-urlencode 'q=SELECT last(value) FROM network_up' | grep -q '\"values\"'" "wait a minute after install, then: netmon run netcheck"
+  chk "API answers"                 "curl -fsS http://localhost:${API_PORT:-5050}/report/status"     "netmon logs netmon-api"
+  chk "Web UI answers"              "curl -fsS http://localhost:${WEB_PORT:-8080}/index.html"        "netmon logs netmon-web"
+  chk "control-panel login exists"  "test -s $APP_DIR/data/api_credentials"                          "netmon passwd"
+  chk "timers active"               "systemctl --user is-active netcheck.timer sys_monitor.timer net_advanced.timer speed_logger.timer" "netmon restart"
+  chk "netmon.conf is valid"        "$PY $APP_DIR/src/configcheck.py"                                 "netmon config-check"
+  chk "no failed monitor services"  "test -z \"\$(systemctl --user --failed --no-legend)\"" "netmon status   (then: systemctl --user reset-failed)"
+  chk "linger enabled (survives logout/reboot)" "loginctl show-user $(id -un) | grep -q Linger=yes"  "sudo loginctl enable-linger $(id -un)"
+  chk "speedtest CLI present"       "test -x $APP_DIR/bin/speedtest || command -v speedtest"        "re-run ./install.sh"
+  chk "traceroute + dig present"    "command -v traceroute && command -v dig"                        "sudo apt install traceroute dnsutils"
+  [ $bad -eq 0 ] && echo "All good." || echo "Some checks failed."
+  return $bad
+}
+
+case "${1:-help}" in
+  status)
+    systemctl --user list-units --no-legend --no-pager "${ALL_UNITS[@]}" | sed 's/^/  /'
+    echo; systemctl --user list-timers --no-pager "${TIMERS[@]/%/.timer}" ;;
+  start|stop|restart)
+    for u in "${ALL_UNITS[@]}"; do systemctl --user "$1" "$u"; done; echo "$1: done" ;;
+  logs)
+    case "${2:-api}" in api) n=netmon-api;; web) n=netmon-web;; *) n="$2";; esac
+    journalctl --user -u "$n" -u "$n.service" -f -n 50 --no-pager 2>/dev/null || tail -f "$APP_DIR"/logs/"${2:-}"*.log ;;
+  run)
+    [ -n "${2:-}" ] || { usage; exit 2; }
+    n="$2"; [ "$n" = quality_score ] && n=quality
+    "$PY" "$APP_DIR/src/$n.py" "${@:3}" ;;
+  change)
+    "$PY" "$APP_DIR/src/changescore.py" "${@:2}" ;;
+  remote)
+    case "${2:-status}" in
+      setup|signout) exec "$PY" "$APP_DIR/src/gateway.py" "$2" ;;
+      *)             exec "$APP_DIR/scripts/tailscale-remote.sh" "${2:-status}" "${3:-}" ;;
+    esac ;;
+  selfimprove)
+    exec "$PY" "$APP_DIR/src/selfimprove.py" "${@:2}" ;;
+  share)
+    exec "$APP_DIR/scripts/tailscale-share.sh" "${2:-status}" "${3:-}" ;;
+  passwd)
+    read -rsp "New control-panel password: " p1; echo; read -rsp "Again: " p2; echo
+    [ "$p1" = "$p2" ] && [ -n "$p1" ] || { echo "Passwords differ or empty."; exit 1; }
+    "$PY" - "$APP_DIR/data/api_credentials" "$p1" <<'PYEOF'
+import os, sys
+from werkzeug.security import generate_password_hash
+path, pw = sys.argv[1:3]
+fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w") as f:
+    f.write("admin:" + generate_password_hash(pw))
+PYEOF
+    rm -f "$APP_DIR/data/initial_credentials.txt"; echo "Password updated." ;;
+  backup)           exec "$APP_DIR/scripts/backup.sh" ;;
+  backup-setup)     backup_setup "${2:-}" ;;
+  snooze)           "$PY" "$APP_DIR/src/snooze.py" "${2:-status}" ;;
+  notify-setup)     notify_setup "${2:-}" ;;
+  notify-test)      "$PY" "$APP_DIR/src/notify.py" test ;;
+  restore)          restore_backup "${2:-}" "${3:-}" ;;
+  evidence)         "$PY" "$APP_DIR/src/evidence.py" "${2:-30}" ;;
+  weather-set)      if [ "${2:-}" = clear ]; then "$PY" "$APP_DIR/src/weather.py" clear; else shift; "$PY" "$APP_DIR/src/weather.py" set "$@"; fi ;;
+  weather-report)   "$PY" "$APP_DIR/src/weather_report.py" ${2:+"$2"} ;;
+  modem-test)       "$PY" "$APP_DIR/src/modem_stats.py" ${2:+"$2"} ;;
+  verify)           "$PY" "$APP_DIR/src/ledger.py" verify "${2:?usage: netmon verify FILE.pdf}" ;;
+  router-log)       "$PY" "$APP_DIR/src/router_log.py" show ${2:+"$2"} ;;
+  doctor)           doctor ;;
+  config)           "${EDITOR:-nano}" "$APP_DIR/netmon.conf" && "$0" restart ;;
+  update)           exec "$APP_DIR/scripts/update.sh" "${2:-}" ;;
+  config-check)     "$PY" "$APP_DIR/src/configcheck.py" ;;
+  uninstall)        exec "$APP_DIR/uninstall.sh" ;;
+  *)                usage ;;
+esac

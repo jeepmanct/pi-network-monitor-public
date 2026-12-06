@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Settings</title>
+<style>
+    :root { color-scheme: light; --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #898781; --border: rgba(11,11,11,0.10); --good: #0ca30c; --critical: #d03b3b; --series-1: #2a78d6; }
+    @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --border: rgba(255,255,255,0.10); --critical: #e66767; --series-1: #3987e5; } }
+    :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --border: rgba(255,255,255,0.10); --critical: #e66767; --series-1: #3987e5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+    h1 { font-size: 1.35rem; margin: 0; } .subtitle { color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 1rem; }
+    a { color: var(--series-1); text-decoration: none; }
+    .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.1rem; margin-bottom: 1rem; scroll-margin-top: 0.6rem; }
+    .card h2 { font-size: 1.05rem; margin: 0 0 0.6rem; }
+    button { font: inherit; cursor: pointer; padding: 0.5rem 1rem; border-radius: 6px; border: 1px solid var(--border); background: var(--page); color: var(--text-primary); }
+    button.danger { color: var(--critical); }
+    button:disabled { opacity: 0.6; cursor: default; }
+    .ic { width: 1.05em; height: 1.05em; vertical-align: -0.15em; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .links { margin: 0; padding-left: 1.1rem; } .links li { margin: 0.3rem 0; }
+    pre { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 0.7rem 0.9rem; font-size: 0.78rem; white-space: pre-wrap; word-break: break-word; max-height: 40vh; overflow: auto; }
+    .spinner { width: 0.9em; height: 0.9em; border: 2px solid var(--border); border-top-color: var(--text-primary); border-radius: 50%; animation: spin 0.7s linear infinite; display: inline-block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .form-row { display: flex; gap: 0.75rem; margin-bottom: 0.75rem; }
+    .form-row > label {
+      flex: 1; display: flex; flex-direction: column; gap: 0.3rem;
+      font-size: 0.78rem; color: var(--text-secondary);
+    }
+    .form-row input[type="text"], .form-row input[type="password"],
+    .form-row input[type="email"], .form-row input[type="number"], .form-row select {
+      font: inherit; font-size: 0.9rem; padding: 0.45rem 0.6rem; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--page); color: var(--text-primary);
+      width: 100%;
+    }
+    .field-narrow { flex: 0 0 6rem; }
+    @media (max-width: 480px) {
+      .form-row { flex-direction: column; }
+      .field-narrow { flex: 1; }
+    }
+    .mail-help {
+      display: none; font-size: 0.78rem; color: var(--text-secondary); line-height: 1.45;
+      background: var(--page); border: 1px solid var(--border); border-radius: 6px;
+      padding: 0.6rem 0.75rem; margin: -0.35rem 0 0.9rem;
+    }
+    .checkbox-row {
+      display: flex !important; flex-direction: row !important; align-items: center;
+      gap: 0.5rem !important; font-size: 0.85rem !important; color: var(--text-primary) !important;
+      margin-bottom: 0.6rem;
+    }
+    .mail-status { font-size: 0.83rem; margin: 0.9rem 0; min-height: 1.2em; }
+    .mail-status.success { color: var(--good); }
+    .mail-status.error { color: var(--critical); }
+    .mail-actions { display: flex; justify-content: flex-end; gap: 0.6rem; }
+    .mail-actions button {
+      font: inherit; padding: 0.5rem 1rem; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--page); color: var(--text-primary); cursor: pointer;
+    }
+    .mail-actions button.primary { background: var(--good); color: white; border-color: transparent; }
+    .section-caption { font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.9rem; }
+    .interval-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+      padding: 0.6rem 0; border-bottom: 1px solid var(--border);
+    }
+    .interval-row:last-child { border-bottom: none; }
+    .interval-row .interval-label { font-size: 0.88rem; }
+    .interval-row .interval-hint { font-size: 0.72rem; color: var(--text-muted); margin-top: 0.1rem; }
+    .interval-row .interval-input-wrap { display: flex; align-items: center; gap: 0.4rem; flex: 0 0 auto; }
+    .interval-row input[type="number"], .interval-row input[type="text"] {
+      font: inherit; font-size: 0.9rem; padding: 0.4rem 0.5rem; border-radius: 6px; width: 5rem;
+      border: 1px solid var(--border); background: var(--page); color: var(--text-primary);
+    }
+    .interval-row input[type="text"] { width: 10rem; }
+    .interval-row .interval-unit { font-size: 0.8rem; color: var(--text-secondary); }
+</style>
+<script src="config.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<script src="auth.js"></script>
+<script src="icons.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <h1>Settings</h1><div class="subtitle">How the monitor looks and behaves, and the controls for the Pi it runs on.</div>
+
+  <section class="card" id="appearance">
+    <h2>Appearance</h2>
+    <div class="section-caption">Saved in this browser only.</div>
+    <div class="form-row">
+      <label>Theme <select id="themeSelect"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label>Clock <select id="timeSelect"><option value="auto">Automatic</option><option value="12">12-hour</option><option value="24">24-hour</option></select></label>
+      <label>Layout <select id="viewSelect"><option value="auto">Auto (follows the screen)</option><option value="desktop">PC</option><option value="mobile">Phone</option></select></label>
+    </div>
+  </section>
+
+  <section class="card" id="dashboard">
+    <h2>Dashboard</h2>
+    <div class="section-caption">Choose what the dashboard shows. The outage banner always appears when the internet is down. Saved in this browser.</div>
+    <div id="customList"></div>
+    <div class="mail-actions"><button type="button" id="showAll">Show everything</button></div>
+  </section>
+
+  <section class="card" id="checks">
+    <h2>How often checks run</h2>
+    <div class="section-caption">In seconds.</div>
+    <div id="intervalFields"><button type="button" id="loadIntervals">Sign in to change</button></div>
+    <div id="settingsStatus" class="mail-status"></div>
+    <div class="mail-actions"><button type="button" class="primary" id="saveIntervals" onclick="saveIntervalSettings()" hidden>Save</button></div>
+  </section>
+
+  <section class="card" id="mail">
+    <h2>Email</h2>
+    <div class="section-caption">Phone push, quiet hours and the weekly summary are on the <a href="alerts.html">Alerts</a> page.</div>
+        <div class="form-row">
+          <label>Email Provider
+            <select id="mailProvider" onchange="applyMailProvider()">
+              <option value="gmail">Gmail</option>
+              <option value="icloud">iCloud (Apple)</option>
+              <option value="outlook">Outlook / Office 365</option>
+              <option value="custom">Custom / Other</option>
+            </select>
+          </label>
+        </div>
+        <div id="mailProviderHelp" class="mail-help"></div>
+        <div class="form-row">
+          <label>SMTP Host <input type="text" id="mailHost" placeholder="smtp.gmail.com"></label>
+          <label class="field-narrow">Port <input type="number" id="mailPort" placeholder="587"></label>
+        </div>
+        <div class="form-row">
+          <label>SMTP Username <input type="text" id="mailUser" placeholder="you@example.com"></label>
+          <label>SMTP Password <input type="password" id="mailPass" placeholder="Password"></label>
+        </div>
+        <label class="checkbox-row"><input type="checkbox" id="mailTls" checked> Use TLS</label>
+        <div class="form-row">
+          <label>From Address <input type="email" id="mailFrom" placeholder="pi-monitor@example.com"></label>
+        </div>
+        <div class="form-row">
+          <label>Send Alerts To <input type="email" id="mailTo" placeholder="you@example.com"></label>
+        </div>
+        <label class="checkbox-row"><input type="checkbox" id="mailOutageEnabled"> Email me when there's been an outage</label>
+        <label class="checkbox-row"><input type="checkbox" id="mailDailyEnabled"> Email me a daily performance summary</label>
+        <label class="checkbox-row"><input type="checkbox" id="mailNewDeviceEnabled"> Email me when an unfamiliar device joins the network</label>
+        <label class="checkbox-row"><input type="checkbox" id="mailMonthlyEnabled"> Email me a monthly report (PDF) on the 1st</label>
+        <div id="mailStatus" class="mail-status"></div>
+        <div class="mail-actions" style="flex-wrap:wrap">
+          <button type="button" id="loadMail">Load saved settings</button>
+          <button type="button" id="sendReport">Send current report now</button>
+          <button type="button" onclick="sendTestMail()">Send Test Email</button>
+          <button type="button" class="primary" id="saveMail" onclick="saveMailSettings()" disabled title="Load the saved settings first, so they are not replaced by empty boxes">Save</button>
+        </div>
+  </section>
+
+  <section class="card" id="places">
+    <h2>Locations</h2>
+    <div>Network names, provider details, plan speed, cable modem and the weather location are set per network on the <a href="locations.html">Locations</a> page.</div>
+  </section>
+
+  <section class="card" id="pi">
+    <h2>This Pi</h2>
+    <div class="buttons">
+      <button type="button" id="cycleItem" style="display:none"><span data-i="plug"></span> Power-cycle router</button>
+      <button type="button" data-do="restart/all" data-ask="Restart all monitor services? The monitor will be unavailable for a few seconds."><span data-i="refresh"></span> Restart monitor services</button>
+      <button type="button" class="danger" data-do="reboot" data-ask="Are you sure you want to reboot the Pi?"><span data-i="refresh"></span> Reboot Pi</button>
+      <button type="button" class="danger" data-do="shutdown" data-ask="Are you sure you want to shut down the Pi?"><span data-i="power"></span> Shut down Pi</button>
+    </div>
+    <pre id="piOut" hidden></pre>
+  </section>
+
+  <section class="card" id="more">
+    <h2>Other pages and help</h2>
+    <ul class="links">
+      <li><a href="status.html">Family status page</a>: a plain "is the internet working?" page</li>
+      <li><a href="widget.html">iPhone widget</a>: set up the home-screen widget</li>
+      <li><a href="glance.html">At a Glance</a>: the small phone page</li>
+      <li><a href="sharing.html">Sharing</a>: read-only links for other people</li>
+      <li><a href="#" id="keys">Keyboard shortcuts</a> (or press <b>?</b> on any page)</li>
+    </ul>
+  </section>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function getAuthHeader(reprompt) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+const stored = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+const keep = (k, v, d) => { try { if (v === d) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
+
+// ---- appearance
+$('themeSelect').value = stored('theme', 'system');
+$('themeSelect').addEventListener('change', e => {
+  const v = e.target.value; keep('theme', v, 'system');
+  if (v === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', v);
+});
+$('timeSelect').value = stored('netmon_hour12', 'auto');
+$('timeSelect').addEventListener('change', e => { keep('netmon_hour12', e.target.value, 'auto'); location.reload(); });
+$('viewSelect').value = stored('netmon_view', 'auto');
+$('viewSelect').addEventListener('change', e => window.NAV && NAV.setView(e.target.value));
+document.addEventListener('nv-view', () => { $('viewSelect').value = NAV.view(); });
+
+// ---- which dashboard sections are shown
+const CARDS = [['conn', 'Connectivity bar'], ['strip', 'Status tiles'], ['attention', 'Needs attention'], ['recent', 'Recent activity'], ['graphs', 'Graphs']];
+const hiddenCards = () => { try { return JSON.parse(stored('netmon_hidden', '[]')); } catch (e) { return []; } };
+function drawCards() {
+  const h = hiddenCards();
+  $('customList').innerHTML = CARDS.map(([id, name]) => `<label class="checkbox-row"><input type="checkbox" data-card="${id}" ${h.includes(id) ? '' : 'checked'}> ${esc(name)}</label>`).join('');
+}
+$('customList').addEventListener('change', () => keep('netmon_hidden', JSON.stringify([...document.querySelectorAll('#customList input')].filter(x => !x.checked).map(x => x.dataset.card)), '[]'));
+$('showAll').addEventListener('click', () => { keep('netmon_hidden', '[]', '[]'); drawCards(); });
+drawCards();
+
+// ---- check intervals
+function setSettingsStatus(msg, isError) { const el = $('settingsStatus'); el.textContent = msg; el.className = 'mail-status ' + (isError ? 'error' : 'success'); }
+async function loadIntervals() {
+  try {
+    const resp = await authedFetch(`${API}/settings/intervals`);
+    if (!resp) return;
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const cfg = await resp.json();
+        const container = document.getElementById('intervalFields');
+        container.innerHTML = '';
+        for (const [key, meta] of Object.entries(cfg)) {
+          const row = document.createElement('div');
+          row.className = 'interval-row';
+          row.innerHTML = `
+            <div>
+              <div class="interval-label">${meta.label}</div>
+              <div class="interval-hint">minimum ${meta.min_seconds}s</div>
+            </div>
+            <div class="interval-input-wrap">
+              <input type="number" id="interval_${key}" min="${meta.min_seconds}" value="${meta.seconds ?? ''}">
+              <span class="interval-unit">seconds</span>
+            </div>
+          `;
+          container.appendChild(row);
+        }
+    $('saveIntervals').hidden = false;
+  } catch (err) { setSettingsStatus(`Failed to load settings: ${err}`, true); }
+}
+$('loadIntervals').addEventListener('click', loadIntervals);
+
+    async function saveIntervalSettings() {
+      const host = window.location.hostname;
+      const inputs = document.querySelectorAll('#intervalFields input[type="number"]');
+      const body = {};
+      for (const input of inputs) {
+        body[input.id.replace('interval_', '')] = parseInt(input.value, 10);
+      }
+      setSettingsStatus('Saving…');
+      try {
+        const resp = await authedFetch(`${window.location.protocol}//${host}:${window.NETMON.apiPort}/settings/intervals`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!resp) { setSettingsStatus('Cancelled.', true); return; }
+        const result = await resp.json();
+        const errKeys = Object.keys(result.errors || {});
+        if (errKeys.length) {
+          setSettingsStatus(errKeys.map(k => `${k}: ${result.errors[k]}`).join('; '), true);
+        } else {
+          setSettingsStatus('Settings saved and applied.');
+        }
+      } catch (err) {
+        setSettingsStatus(`Failed to save: ${err}`, true);
+      }
+    }
+
+    // Shared auth-with-retry fetch for the mail settings form (POST bodies,
+    // not a good fit for triggerAction's GET-and-spinner-focused flow above).
+    async function authedFetch(url, options, retrying) {
+      const auth = getAuthHeader(!!retrying);
+      if (!auth) return null; // user cancelled the credential prompt
+      const headers = { ...((options && options.headers) || {}), Authorization: auth };
+      const response = await fetch(url, { ...options, headers });
+      if (response.status === 401 && !retrying) {
+        sessionStorage.removeItem('monitor_api_creds');
+        return authedFetch(url, options, true);
+      }
+      return response;
+    }
+
+    function setMailStatus(msg, isError) {
+      const el = document.getElementById('mailStatus');
+      el.textContent = msg;
+      el.className = 'mail-status ' + (isError ? 'error' : 'success');
+    }
+
+    const MAIL_PROVIDERS = {
+      gmail: {
+        host: 'smtp.gmail.com', port: 587, tls: true,
+        help: "Use a Google App Password, not your normal Gmail password — Google blocks regular sign-ins for SMTP. Turn on 2-Step Verification, then generate one from your Google Account's Security settings, and use that as the SMTP Password below.",
+      },
+      icloud: {
+        host: 'smtp.mail.me.com', port: 587, tls: true,
+        help: "Use an app-specific password, not your Apple ID password. Generate one by signing in to your Apple ID account settings, under Sign-In and Security → App-Specific Passwords. SMTP Username is your full iCloud email address.",
+      },
+      outlook: {
+        host: 'smtp.office365.com', port: 587, tls: true,
+        help: "Use your normal Outlook/Microsoft account password, or an app password if you have two-factor authentication enabled (generate one from your Microsoft account's Security settings).",
+      },
+      custom: { host: '', port: 587, tls: true, help: '' },
+    };
+
+    function detectMailProvider(host) {
+      for (const [key, p] of Object.entries(MAIL_PROVIDERS)) {
+        if (key !== 'custom' && p.host === host) return key;
+      }
+      return 'custom';
+    }
+
+    function showMailProviderHelp(key) {
+      const helpEl = document.getElementById('mailProviderHelp');
+      const help = (MAIL_PROVIDERS[key] || {}).help || '';
+      helpEl.textContent = help;
+      helpEl.style.display = help ? 'block' : 'none';
+    }
+
+    // Dropdown onchange: fills in the known host/port/TLS for that provider.
+    // Not called on initial load (openMailSettings sets those fields from the
+    // saved config instead, and just calls showMailProviderHelp directly).
+    function applyMailProvider() {
+      const key = document.getElementById('mailProvider').value;
+      const p = MAIL_PROVIDERS[key];
+      if (key !== 'custom') {
+        document.getElementById('mailHost').value = p.host;
+        document.getElementById('mailPort').value = p.port;
+        document.getElementById('mailTls').checked = p.tls;
+      }
+      showMailProviderHelp(key);
+    }
+
+    async function loadMail() {
+      setMailStatus('');
+      const host = window.location.hostname;
+      try {
+        const resp = await authedFetch(`${window.location.protocol}//${host}:${window.NETMON.apiPort}/mail/settings`);
+        if (!resp) { setMailStatus('Sign in to see the saved mail settings.', true); return; }
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const cfg = await resp.json();
+        document.getElementById('mailHost').value = cfg.smtp_host || '';
+        document.getElementById('mailPort').value = cfg.smtp_port || 587;
+        document.getElementById('mailUser').value = cfg.smtp_user || '';
+        const passField = document.getElementById('mailPass');
+        passField.value = '';
+        passField.placeholder = cfg.smtp_password_set ? 'Leave blank to keep current password' : 'Password';
+        document.getElementById('mailTls').checked = cfg.use_tls !== false;
+        document.getElementById('mailFrom').value = cfg.from_address || '';
+        document.getElementById('mailTo').value = cfg.to_address || '';
+        document.getElementById('mailOutageEnabled').checked = !!cfg.outage_alerts_enabled;
+        document.getElementById('mailDailyEnabled').checked = !!cfg.daily_summary_enabled;
+        document.getElementById('mailNewDeviceEnabled').checked = !!cfg.new_device_alerts_enabled;
+        document.getElementById('mailMonthlyEnabled').checked = !!cfg.monthly_report_enabled;
+        const providerKey = detectMailProvider(cfg.smtp_host);
+        document.getElementById('mailProvider').value = providerKey;
+        showMailProviderHelp(providerKey);
+        document.getElementById('saveMail').disabled = false;        // only once the saved values are in the boxes
+      } catch (err) {
+        setMailStatus(`Failed to load settings: ${err}`, true);
+      }
+    }
+
+    function collectMailForm() {
+      return {
+        smtp_host: document.getElementById('mailHost').value.trim(),
+        smtp_port: parseInt(document.getElementById('mailPort').value, 10) || 587,
+        smtp_user: document.getElementById('mailUser').value.trim(),
+        smtp_password: document.getElementById('mailPass').value,
+        use_tls: document.getElementById('mailTls').checked,
+        from_address: document.getElementById('mailFrom').value.trim(),
+        to_address: document.getElementById('mailTo').value.trim(),
+        outage_alerts_enabled: document.getElementById('mailOutageEnabled').checked,
+        daily_summary_enabled: document.getElementById('mailDailyEnabled').checked,
+        new_device_alerts_enabled: document.getElementById('mailNewDeviceEnabled').checked,
+        monthly_report_enabled: document.getElementById('mailMonthlyEnabled').checked,
+      };
+    }
+
+    async function saveMailSettings() {
+      const host = window.location.hostname;
+      setMailStatus('Saving…');
+      try {
+        const resp = await authedFetch(`${window.location.protocol}//${host}:${window.NETMON.apiPort}/mail/settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(collectMailForm()),
+        });
+        if (!resp) { setMailStatus('Cancelled.', true); return; }
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const cfg = await resp.json();
+        const passField = document.getElementById('mailPass');
+        passField.value = '';
+        passField.placeholder = cfg.smtp_password_set ? 'Leave blank to keep current password' : 'Password';
+        setMailStatus('Settings saved.');
+      } catch (err) {
+        setMailStatus(`Failed to save: ${err}`, true);
+      }
+    }
+
+    async function sendTestMail() {
+      const host = window.location.hostname;
+      setMailStatus('Sending test email…');
+      try {
+        // Test whatever's currently in the form, not just what's saved --
+        // otherwise this tests stale/empty settings if Save hasn't been
+        // clicked yet, which is exactly what produced the confusing
+        // "missing SMTP host" error.
+        const resp = await authedFetch(`${window.location.protocol}//${host}:${window.NETMON.apiPort}/mail/test`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(collectMailForm()),
+        });
+        if (!resp) { setMailStatus('Cancelled.', true); return; }
+        const result = await resp.json();
+        if (!resp.ok || result.status === 'error') {
+          throw new Error(result.output || `HTTP ${resp.status}`);
+        }
+        setMailStatus(result.output || 'Test email sent.');
+      } catch (err) {
+        setMailStatus(`Failed to send test email: ${err}`, true);
+      }
+    }
+
+// ---- Pi controls
+function showOutput(text) { const p = $('piOut'); p.hidden = false; p.textContent = text; }
+async function piAction(path, options, btn) {
+  const label = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Running…';
+  try {
+    const r = await authedFetch(`${API}/${path}`, options);
+    if (!r) showOutput('Cancelled.');
+    else if (r.status === 401) showOutput('Authentication failed.');
+    else { const j = await r.json(); showOutput(j.output || JSON.stringify(j, null, 2)); }
+  } catch (e) { showOutput(String(e)); }
+  btn.disabled = false; btn.innerHTML = label;
+}
+document.querySelectorAll('[data-do]').forEach(b => b.addEventListener('click', () => { if (confirm(b.dataset.ask)) piAction(b.dataset.do, {}, b); }));
+$('cycleItem').addEventListener('click', e => {
+  if (confirm('Cut power to the router for a few seconds and switch it back on? The internet will be down for a couple of minutes.'))
+    piAction('recovery/cycle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) }, e.currentTarget);
+});
+$('sendReport').addEventListener('click', e => piAction('mail/send-report', {}, e.currentTarget).then(() => $('piOut').scrollIntoView({ block: 'nearest' })));
+$('keys').addEventListener('click', e => { e.preventDefault(); if (window.NAV) NAV.help(true); });
+document.querySelectorAll('[data-i]').forEach(el => { el.innerHTML = icon(el.dataset.i); });
+// With a saved sign-in (or on Tailscale) everything fills in by itself; otherwise nothing prompts until you ask.
+const signedIn = sessionStorage.getItem('monitor_api_creds');
+if (signedIn) {
+  loadIntervals(); loadMail();
+  fetch(`${API}/recovery`, { headers: { Authorization: 'Basic ' + signedIn } }).then(r => r.ok && r.json()).then(d => { if (d && d.configured) $('cycleItem').style.display = ''; }).catch(() => {});
+} else setMailStatus('Press "Load saved settings" to sign in and make changes.', false);
+$('loadMail').addEventListener('click', loadMail);
+if (location.hash) document.addEventListener('nav-ready', () => { const t = document.querySelector(location.hash); if (t) t.scrollIntoView(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+[Unit]
+Description=Pi Network Monitor: sign-in gateway to the whole app (127.0.0.1 only; exposed only if you run `netmon remote on`)
+After=network-online.target
+
+[Service]
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/gateway.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

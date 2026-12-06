@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: Wi-Fi airspace survey (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=3min
+OnUnitActiveSec=600s
+Unit=wifi_scan.service
+
+[Install]
+WantedBy=timers.target

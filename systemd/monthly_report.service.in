@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: monthly report email
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/monthly_report.py
+TimeoutStartSec=300

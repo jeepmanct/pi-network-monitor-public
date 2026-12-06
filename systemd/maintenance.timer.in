@@ -1,0 +1,10 @@
+[Unit]
+Description=Pi Network Monitor: weekly maintenance (timer)
+
+[Timer]
+OnCalendar=Sun *-*-* 03:00:00
+Persistent=true
+Unit=maintenance.service
+
+[Install]
+WantedBy=timers.target

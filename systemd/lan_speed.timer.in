@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: LAN speed test (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=5min
+OnUnitActiveSec=3600s
+Unit=lan_speed.service
+
+[Install]
+WantedBy=timers.target

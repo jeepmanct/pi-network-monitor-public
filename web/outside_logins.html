@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Outside Logins</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-1-wash: rgba(42,120,214,0.10); --good: #0ca30c; --warning: #c98a00; --critical: #d03b3b;
+    --warning-wash: rgba(201,138,0,0.12); --critical-wash: rgba(208,59,59,0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767;
+      --warning-wash: rgba(250,178,25,0.12); --critical-wash: rgba(230,103,103,0.12);
+    }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767; --warning-wash: rgba(250,178,25,0.12); --critical-wash: rgba(230,103,103,0.12); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } h2 { font-size: 1.05rem; margin: 0 0 0.6rem; }
+  .subtitle { color: var(--text-secondary); font-size: 0.85rem; }
+  a { color: var(--series-1); text-decoration: none; font-size: 0.9rem; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 1rem; }
+  select, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.7rem; cursor: pointer; }
+  button.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 1rem; margin-bottom: 1rem; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+  .kpi { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 0.7rem 0.9rem; }
+  .kpi .v { font-size: 1.5rem; font-weight: 650; font-variant-numeric: tabular-nums; } .kpi .l { color: var(--text-secondary); font-size: 0.78rem; }
+  .cause { border-top: 1px solid var(--gridline); padding: 0.8rem 0; } .cause:first-of-type { border-top: 0; padding-top: 0; }
+  .cause h3 { margin: 0 0 0.25rem; font-size: 0.98rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .pill { font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.55rem; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); }
+  .pill.high { background: var(--critical-wash); color: var(--critical); border-color: transparent; }
+  .pill.medium { background: var(--warning-wash); color: var(--warning); border-color: transparent; }
+  ul { margin: 0.25rem 0 0.4rem; padding-left: 1.2rem; } li { margin: 0.15rem 0; font-size: 0.9rem; }
+  .try { color: var(--text-secondary); font-size: 0.82rem; font-weight: 600; margin-top: 0.4rem; }
+  .day-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem; }
+  .day-head .date { font-weight: 650; } .day-head .stats { color: var(--text-secondary); font-size: 0.86rem; }
+  .strip { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; height: 34px; align-items: end; margin: 0.6rem 0 0.1rem; }
+  .strip div { background: var(--gridline); min-height: 3px; border-radius: 2px; } .strip div.on { background: var(--critical); }
+  .strip-l { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 0.7rem; }
+  details { border-top: 1px solid var(--gridline); padding: 0.5rem 0; } details:first-of-type { margin-top: 0.6rem; }
+  summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; font-size: 0.9rem; }
+  summary .t { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 4.6rem; } summary .d { min-width: 3.8rem; color: var(--text-secondary); }
+  .tag { font-size: 0.75rem; padding: 0.02rem 0.5rem; border-radius: 999px; background: var(--series-1-wash); color: var(--series-1); }
+  .tag.provider { background: var(--critical-wash); color: var(--critical); } .tag.route { background: var(--warning-wash); color: var(--warning); }
+  .ev { margin: 0.35rem 0 0 0.3rem; font-size: 0.85rem; color: var(--text-secondary); display: grid; grid-template-columns: 5.2rem 1fr; gap: 0.5rem; }
+  .ev b { color: var(--text-muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; padding-top: 0.1rem; }
+  .ai pre { white-space: pre-wrap; font: inherit; margin: 0.6rem 0 0; font-size: 0.92rem; }
+  .note { color: var(--text-muted); font-size: 0.78rem; margin-top: 0.5rem; }
+  .base { border-radius: 12px; padding: 0.7rem 1rem; margin-bottom: 1rem; border: 1px solid var(--border); background: var(--surface-1); font-size: 0.92rem; }
+  .base.worse { background: var(--critical-wash); border-color: transparent; } .base.better { background: var(--series-1-wash); border-color: transparent; }
+  code { overflow-wrap: anywhere; }
+  table.t { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.86rem; margin: 0.4rem 0; font-variant-numeric: tabular-nums; }
+  table.t th { text-align: left; color: var(--text-muted); font-weight: 600; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.2rem 0.4rem; }
+  table.t td { padding: 0.25rem 0.4rem; border-top: 1px solid var(--gridline); } table.t td.n, table.t th.n { text-align: right; width: 5.5rem; } table.t td:last-child:not(.n) { width: 100px; overflow: hidden; } table.t td:last-child:not(.n) .bar { max-width: 100%; box-sizing: border-box; }
+  @media (max-width: 560px) { table.t td.n, table.t th.n { width: 3.6rem; } table.t td:last-child:not(.n), table.t th:last-child:not(.n) { width: 15%; } table.t th { font-size: 0.66rem; letter-spacing: 0; } }
+  table.t tr.hot td { color: var(--critical); font-weight: 600; }
+  .bar { display: inline-block; height: 0.5rem; border-radius: 3px; background: var(--series-1); vertical-align: middle; min-width: 2px; }
+  pre.pack { white-space: pre-wrap; font: 0.82rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; max-height: 22rem; overflow: auto; margin: 0.6rem 0 0; }
+  input[type=text] { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.7rem; min-width: 12rem; }
+  .linkrow { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; justify-content: space-between; border-top: 1px solid var(--gridline); padding: 0.45rem 0; font-size: 0.88rem; }
+  .newlink { background: var(--series-1-wash); border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.6rem 0; word-break: break-all; font: 0.82rem ui-monospace, Menlo, monospace; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .ch-line { stroke: var(--series-1); fill: none; stroke-width: 1.5; stroke-linejoin: round; } .ch-dot { fill: var(--series-1); }
+  .ch-mark { fill: var(--critical); opacity: 0.45; } .ch-grid { stroke: var(--gridline); stroke-width: 1; }
+  .ch-txt { fill: var(--text-muted); font: 11px system-ui, sans-serif; } .ch-bar { fill: var(--series-1); }
+  a.btn { display: inline-block; font-size: 1rem; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.7rem; }
+  .asof button, .asof a.btn { font-size: 0.92rem; }
+  .asof { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 1rem; color: var(--text-secondary); font-size: 0.86rem; }
+  #msg { margin: 0.8rem 0; color: var(--text-secondary); } .err { color: var(--critical); }
+  .now { border-left: 6px solid var(--text-muted); } .now.up { border-left-color: var(--good); } .now.down { border-left-color: var(--critical); }
+  .now .v { font-size: 1.6rem; font-weight: 700; }
+  .blocks { display: flex; gap: 1px; height: 28px; margin: 0.7rem 0 0.15rem; } .blocks i { flex: 1; background: var(--gridline); }
+  .blocks i.up { background: var(--good); } .blocks i.loss { background: var(--warning); } .blocks i.down { background: var(--critical); }
+  .addr { overflow-wrap: anywhere; font: 600 1rem ui-monospace, Menlo, monospace; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; }
+  .facts { display: grid; grid-template-columns: 9rem 1fr; gap: 0.15rem 0.7rem; font-size: 0.86rem; margin: 0.5rem 0; }
+  .facts b { color: var(--text-muted); font-weight: 600; } .facts span { overflow-wrap: anywhere; }
+  .review { border: 1px solid var(--series-1); border-radius: 10px; padding: 0.8rem; margin-top: 0.7rem; }
+  .review pre, details pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 0.8rem/1.5 ui-monospace, Menlo, monospace; background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 0.7rem; max-height: 20rem; overflow: auto; }
+  .card > details > summary { display: list-item; }
+  @media (max-width: 560px) { .facts { grid-template-columns: 1fr; } .facts b { margin-top: 0.3rem; } }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Outside Logins</h1><div class="subtitle">Addresses on the internet that tried to sign in to your router, who provides them, and an email to that provider if you choose to send one.</div></div>
+    <a href="router_log.html#logins">Router Log</a>
+  </header>
+  <div class="toolbar">
+    <select id="days" aria-label="Time range"><option value="1">24 hours</option><option value="7" selected>7 days</option><option value="30">30 days</option></select>
+    <select id="where" aria-label="Location"><option value="current" selected>This location</option><option value="all">All locations</option></select>
+    <button type="button" id="refresh">Refresh</button>
+  </div>
+  <div class="card note" style="margin-top:0">
+    These lines come from the router's remote log, which is not protected: <b>a device inside your network can forge them</b>, including the address.
+    Read the evidence before reporting anyone. This list also cannot show that nobody got in. Looking up a provider sends the address to the public registry service rdap.org.
+  </div>
+  <div id="state" class="note"></div>
+  <div id="msg">Loading…</div>
+  <div id="list"></div>
+  <div id="history"></div>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+// everything shown here can come from the router log or a public registry: it is all escaped
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const AUTO_LOOKUPS = 15;                          // addresses looked up without being asked, the busiest first
+let data = null, run = 0;
+const reviews = new Map();                        // address -> the draft being read, or the result of sending it
+
+function authHeader(reprompt) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function api(path, body, retrying) {
+  const a = authHeader(!!retrying); if (!a) throw new Error('Sign-in cancelled');
+  const opts = { headers: { Authorization: a } };
+  if (body) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const r = await fetch(API + path, opts);
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return api(path, body, true); }
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(out.output || out.error || `HTTP ${r.status}`);
+  return out;
+}
+const query = () => `days=${document.getElementById('days').value}&network=${document.getElementById('where').value}`;
+const when = t => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' });
+const gap = s => s == null ? 'too few to say' : s < 120 ? `${s} seconds` : s < 7200 ? `${Math.round(s / 60)} minutes` : `${Math.round(s / 3600)} hours`;
+
+function reviewBox(ip) {
+  const v = reviews.get(ip);
+  if (!v) return '';
+  if (v.note) return `<div class="review ${v.bad ? 'err' : ''}">${esc(v.note)}</div>`;
+  const d = v.draft;
+  return `<div class="review"><div class="facts"><b>To</b><span>${esc(d.to)}</span><b>From</b><span>${esc(d.from || '(mail is not set up)')}</span><b>Subject</b><span>${esc(d.subject)}</span></div>
+    <pre>${esc(d.body)}</pre>
+    <div class="toolbar" style="margin:0"><button type="button" class="primary" data-act="send" ${data.mail_ready && !v.sending ? '' : 'disabled'}>${v.sending ? 'Sending…' : 'Send this email'}</button>
+    <button type="button" data-act="close">Cancel</button></div>
+    ${data.mail_ready ? '<div class="note">Nothing is sent until you press Send and confirm. The provider will see your From address.</div>' : '<div class="note">Set up outgoing mail on <a href="settings.html#mail">Settings</a> to send.</div>'}</div>`;
+}
+function card(r) {
+  const bad = r.failed + r.rejected;
+  const provider = r.looked_up ? esc(r.provider) : r.public ? 'not looked up yet' : 'no single provider';
+  const contact = r.looked_up ? esc(r.abuse_email || 'none published') : '–';
+  const action = r.can_report ? '<button type="button" class="primary" data-act="review">Review email</button>'
+    : (!r.looked_up && r.public ? '<button type="button" data-act="lookup">Look up provider</button>' : '');
+  return `<div class="card" data-ip="${esc(r.ip)}">
+    <div class="row"><span class="addr">${esc(r.ip)}</span>
+      <span>${r.let_in ? '<span class="pill high">may have signed in: check it was you</span>' : ''} ${r.brute_force ? '<span class="pill high">brute force likely</span>' : ''}</span></div>
+    <div class="facts">
+      <b>Provider</b><span>${provider}</span>
+      <b>Abuse contact</b><span>${contact}</span>
+      <b>Attempts</b><span>${r.failed} failed, ${r.rejected} rejected${r.other ? `, ${r.other} successful or unrecognised` : ''}; through ${esc(r.via.join(', '))}</span>
+      <b>First and latest</b><span>${esc(when(r.first))} – ${esc(when(r.last))}</span>
+      <b>Timing</b><span>${bad ? `at most ${r.peak} in ${data.brute.window_s / 60} minutes; usual gap ${esc(gap(r.usual_gap_s))}` : '–'}${r.brute_force ? ` · flagged: ${esc(r.brute_force)}` : ''}</span>
+      ${r.last_reported ? `<b>Reported</b><span>${esc(when(r.last_reported))}; again after ${esc(when(r.again_after))}</span>` : ''}
+    </div>
+    <details data-k="${esc(r.ip)}"><summary>Login lines (newest ${r.attempts.length})</summary><table class="t"><tr><th>Time</th><th>Through</th><th>Result</th></tr>
+      ${r.attempts.map(a => `<tr><td>${esc(when(a.t))}</td><td>${esc(a.via)}</td><td>${esc(a.outcome)}</td></tr>`).join('')}</table></details>
+    <div class="toolbar" style="margin:0.4rem 0 0">${action}${r.why_not ? `<span class="note" style="margin:0">${esc(r.why_not)}</span>` : ''}</div>
+    ${reviewBox(r.ip)}
+  </div>`;
+}
+function render() {
+  const open = new Set([...document.querySelectorAll('details[open]')].map(d => d.dataset.k));
+  document.getElementById('state').textContent = `Automatic reporting is ${data.automatic ? 'ON (set in netmon.conf)' : 'off'}. An address can be reported after ${data.min_attempts} failed or rejected attempts, and not again for ${data.cooldown_days} days. ` +
+    `“Brute force likely” means ${data.brute.in_window} or more attempts within ${data.brute.window_s / 60} minutes, or ${data.brute.total} or more in the period.`;
+  document.getElementById('msg').textContent = data.rows.length ? (data.addresses > data.rows.length ? `Showing ${data.rows.length} of ${data.addresses} addresses.` : '') : 'No login lines from outside addresses in this period.';
+  document.getElementById('list').innerHTML = data.rows.map(card).join('');
+  document.getElementById('history').innerHTML = '<div class="card"><h2>Reports sent</h2>' + (data.history.length ? data.history.map(h =>
+    `<details data-k="h${esc(h.t)}"><summary><span class="t">${esc(when(h.t))}</span> <span>${esc(h.ip)} → ${esc(h.to)}</span> <span class="tag ${h.result === 'sent' ? '' : 'provider'}">${esc(h.result)}</span> <span class="d">${esc(h.how)}</span></summary>
+      <div class="note">Subject: ${esc(h.subject)}${h.error ? ` · ${esc(h.error)}` : ''}</div><pre>${esc(h.body)}</pre></details>`).join('') : '<div class="note">Nothing has been sent.</div>') + '</div>';
+  document.querySelectorAll('details').forEach(d => { if (open.has(d.dataset.k)) d.open = true; });
+}
+async function load() {
+  const mine = ++run;
+  try {
+    const d = await api('/router-log/outside?' + query());
+    if (mine !== run) return;
+    data = d; render(); lookUps(mine);
+  } catch (e) { if (mine === run) document.getElementById('msg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+async function lookUps(mine) {
+  const wanted = data.rows.filter(r => !r.looked_up && r.public && !r.let_in && r.failed + r.rejected >= data.min_attempts).slice(0, AUTO_LOOKUPS);
+  let found = 0;
+  for (const r of wanted) {
+    if (mine !== run) return;
+    try { await api('/router-log/outside/lookup', { ip: r.ip }); found++; } catch (e) { /* the row keeps its button */ }
+  }
+  if (found && mine === run) { const d = await api('/router-log/outside?' + query()); if (mine === run) { data = d; render(); } }
+}
+document.getElementById('list').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const ip = b.closest('[data-ip]').dataset.ip, act = b.dataset.act;
+  try {
+    if (act === 'close') reviews.delete(ip);
+    else if (act === 'lookup') { b.disabled = true; await api('/router-log/outside/lookup', { ip }); return load(); }
+    else if (act === 'review') reviews.set(ip, { draft: await api(`/router-log/outside/draft?ip=${encodeURIComponent(ip)}&${query()}`), query: query() });
+    else if (act === 'send') {
+      const v = reviews.get(ip);
+      if (!v || !v.draft || v.sending || !confirm(`Send this email to ${v.draft.to} about ${ip}? It cannot be taken back.`)) return;
+      v.sending = true; render();
+      const out = await api('/router-log/outside/send?' + v.query, { ip, review: v.draft.review, confirm: true });
+      reviews.set(ip, out.result === 'sent' ? { note: `Sent to ${out.to}.` } : { bad: true, note: out.result === 'unconfirmed' ? `The email may or may not have gone: ${out.error}. It is recorded and counts toward the waiting period.` : `Not sent: ${out.error}` });
+      return load();
+    }
+    render();
+  } catch (err) { reviews.set(ip, { bad: true, note: err.message }); render(); }
+});
+function changed() { reviews.clear(); document.getElementById('msg').textContent = 'Loading…'; load(); }
+document.getElementById('days').addEventListener('change', changed);
+document.getElementById('where').addEventListener('change', changed);
+document.getElementById('refresh').addEventListener('click', load);
+window.nvRefresh = load;
+load();
+</script>
+</body>
+</html>

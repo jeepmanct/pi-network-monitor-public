@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Outage Summary</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-1-wash: rgba(42,120,214,0.10); --good: #0ca30c; --warning: #c98a00; --critical: #d03b3b;
+    --warning-wash: rgba(201,138,0,0.12); --critical-wash: rgba(208,59,59,0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767;
+      --warning-wash: rgba(250,178,25,0.12); --critical-wash: rgba(230,103,103,0.12);
+    }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --series-1: #3987e5; --series-1-wash: rgba(57,135,229,0.14); --warning: #fab219; --critical: #e66767; --warning-wash: rgba(250,178,25,0.12); --critical-wash: rgba(230,103,103,0.12); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } h2 { font-size: 1.05rem; margin: 0 0 0.6rem; }
+  .subtitle { color: var(--text-secondary); font-size: 0.85rem; }
+  a { color: var(--series-1); text-decoration: none; font-size: 0.9rem; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 1rem; }
+  select, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.7rem; cursor: pointer; }
+  button.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 1rem; margin-bottom: 1rem; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+  .kpi { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 0.7rem 0.9rem; }
+  .kpi .v { font-size: 1.5rem; font-weight: 650; font-variant-numeric: tabular-nums; } .kpi .l { color: var(--text-secondary); font-size: 0.78rem; }
+  .cause { border-top: 1px solid var(--gridline); padding: 0.8rem 0; } .cause:first-of-type { border-top: 0; padding-top: 0; }
+  .cause h3 { margin: 0 0 0.25rem; font-size: 0.98rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .pill { font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.55rem; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); }
+  .pill.high { background: var(--critical-wash); color: var(--critical); border-color: transparent; }
+  .pill.medium { background: var(--warning-wash); color: var(--warning); border-color: transparent; }
+  ul { margin: 0.25rem 0 0.4rem; padding-left: 1.2rem; } li { margin: 0.15rem 0; font-size: 0.9rem; }
+  .try { color: var(--text-secondary); font-size: 0.82rem; font-weight: 600; margin-top: 0.4rem; }
+  .day-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem; }
+  .day-head .date { font-weight: 650; } .day-head .stats { color: var(--text-secondary); font-size: 0.86rem; }
+  .strip { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; height: 34px; align-items: end; margin: 0.6rem 0 0.1rem; }
+  .strip div { background: var(--gridline); min-height: 3px; border-radius: 2px; } .strip div.on { background: var(--critical); }
+  .strip-l { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 0.7rem; }
+  details { border-top: 1px solid var(--gridline); padding: 0.5rem 0; } details:first-of-type { margin-top: 0.6rem; }
+  summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; font-size: 0.9rem; }
+  summary .t { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 4.6rem; } summary .d { min-width: 3.8rem; color: var(--text-secondary); }
+  .tag { font-size: 0.75rem; padding: 0.02rem 0.5rem; border-radius: 999px; background: var(--series-1-wash); color: var(--series-1); }
+  .tag.provider { background: var(--critical-wash); color: var(--critical); } .tag.route { background: var(--warning-wash); color: var(--warning); }
+  .ev { margin: 0.35rem 0 0 0.3rem; font-size: 0.85rem; color: var(--text-secondary); display: grid; grid-template-columns: 5.2rem 1fr; gap: 0.5rem; }
+  .ev b { color: var(--text-muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; padding-top: 0.1rem; }
+  .ai pre { white-space: pre-wrap; font: inherit; margin: 0.6rem 0 0; font-size: 0.92rem; }
+  .note { color: var(--text-muted); font-size: 0.78rem; margin-top: 0.5rem; }
+  .base { border-radius: 12px; padding: 0.7rem 1rem; margin-bottom: 1rem; border: 1px solid var(--border); background: var(--surface-1); font-size: 0.92rem; }
+  .base.worse { background: var(--critical-wash); border-color: transparent; } .base.better { background: var(--series-1-wash); border-color: transparent; }
+  code { overflow-wrap: anywhere; }
+  table.t { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.86rem; margin: 0.4rem 0; font-variant-numeric: tabular-nums; }
+  table.t th { text-align: left; color: var(--text-muted); font-weight: 600; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.2rem 0.4rem; }
+  table.t td { padding: 0.25rem 0.4rem; border-top: 1px solid var(--gridline); } table.t td.n, table.t th.n { text-align: right; width: 5.5rem; } table.t td:last-child:not(.n) { width: 100px; overflow: hidden; } table.t td:last-child:not(.n) .bar { max-width: 100%; box-sizing: border-box; }
+  @media (max-width: 560px) { table.t td.n, table.t th.n { width: 3.6rem; } table.t td:last-child:not(.n), table.t th:last-child:not(.n) { width: 15%; } table.t th { font-size: 0.66rem; letter-spacing: 0; } }
+  table.t tr.hot td { color: var(--critical); font-weight: 600; }
+  .bar { display: inline-block; height: 0.5rem; border-radius: 3px; background: var(--series-1); vertical-align: middle; min-width: 2px; }
+  pre.pack { white-space: pre-wrap; font: 0.82rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; max-height: 22rem; overflow: auto; margin: 0.6rem 0 0; }
+  input[type=text] { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.7rem; min-width: 12rem; }
+  .linkrow { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; justify-content: space-between; border-top: 1px solid var(--gridline); padding: 0.45rem 0; font-size: 0.88rem; }
+  .newlink { background: var(--series-1-wash); border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.6rem 0; word-break: break-all; font: 0.82rem ui-monospace, Menlo, monospace; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .ch-line { stroke: var(--series-1); fill: none; stroke-width: 1.5; stroke-linejoin: round; } .ch-dot { fill: var(--series-1); }
+  .ch-mark { fill: var(--critical); opacity: 0.45; } .ch-grid { stroke: var(--gridline); stroke-width: 1; }
+  .ch-txt { fill: var(--text-muted); font: 11px system-ui, sans-serif; } .ch-bar { fill: var(--series-1); }
+  a.btn { display: inline-block; font-size: 1rem; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.7rem; }
+  .asof button, .asof a.btn { font-size: 0.92rem; }
+  .asof { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 1rem; color: var(--text-secondary); font-size: 0.86rem; }
+  #msg { margin: 0.8rem 0; color: var(--text-secondary); } .err { color: var(--critical); }
+  .now { border-left: 6px solid var(--text-muted); } .now.up { border-left-color: var(--good); } .now.down { border-left-color: var(--critical); }
+  .now .v { font-size: 1.6rem; font-weight: 700; }
+  .blocks { display: flex; gap: 1px; height: 28px; margin: 0.7rem 0 0.15rem; } .blocks i { flex: 1; background: var(--gridline); }
+  .blocks i.up { background: var(--good); } .blocks i.loss { background: var(--warning); } .blocks i.down { background: var(--critical); }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Outage Summary</h1><div class="subtitle">Each day's outages, the evidence around them, and what is probably causing them.</div></div>
+    <span><a href="report.html">Report &amp; Export</a> &nbsp;·&nbsp; <a href="sharing.html">Share with someone</a></span>
+  </header>
+  <div id="live" hidden></div>
+  <div class="toolbar">
+    <select id="where"><option value="current" selected>This location</option><option value="all">All locations</option></select>
+    <select id="days"><option value="1">1 day (past 24 hours)</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option><option value="30">30 days</option></select>
+    <button id="pdfBtn" type="button">Save as PDF</button> <span id="pdfMsg" class="note"></span>
+  </div>
+  <iframe id="recoveryFrame" title="Recovery and power cuts, last 30 days" hidden style="width:100%;border:0;margin:0 0 1rem"></iframe>
+  <div id="msg">Loading…</div>
+  <div id="out"></div>
+</div>
+<script>
+const SHARE = window.SHARE_MODE === true;       // the public read-only copy: no sign-in, no controls, no links out
+if (!SHARE) { const f = document.getElementById('recoveryFrame'); f.src = 'graphs.html?embed=1&view=recovery&days=30'; f.hidden = false; }
+const API = SHARE ? '' : `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LABEL = { type: { diagnosis: 'Diagnosis', before: 'Before', own: 'Your gear', event: 'Nearby', weather: 'Weather' } };
+let data = null, aiState = null, openKeys = new Set();
+
+function authHeader(reprompt) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function api(path, opts, retrying) {
+  if (SHARE) { const r = await fetch(path, { cache: 'no-store' }); const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(r.status === 404 ? 'This link is not valid, has expired, or was revoked.' : (b.error || `HTTP ${r.status}`)); return b; }
+  const a = authHeader(!!retrying); if (!a) throw new Error('Sign-in cancelled');
+  const r = await fetch(API + path, { ...opts, headers: { ...(opts && opts.headers), Authorization: a } });
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return api(path, opts, true); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+  return body;
+}
+const span = s => s < 90 ? `${Math.round(s)} sec` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} hr`;
+const clock = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const dayName = d => new Date(d + 'T12:00:00').toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+const causeCounts = c => Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${v} ${LABELS[k] || k}`).join(', ');
+const LABELS = { provider: 'provider', route: 'one-route', router: 'router', no_link: 'Pi link', unknown: 'undiagnosed' };
+
+function renderCharts() {
+  if (!data.charts || !data.charts.length) return '';
+  return data.charts.map(c => `<div class="card"><h2>${esc(c.title)}</h2><div class="chart">${c.svg}</div><div class="note">${esc(c.note)}</div></div>`).join('');
+}
+function renderAsOf() {
+  if (!SHARE) return '';
+  const days = document.getElementById('days').value;
+  return `<div class="asof"><span>Snapshot as of <b>${new Date(data.generated).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</b></span>
+    <button onclick="load(true)">Refresh</button><a class="btn" href="${location.pathname.replace(/\/$/, '')}/report.pdf?days=${days}">Download PDF report</a></div>`;
+}
+function renderCauses() {
+  if (!data.causes.length) return '';
+  const cs = data.causes.map(c => `<div class="cause"><h3>${esc(c.title)} <span class="pill ${esc(c.confidence)}">${esc(c.confidence)} confidence</span></h3>
+    <ul>${c.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
+    ${c.try && c.try.length ? `<div class="try">What to try</div><ul>${c.try.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}</div>`).join('');
+  return `<div class="card"><h2>Likely causes</h2>${cs}
+    <div class="note">Worked out from patterns in your own data. These are correlations, not proof.</div></div>`;
+}
+function renderAI() {
+  const ai = data.ai || {}, a = aiState || ai.analysis;
+  let body;
+  if (SHARE) {
+    if (!a) return '';
+    body = `<pre>${esc(a.text)}</pre><div class="note">${esc(a.model)} · ${new Date(a.generated).toLocaleString()}. AI can be wrong: treat it as a second opinion.</div>`;
+  } else if (!ai.configured) {
+    body = `<div class="note" style="margin:0">Not set up. Add <code>ANTHROPIC_API_KEY=…</code> to <code>netmon.conf</code> and run <code>netmon restart</code> to enable it.
+      Only an anonymous digest is sent (times, durations and diagnoses; no IP addresses, device names or location), and only when you press the button.</div>`;
+  } else {
+    body = `<button class="primary" id="aiBtn" onclick="runAI(${a ? 'true' : 'false'})">${a ? 'Re-run analysis' : 'Analyse these outages with AI'}</button>
+      <span id="aiMsg" class="note"></span>
+      ${a ? `<pre>${esc(a.text)}</pre><div class="note">${esc(a.model)} · ${new Date(a.generated).toLocaleString()}${a.cached ? ' · saved result, no new request made' : ''}. AI can be wrong: treat it as a second opinion.</div>` : ''}`;
+  }
+  return `<div class="card ai"><h2>AI analysis</h2>${body}</div>`;
+}
+
+const one = s => `<div class="note" style="margin:0.3rem 0">${esc(s)}</div>`;
+function renderBaseline() {
+  const b = data.troubleshoot && data.troubleshoot.baseline;
+  if (!b || b.error || !b.message) return '';
+  return `<div class="base ${esc(b.state)}"><b>${{ learning: 'Learning your normal', worse: 'Worse than normal', better: 'Better than normal', normal: 'About normal' }[b.state] || ''}.</b> ${esc(b.message)}</div>`;
+}
+function bandRows(bands, enough) {
+  const mx = Math.max(...bands.map(b => Math.max(b.outages, b.expected)), 1);
+  return bands.map(b => `<tr class="${enough && b.p < 0.01 && b.outages > b.expected ? 'hot' : ''}"><td>${esc(b.label)}</td><td class="n">${b.hours_pct}%</td>
+    <td class="n">${b.outages}</td><td class="n">${b.expected}</td><td><span class="bar" style="width:${Math.round(100 * b.outages / mx)}%"></span></td></tr>`).join('');
+}
+function renderWeather() {
+  const w = data.troubleshoot && data.troubleshoot.weather;
+  if (!w) return '';
+  if (w.error) return `<div class="card"><h2>Weather</h2>${one(w.error)}</div>`;
+  const tbl = (name, bands) => `<table class="t"><tr><th>${esc(name)}</th><th class="n">Share of time</th><th class="n">Outages</th><th class="n">Expected</th><th></th></tr>${bandRows(bands, w.enough)}</table>`;
+  const same = w.same_hours ? tbl(`Temperature, only ${w.same_hours.label}`, w.same_hours.bands) + one(`Compares like with like: those hours hold ${w.same_hours.share}% of outages, so this rules out "it's just afternoon".`) : '';
+  return `<div class="card"><h2>Temperature, humidity and rain</h2>${w.findings.map(f => `<p style="margin:0.3rem 0;font-size:0.92rem">${esc(f)}</p>`).join('')}
+    ${w.factors.map(f => tbl(f.name, f.bands)).join('')}${same}
+    ${one(`${w.hours_logged} hours of weather logged. "Expected" is how many outages each band would get if outages ignored the weather. Outages come in bursts, so treat any pattern as a lead to check, not proof.`)}</div>`;
+}
+function renderCompare() {
+  const c = data.troubleshoot && data.troubleshoot.compare;
+  if (!c) return '';
+  if (c.error) return `<div class="card"><h2>Worst spell vs a quiet day</h2>${one(c.error)}</div>`;
+  if (!c.available) return `<div class="card"><h2>Worst spell vs a quiet day</h2>${c.window ? `<p style="margin:0.2rem 0;font-size:0.9rem">${esc(c.window)}</p>` : ''}${one(c.reason)}</div>`;
+  const f = (v, u) => v == null ? '–' : v + u;
+  const rows = c.rows.map(r => `<tr class="${r.worse ? 'hot' : ''}"><td>${esc(r.label)}</td><td class="n">${f(r.during, r.unit)}</td><td class="n">${f(r.quiet, r.unit)}</td></tr>`).join('');
+  const wx = c.weather ? `<tr><td>Weather</td><td class="n">${esc(c.weather.during)}</td><td class="n">${esc(c.weather.quiet)}</td></tr>` : '';
+  return `<div class="card"><h2>Worst spell vs a quiet day</h2><p style="margin:0.2rem 0;font-size:0.9rem">${esc(c.window)}, against the same hours on ${esc(dayName(c.quiet_day))}.</p>
+    <table class="t"><tr><th></th><th class="n">Worst spell</th><th class="n">Quiet day</th></tr>${rows}${wx}</table>${c.verdict ? `<p style="margin:0.3rem 0;font-size:0.92rem">${esc(c.verdict)}</p>` : ''}</div>`;
+}
+function renderModem() {
+  const m = data.troubleshoot && data.troubleshoot.modem;
+  if (!m) return '';
+  if (m.error) return `<div class="card"><h2>Modem signal levels</h2>${one(m.error)}</div>`;
+  const body = m.state === 'collecting'
+    ? `<ul>${m.findings.map(f => `<li>${esc(f)}</li>`).join('')}</ul>`
+    : `<p style="margin:0.2rem 0;font-size:0.9rem">${esc(m.message)}</p>`;
+  return `<div class="card"><h2>Modem signal levels ${m.state === 'collecting' ? (m.levels_bad ? '<span class="pill high">out of range</span>' : '<span class="pill">healthy</span>') : '<span class="pill medium">not recorded</span>'}</h2>${body}</div>`;
+}
+function renderPack() {
+  const t = data.troubleshoot && data.troubleshoot.provider_pack;
+  if (!t || t.error) return '';
+  return `<div class="card"><h2>Evidence to send your provider</h2>
+    <button onclick="copyPack(this)">Copy text</button> <button onclick="printPack()">Print / save as PDF</button>
+    <pre class="pack" id="pack">${esc(t)}</pre>${one('Times, counts and diagnoses only: no IP addresses, device names or location.')}</div>`;
+}
+async function copyPack(btn) {
+  const text = data.troubleshoot.provider_pack;
+  try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
+  catch { const r = document.createRange(); r.selectNodeContents(document.getElementById('pack')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); btn.textContent = 'Selected: press Ctrl+C'; }
+  setTimeout(() => btn.textContent = 'Copy text', 2500);
+}
+function printPack() {
+  const w = window.open('', '_blank');
+  if (!w) { alert('Allow pop-ups for this page to print.'); return; }
+  w.document.write(`<!doctype html><title>Internet outage report</title><pre style="font:14px/1.55 system-ui,sans-serif;white-space:pre-wrap;max-width:46rem;margin:2rem auto">${esc(data.troubleshoot.provider_pack)}</pre>`);
+  w.document.close(); w.focus(); w.print();
+}
+
+function renderDay(d) {
+  const max = Math.max(...d.by_hour, 1);
+  const strip = d.by_hour.map((n, h) => `<div class="${n ? 'on' : ''}" style="height:${n ? 18 + 82 * n / max : 0}%" title="${n} outage(s) at ${h}:00"></div>`).join('');
+  const rows = d.outages.slice().sort((a, b) => a.start_ts - b.start_ts).map(o => {
+    const k = o.start;
+    const measured = o.offline_seconds ? `<div class="ev"><b>Per second</b><span>${o.drop_lengths_estimated ? 'Corrected estimate, mostly an upper limit. ' : ''}Offline ${esc(span(o.offline_seconds))} in total, longest unbroken drop ${esc(span(o.longest_drop_seconds))}. Measured once a second, from a minute before the outage was noticed; the time above comes from once-a-minute checks.</span></div>` : '';
+    const ev = measured + o.evidence.map(e => `<div class="ev"><b>${esc(LABEL.type[e.type] || e.type)}</b><span>${esc(e.text)}</span></div>`).join('') || '<div class="ev"><b></b><span>No extra evidence recorded.</span></div>';
+    return `<details data-k="${esc(k)}" ${openKeys.has(k) ? 'open' : ''}><summary><span class="t">${clock(o.start)}</span><span class="d">${span(o.seconds)}</span><span class="tag ${esc(o.cause)}">${esc(o.cause_label)}</span></summary>${ev}</details>`;
+  }).join('');
+  return `<div class="card"><div class="day-head"><span class="date">${esc(dayName(d.date))}</span>
+    <span class="stats"><b>${d.count}</b> outage${d.count === 1 ? '' : 's'} · <b>${span(d.total_seconds)}</b> down · longest ${span(d.longest_seconds)}</span></div>
+    <div class="note" style="margin:0.2rem 0 0">${esc(causeCounts(d.causes))}</div>
+    <div class="strip">${strip}</div><div class="strip-l"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>11 PM</span></div>${rows}</div>`;
+}
+function render() {
+  const d = data;
+  const worst = d.day_list.reduce((m, x) => x.count > (m ? m.count : 0) ? x : m, null);
+  const kpis = `<div class="kpis">
+    <div class="kpi"><div class="v">${d.count}</div><div class="l">outages in ${d.days} days</div></div>
+    <div class="kpi"><div class="v">${span(d.total_seconds)}</div><div class="l">total time down</div></div>
+    <div class="kpi"><div class="v">${span(d.longest_seconds)}</div><div class="l">longest outage</div></div>
+    <div class="kpi"><div class="v">${worst ? worst.count : 0}</div><div class="l">${worst ? 'worst day (' + esc(new Date(worst.date + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' })) + ')' : 'worst day'}</div></div>
+    <div class="kpi"><div class="v">${d.quiet_days}</div><div class="l">quiet days</div></div></div>`;
+  const eps = d.episodes.length ? `<div class="card"><h2>Burst periods</h2><ul>${d.episodes.map(e => `<li>${new Date(e.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} – ${clock(e.end)}: <b>${e.count}</b> outages, ${span(e.total_seconds)} down</li>`).join('')}</ul></div>` : '';
+  if (SHARE && d.share) {
+    const sel = document.getElementById('days');
+    [...sel.options].forEach(o => { o.hidden = o.disabled = +o.value > d.share.max_days; });
+    if (d.share.expires) document.getElementById('msg').dataset.exp = new Date(d.share.expires * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' });
+  }
+  document.getElementById('msg').textContent = d.count ? '' : `No outages in the last ${d.days} days.`;
+  const welcome = SHARE && d.share && d.share.welcome ? `<div class="base">${esc(d.share.welcome)}</div>` : '';
+  const exp = SHARE && document.getElementById('msg').dataset.exp ? `<div class="note" style="text-align:center">Shared view · this link expires ${esc(document.getElementById('msg').dataset.exp)}</div>` : '';
+  const head = d.count ? welcome + renderAsOf() + renderBaseline() + kpis + renderCharts() + renderCauses() + renderAI() + renderCompare() + renderWeather() + renderModem() + eps + renderPack() : '';
+  document.getElementById('out').innerHTML = head + (d.count ? d.day_list.map(renderDay).join('') : '') + exp;
+}
+async function load(fresh) {
+  aiState = null;
+  try {
+    const net = document.getElementById('where').value;
+    data = SHARE ? await api(`${location.pathname.replace(/\/$/, '')}/data?days=${document.getElementById('days').value}${fresh === true ? '&fresh=1' : ''}`)
+                 : await api(`/outage-summary?days=${document.getElementById('days').value}&network=${net}`);
+    render();
+  } catch (e) { document.getElementById('msg').innerHTML = `<span class="${/cancel/i.test(e.message) ? '' : 'err'}">${esc(e.message)}</span>`; }
+}
+async function runAI(refresh) {
+  const btn = document.getElementById('aiBtn'), msg = document.getElementById('aiMsg');
+  btn.disabled = true; msg.textContent = ' Asking… this takes up to a minute.';
+  try {
+    aiState = await api('/outage-summary/ai', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ days: +document.getElementById('days').value, network: document.getElementById('where').value, refresh }) });
+    render();
+  } catch (e) { btn.disabled = false; msg.innerHTML = ` <span class="err">${esc(e.message)}</span>`; }
+}
+// The shared copy's live status. An old answer is never left on screen looking current.
+let liveSeen = null;
+function renderLive(d, lost) {
+  const at = t => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const state = lost || d.up === null ? '' : d.up ? 'up' : 'down';
+  const head = lost ? "Can't reach the monitor" : d.up === null ? 'No recent readings' : d.up ? 'Internet is up' : 'Internet is DOWN';
+  const detail = lost ? `Last answer at ${at(d.generated)}. The connection there may be down.`
+    : d.up === null ? (d.last_reading ? `Last reading ${new Date(d.last_reading * 1000).toLocaleString()}.` : 'Nothing has been recorded.')
+    : d.up ? (d.latency_ms === null ? '' : `${Math.round(d.latency_ms)} ms latency`)
+    : [d.down_since ? `for ${span(Math.max(0, d.generated - d.down_since))}` : '', d.cause || ''].filter(Boolean).join(' · ');
+  const history = lost ? '' : `<div class="blocks" role="img" aria-label="The last 24 hours in quarter hours">${d.strip.map(s => `<i class="${esc(s)}"></i>`).join('')}</div>
+    <div class="strip-l"><span>24 hours ago</span><span>now</span></div>
+    <div class="note">Green is up, amber is packet loss, red is a failed check, grey is nothing recorded.</div>`;
+  const charts = lost ? '' : d.charts.map(c => `<div class="card chart"><h2>${esc(c.title)}</h2>${c.svg}<div class="note">${esc(c.note)}</div></div>`).join('');
+  return `<div class="card now ${state}"><h2>Live status</h2><div class="v">${head}</div><div>${esc(detail)}</div>
+    ${lost ? '' : `<div>${d.outages_24h} outage${d.outages_24h === 1 ? '' : 's'} in the last 24 hours${d.outages_24h ? `, ${span(d.down_seconds_24h)} down` : ''}</div>`}
+    ${history}${lost ? '' : `<div class="note">As of ${at(d.generated)}. Updates every minute.</div>`}</div>${charts}`;
+}
+async function loadLive() {
+  const box = document.getElementById('live');
+  try {
+    const r = await fetch(`${location.pathname.replace(/\/$/, '')}/live`, { cache: 'no-store' });
+    if (r.status === 404 || r.status === 410) { box.hidden = true; box.innerHTML = ''; return; }   // not part of this link, or the link has ended
+    if (!r.ok) throw new Error(r.status);
+    liveSeen = await r.json();
+    box.innerHTML = renderLive(liveSeen, false);
+  } catch (e) {
+    box.innerHTML = liveSeen ? renderLive(liveSeen, true) : '<div class="card now"><h2>Live status</h2>Unavailable right now.</div>';
+  }
+  box.hidden = false;
+}
+if (SHARE) {
+  loadLive();
+  setInterval(() => { if (!document.hidden) loadLive(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadLive(); });
+}
+document.getElementById('out').addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.k; if (k) e.target.open ? openKeys.add(k) : openKeys.delete(k); }, true);
+if (SHARE) {
+  document.getElementById('where').style.display = 'none';
+  document.querySelector('header.top > span').style.display = 'none';
+  document.querySelector('.subtitle').textContent = 'A read-only view shared with you: outage times, durations and the evidence behind them.';
+}
+document.getElementById('pdfBtn').addEventListener('click', async () => {
+  const msg = document.getElementById('pdfMsg'), days = document.getElementById('days').value;
+  if (SHARE) { location.href = `${location.pathname.replace(/\/$/, '')}/report.pdf?days=${days}`; return; }
+  msg.textContent = 'Building PDF…';
+  try {
+    const net = document.getElementById('where').value;
+    let a = authHeader(false); if (!a) { msg.textContent = ''; return; }
+    const get = h => fetch(`${API}/outage-summary/report.pdf?days=${days}&network=${net}`, { headers: { Authorization: h } });
+    let r = await get(a);
+    if (r.status === 401) { sessionStorage.removeItem('monitor_api_creds'); a = authHeader(true); if (!a) { msg.textContent = ''; return; } r = await get(a); }
+    if (!r.ok) { let t = ''; try { t = (await r.json()).error; } catch (e) {} throw new Error(t || `HTTP ${r.status}`); }
+    const url = URL.createObjectURL(await r.blob());
+    const link = Object.assign(document.createElement('a'), { href: url, download: `outage-report-${new Date().toISOString().slice(0, 10)}-${days}d.pdf` });
+    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+    msg.textContent = 'Downloaded.';
+  } catch (e) { msg.textContent = 'Could not build the PDF: ' + e.message; }
+});
+document.getElementById('days').addEventListener('change', () => load());
+document.getElementById('where').addEventListener('change', () => load());
+load();
+</script>
+</body>
+</html>

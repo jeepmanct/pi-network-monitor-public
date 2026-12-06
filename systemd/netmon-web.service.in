@@ -1,0 +1,12 @@
+[Unit]
+Description=Pi Network Monitor: web UI
+After=network-online.target
+
+[Service]
+WorkingDirectory=@APP_DIR@/web
+ExecStart=@PYTHON@ @APP_DIR@/src/web_server.py @WEB_PORT@ @APP_DIR@/web
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

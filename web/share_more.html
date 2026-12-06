@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Drops, speeds and graphs</title>
+<style>
+  :root { color-scheme: light dark; --page: #f9f9f7; --card: #fcfcfb; --text: #0b0b0b; --muted: #6b6a66; --line: #e1e0d9; --series: #2a78d6; }
+  @media (prefers-color-scheme: dark) { :root { --page: #0d0d0d; --card: #1a1a19; --text: #fff; --muted: #a5a49d; --line: #2c2c2a; --series: #3987e5; } }
+  body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 1.2rem 1rem 3rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 .6rem; } h2 { font-size: 1rem; margin: 0 0 .3rem; }
+  a { color: var(--series); } select { font: inherit; padding: .3rem .6rem; border-radius: 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .8rem; margin-top: .8rem; }
+  .note { color: var(--muted); font-size: .82rem; }
+  svg { width: 100%; height: auto; display: block; } svg text { fill: var(--muted); font-size: 11px; }
+  table { width: 100%; border-collapse: collapse; font-size: .85rem; } th, td { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Drops, speeds and graphs</h1>
+  <p><a id="back">&larr; Outage report</a></p>
+  <select id="days"></select>
+  <div id="out"><p class="note">Loading…</p></div>
+</div>
+<script>
+const base = location.pathname.replace(/\/$/, '');
+document.getElementById('back').href = base.replace(/\/more$/, '/');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const when = t => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const span = s => s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${(s / 3600).toFixed(1)} h`;
+const W = Math.max(300, Math.min(760, window.innerWidth - 66)), H = 150, L = 70, B = 20;
+function frame(top, unit, inner, from, to) {
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${[0, .5, 1].map(f => { const y = H - B - f * (H - B - 8);
+    return `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L - 6}" y="${y + 4}" text-anchor="end">${+(top * f).toFixed(1)}${unit}</text>`; }).join('')}
+    ${inner}<text x="${L}" y="${H - 4}">${esc(from)}</text><text x="${W}" y="${H - 4}" text-anchor="end">${esc(to)}</text></svg>`;
+}
+function graph(title, unit, points, d) {
+  if (!points.length) return `<div class="card"><h2>${title}</h2><div class="note">No readings in this range.</div></div>`;
+  const top = Math.max(...points.map(p => p[1])) || 1, x = t => L + (W - L) * Math.max(0, t - d.from) / (d.generated - d.from), y = v => H - B - v / top * (H - B - 8);
+  let path = '', last = null;
+  for (const [t, v] of points) { path += `${last === null || t - last > d.step_s * 1.5 ? 'M' : 'L'}${x(t).toFixed(1)} ${y(v).toFixed(1)}h1`; last = t; }
+  return `<div class="card"><h2>${title}</h2>${frame(top, unit, `<path d="${path}" fill="none" stroke="var(--series)" stroke-width="1.6"/>`, when(d.from), when(d.generated))}</div>`;
+}
+function dropDays(d) {
+  const days = d.drops.daily;
+  if (!days.length) return '<div class="card"><h2>Short drops</h2><div class="note">None recorded in this range.</div></div>';
+  const top = Math.max(...days.map(x => x.seconds)) / 60 || 1, w = (W - L) / days.length;
+  const bars = days.map((x, i) => { const h = x.seconds / 60 / top * (H - B - 8);
+    return `<rect x="${L + i * w + 1}" y="${H - B - h}" width="${Math.max(1, w - 2)}" height="${h}" fill="var(--series)"><title>${esc(x.date)}: ${x.count} drops, ${span(x.seconds)}</title></rect>`; }).join('');
+  return `<div class="card"><h2>Time lost to drops, by day</h2>${frame(top, ' min', bars, days[0].date, days[days.length - 1].date)}
+    <div class="note">${d.drops.count} drops of 2 seconds or longer, ${span(d.drops.total_seconds)} in all. Days with none are not drawn.${d.drops.estimated ? ` ${d.drops.estimated === 1 ? '1 length is a corrected estimate' : d.drops.estimated + ' lengths are corrected estimates'}, mostly upper limits.` : ''}</div></div>
+    <div class="card"><h2>Longest drops</h2><table><tr><th>When</th><th>Length</th><th>Where the loss was seen</th></tr>${d.drops.longest.map(x =>
+      `<tr><td>${esc(when(x.t))}</td><td>${x.estimated ? 'about ' : ''}${span(x.seconds)}</td><td>${esc(x.where)}</td></tr>`).join('')}</table></div>`;
+}
+async function load() {
+  const out = document.getElementById('out');
+  try {
+    const r = await fetch(`${base}/data?days=${document.getElementById('days').value || 7}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status === 410 ? 'This link has expired.' : 'This view is unavailable right now.');
+    const d = await r.json(), sel = document.getElementById('days');
+    if (!sel.options.length) sel.innerHTML = d.choices.map(n => `<option value="${n}" ${n === d.days ? 'selected' : ''}>Last ${n} days</option>`).join('');
+    out.innerHTML = dropDays(d) + graph('Download speed', ' Mbps', d.graphs.download, d) + graph('Upload speed', ' Mbps', d.graphs.upload, d)
+      + graph('Latency', ' ms', d.graphs.latency, d) + graph('Packet loss', ' %', d.graphs.loss, d) + graph('Jitter', ' ms', d.graphs.jitter, d)
+      + `<p class="note">Read-only. Averages over ${Math.round(d.step_s / 60)}-minute steps. Made ${esc(when(d.generated))}.</p>`;
+  } catch (e) { out.innerHTML = `<p>${esc(e.message)}</p>`; }
+}
+document.getElementById('days').addEventListener('change', load);
+load();
+</script>
+</body>
+</html>

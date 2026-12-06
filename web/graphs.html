@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Graphs</title>
+<link rel="stylesheet" href="vendor/uPlot.min.css">
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10); --critical: #d03b3b;
+    --s1: #2a78d6; --s2: #e5742c; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #008a17; --s7: #6a4ce2; --s8: #e34948; --good: #0ca30c; --warning: #c98a00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --critical: #e66767; --s1: #3987e5; --s2: #e76624; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+    --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --critical: #e66767; --s1: #3987e5; --s2: #e76624; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 1500px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } .subtitle { color: var(--text-secondary); font-size: 0.85rem; }
+  a { color: var(--s1); text-decoration: none; font-size: 0.9rem; }
+  .tabs { display: flex; gap: 0.35rem; margin-bottom: 0.8rem; } .tabs a { padding: 0.3rem 0.9rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); color: var(--text-primary); }
+  .tabs a.on { border-color: var(--s1); color: var(--s1); font-weight: 600; } .embed .tabs { display: none; }
+  .also { font-size: 0.85rem; color: var(--text-secondary); margin: 1rem 0 0; } .embed .also { display: none; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-bottom: 1rem; }
+  select, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.7rem; }
+  button { cursor: pointer; } label { font-size: 0.85rem; color: var(--text-secondary); }
+  #charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 0 0.9rem; align-items: start; }
+  #charts h2 { grid-column: 1 / -1; font-size: 1.05rem; margin: 0.8rem 0 0.6rem; scroll-margin-top: 0.6rem; }
+  #jump { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; }
+  .note { color: var(--text-secondary); font-size: 0.8rem; margin: -0.2rem 0 0.4rem; }
+  summary { font-size: 0.8rem; color: var(--text-secondary); cursor: pointer; }
+  #tiles h2 { font-size: 1.05rem; margin: 0.8rem 0 0.5rem; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 10px; padding: 0.55rem 0.7rem; min-width: 0; }
+  .tile.good { border-left-color: var(--good); } .tile.warn { border-left-color: var(--warning); } .tile.bad { border-left-color: var(--critical); }
+  .tile .l, .tile .s { color: var(--text-secondary); font-size: 0.76rem; }
+  .tile .v { font-size: 1.35rem; font-weight: 650; overflow-wrap: anywhere; } .tile .v.long { font-size: 0.95rem; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.8rem 0.9rem; margin-bottom: 0.9rem; min-width: 0; }
+  .ctitle { font-weight: 600; font-size: 0.9rem; margin-bottom: 0.4rem; }
+  .uplot { font-family: inherit; } .u-legend { font-size: 0.8rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  table { border-collapse: collapse; font-size: 0.8rem; margin-top: 0.4rem; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 0.2rem 0.5rem; border-top: 1px solid var(--gridline); } th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 600; }
+  .embed { background: transparent; } .embed .wrap { padding: 0 20px 1rem; } .embed header.top, .embed #days { display: none; }
+  .small .embed .wrap { padding: 0; } .small .toolbar, .small #jump, .small #msg:empty { display: none; }
+  #msg:empty { display: none; }
+  body.embed { display: flow-root; } .embed #tiles { margin-bottom: 0.9rem; }      /* flow-root: the frame is sized to the body, margins included */
+  #msg { margin: 0.8rem 0; color: var(--text-secondary); } .empty { color: var(--text-secondary); font-size: 0.85rem; } .err { color: var(--critical); }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="icons.js"></script>
+<script src="vendor/uPlot.iife.min.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Graphs</h1><div class="subtitle" id="sub">Drag across a graph to zoom, double-click to zoom out. The key under a graph shows the latest readings, or the values where you point. Red marks along the bottom of a graph are logged outages.</div></div>
+  </header>
+  <nav class="tabs" aria-label="Graphs views"><a href="graphs.html" id="tabGraphs">Graphs</a><a href="graphs.html?view=tiles" id="tabNow">Current values</a></nav>
+  <div class="toolbar">
+    <select id="days" aria-label="Time range"><option value="0.25">6 hours</option><option value="1" selected>24 hours</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
+    <select id="where" aria-label="Location"><option value="current" selected>This location</option><option value="all">All locations</option></select>
+    <button id="refresh">Refresh</button>
+    <label><input type="checkbox" id="marks" checked> Mark outages</label>
+  </div>
+  <nav id="jump" aria-label="Sections"></nav>
+  <div id="msg">Loading…</div>
+  <div id="tiles"></div>
+  <div id="charts"></div>
+  <p class="also" id="also" hidden>Also: <a href="alerts.html">Alerts</a> · <a href="devices.html">Devices</a> · <a href="outage_summary.html">Outage Summary</a> · <a href="health.html">Monitor Health</a> · <a href="patterns.html#weather">Weather and outages</a></p>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const $ = id => document.getElementById(id);
+let latest = null, plots = [], zoomed = false, request = 0;
+// ?embed=1: shown inside the dashboard, which picks the range (days, or from/to for a zoom) and the theme.
+const params = new URLSearchParams(location.search), embedded = params.has('embed') && window.parent !== window;
+const view = params.get('view') || 'graphs', small = !['graphs', 'main'].includes(view);   // small: a few items inside another page
+const fixed = params.has('from') ? [+params.get('from'), +params.get('to')] : null;
+function followTheme() {
+  let theme = null;
+  try { theme = embedded ? parent.document.documentElement.getAttribute('data-theme') : localStorage.getItem('theme'); } catch (e) {}
+  if (theme === 'dark' || theme === 'light') document.documentElement.setAttribute('data-theme', theme);
+  else document.documentElement.removeAttribute('data-theme');
+}
+
+function drawOutages(u) {
+  if (!$('marks').checked) return;
+  const { ctx, bbox } = u, h = 6 * devicePixelRatio, min = 2 * devicePixelRatio;
+  ctx.save(); ctx.fillStyle = css('--critical');
+  for (const [from, to] of latest.outages) {
+    if (to < u.scales.x.min || from > u.scales.x.max) continue;
+    const a = Math.max(bbox.left, u.valToPos(from, 'x', true)), b = Math.min(bbox.left + bbox.width, u.valToPos(to, 'x', true));
+    ctx.fillRect(a, bbox.top + bbox.height - h, Math.max(min, b - a), h);
+  }
+  ctx.restore();
+}
+
+const isDown = x => x != null && x < 1;
+const open = new Set();      // tables the reader has opened stay open across refreshes
+
+function table(p) {
+  const step = p.step < 3600 ? `${Math.round(p.step / 60)} min` : `${(p.step / 3600).toFixed(1)} h`;
+  const state = p.kind === 'state';
+  const head = state ? ['Check', 'Steps with data', 'Steps down'] : [`${p.unit}, ${step} ${p.how}`, 'Lowest', 'Average', 'Highest'];
+  const rows = p.series.map(s => {
+    const v = s.v.filter(x => x != null);
+    const cells = state ? [v.length, v.filter(isDown).length]
+      : v.length ? [Math.min(...v), v.reduce((a, b) => a + b, 0) / v.length, Math.max(...v)].map(x => x.toFixed(1)) : ['–', '–', '–'];
+    return `<tr><td>${esc(s.name)}</td>${cells.map(x => `<td>${x}</td>`).join('')}</tr>`;
+  }).join('');
+  return `<details data-id="${esc(p.id)}"${open.has(p.id) ? ' open' : ''}><summary>Table (${step} steps)</summary><table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></details>`;
+}
+
+// Up/down strips: one row per check, green when up, red when down, blank where nothing was recorded.
+function drawStates(p) {
+  return u => {
+    const { ctx, bbox } = u, row = bbox.height / p.series.length, min = 2 * devicePixelRatio;
+    const green = css('--good'), red = css('--critical');
+    ctx.save(); ctx.beginPath(); ctx.rect(bbox.left, bbox.top, bbox.width, bbox.height); ctx.clip();
+    for (const down of [false, true]) {                      // red last, so a short failure is never painted over
+      ctx.fillStyle = down ? red : green;
+      p.series.forEach((s, i) => s.v.forEach((v, j) => {
+        if (v == null || isDown(v) !== down) return;
+        const a = u.valToPos(p.t[j], 'x', true), b = u.valToPos(p.t[j] + p.step, 'x', true);
+        ctx.fillRect(a, bbox.top + i * row + row * 0.15, Math.max(down ? min : 1, b - a + 0.5), row * 0.7);
+      }));
+    }
+    ctx.restore();
+  };
+}
+
+// What the key shows while nothing is pointed at: each line's newest reading, with its time if that is not recent.
+const stamp = uPlot.fmtDate('{YYYY}-{MM}-{DD} {h}:{mm}{aa}'), shortStamp = uPlot.fmtDate('{MMM} {D} {h}:{mm}{aa}');
+function legendValue(p, s) {
+  let last = s.v.length - 1;
+  while (last >= 0 && s.v[last] == null) last--;
+  const text = v => v == null ? '–' : p.kind === 'state' ? (isDown(v) ? 'Down' : 'Up') : `${v} ${p.unit}`;
+  const old = last >= 0 && latest.to - p.t[last] > Math.max(3 * p.step, 900);
+  return (u, v, i, idx) => idx != null ? text(v) : text(s.v[last]) + (old ? ` (${shortStamp(new Date(p.t[last] * 1000))})` : '');
+}
+
+function options(p, width) {
+  const axis = { stroke: css('--text-muted'), grid: { stroke: css('--gridline'), width: 1 }, ticks: { stroke: css('--gridline') } };
+  const state = p.kind === 'state', n = p.series.length;
+  const paths = state ? () => null : p.kind === 'bars' ? uPlot.paths.bars({ size: [0.8, 12, 2] }) : p.kind === 'step' ? uPlot.paths.stepped({ align: 1 }) : undefined;
+  const y = state ? { ...axis, size: 110, grid: { show: false }, splits: () => p.series.map((s, i) => n - i - 0.5), values: () => p.series.map(s => s.name) } : { ...axis, size: 52 };
+  const scales = { x: { range: (u, min, max) => min == null || (min <= p.t[0] && max >= p.t[p.t.length - 1]) ? fixed || [latest.from, latest.to] : [min, max] } };
+  if (state) scales.y = { range: () => [0, n] };
+  if (p.kind === 'bars') scales.y = { range: (u, min, max) => [0, max > 0 ? max * 1.1 : 1] };
+  return {
+    width, height: state ? 130 : 190, scales,
+    cursor: { sync: { key: 'netmon' }, y: !state, points: { show: !state, size: 8 } },
+    axes: [axis, y],
+    series: [{ label: 'Time', value: (u, t, i, idx) => idx == null || t == null ? 'latest readings' : stamp(new Date(t * 1000)) }, ...p.series.map((s, i) => ({ label: s.name, stroke: css(state ? '--text-muted' : `--s${i + 1}`), width: 2, paths,
+      fill: p.kind === 'bars' ? css(`--s${i + 1}`) : undefined, points: state ? { show: false } : p.kind === 'bars' ? { show: false } : { size: 5 },
+      value: legendValue(p, s) }))],
+    hooks: { draw: [state ? drawStates(p) : drawOutages], setSelect: [u => { if (u.select.width > 0) zoomed = true; }] },
+  };
+}
+
+const STATES = { good: '✓ Good', warn: '! Watch', bad: '✕ Problem' };     // words and marks, so colour is never the only signal
+
+function renderTiles() {
+  const list = latest.tiles || [];
+  $('tiles').innerHTML = [...new Set(list.map(t => t.group))].map(g => `<h2>${esc(g)}</h2><div class="tiles">` +
+    list.filter(t => t.group === g).map(t => `<div class="tile ${esc(t.state || '')}"><div class="l">${esc(t.label)}</div>` +
+      `<div class="v${String(t.value).length > 10 ? ' long' : ''}">${esc(t.value)}</div>` +
+      `<div class="s">${esc([STATES[t.state], t.note].filter(Boolean).join(' · '))}</div></div>`).join('') + '</div>').join('');
+}
+
+function render() {
+  plots.forEach(u => u.destroy()); plots = []; zoomed = false;
+  const charts = $('charts'), scroll = window.scrollY;
+  charts.style.minHeight = `${charts.offsetHeight}px`;          // keeps the reader's place while everything is redrawn
+  charts.innerHTML = '';
+  const sections = [...new Set(latest.panels.map(p => p.section))];
+  const anchor = s => 'sec-' + s.toLowerCase().replace(/[^a-z]+/g, '-');
+  const headed = view === 'graphs';
+  $('jump').innerHTML = !headed ? '' : sections.map(s => `<a href="#${anchor(s)}">${esc(s)}</a>`).join('');
+  let section = null;
+  for (const p of latest.panels) {
+    if (headed && p.section !== section) { section = p.section; charts.insertAdjacentHTML('beforeend', `<h2 id="${anchor(section)}">${esc(section)}</h2>`); }
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = `<div class="ctitle">${esc(p.title)}${p.unit ? ` (${esc(p.unit)})` : ''}</div>${p.note ? `<div class="note">${esc(p.note)}</div>` : ''}<div class="plot"></div>`;
+    charts.appendChild(card);
+    const box = card.querySelector('.plot');
+    if (!p.series.some(s => s.v.some(x => x != null))) { box.innerHTML = '<div class="empty">No readings in this period.</div>'; continue; }
+    const u = new uPlot(options(p, box.clientWidth || 460), [p.t, ...p.series.map(s => s.v)], box);
+    u.over.addEventListener('dblclick', () => { zoomed = false; });
+    card.insertAdjacentHTML('beforeend', table(p));
+    const d = card.querySelector('details');
+    d.addEventListener('toggle', () => d.open ? open.add(p.id) : open.delete(p.id));
+    plots.push(u);
+  }
+  charts.style.minHeight = '';
+  window.scrollTo(0, scroll);
+}
+
+const days = () => embedded ? +params.get('days') || 1 : $('days').value;
+
+async function load(quiet) {
+  const mine = ++request;
+  if (!quiet) $('msg').textContent = 'Loading…';
+  try {
+    const creds = sessionStorage.getItem('monitor_api_creds');      // a saved login shows the address tiles; never prompts
+    const r = await fetch(`${API}/graphs/data?view=${encodeURIComponent(view)}&days=${days()}&network=${$('where').value}`, creds ? { headers: { Authorization: `Basic ${creds}` } } : {});
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json();
+    if (mine !== request) return;                            // a newer choice was made
+    if (quiet && zoomed) { latest.tiles = d.tiles; renderTiles(); return; }   // leave a zoomed graph alone
+    latest = d; $('msg').textContent = ''; renderTiles(); render();
+  } catch (e) {
+    if (mine === request) $('msg').innerHTML = `<span class="err">Could not load: ${esc(e.message)}</span>`;
+  }
+}
+
+['days', 'where'].forEach(id => $(id).addEventListener('change', () => load()));
+$('refresh').addEventListener('click', () => load());
+$('marks').addEventListener('change', () => plots.forEach(u => u.redraw()));
+// Graphs follow their cards' width, which also changes without the window changing (the sidebar arriving, the layout switch).
+const fit = () => plots.forEach(u => { const w = u.root.parentElement.clientWidth; if (w && w !== u.width) u.setSize({ width: w, height: u.height }); });
+window.addEventListener('resize', fit);
+new ResizeObserver(() => requestAnimationFrame(fit)).observe($('charts'));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => latest && render());
+new MutationObserver(() => latest && render()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+setInterval(() => { if (!document.hidden) load(true); }, 60000);
+if (embedded) {
+  document.documentElement.classList.add('embed'); document.body.classList.add('embed');
+  if (small) document.documentElement.classList.add('small');
+  new ResizeObserver(() => { if (frameElement) frameElement.style.height = document.body.offsetHeight + 'px'; }).observe(document.body);
+  try { new MutationObserver(followTheme).observe(parent.document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); }
+  catch (e) {}                                       // a page opened from a file may not look into its parent
+}
+if (!embedded) {
+  const values = view === 'tiles';
+  $(values ? 'tabNow' : 'tabGraphs').classList.add('on');
+  $(values ? 'tabNow' : 'tabGraphs').setAttribute('aria-current', 'page');
+  if (values) {
+    $('sub').textContent = 'Every single-value reading in one place. Newest reading in the chosen range; "Last 30 days" is always 30 days.';
+    $('marks').parentElement.hidden = true; $('also').hidden = false;
+  }
+}
+window.nvRefresh = () => load();
+followTheme();
+load();
+</script>
+</body>
+</html>

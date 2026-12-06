@@ -1,0 +1,8 @@
+[Unit]
+Description=Pi Network Monitor: alert checks
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/alerts.py

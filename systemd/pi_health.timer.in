@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: Pi health (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=1min
+OnUnitActiveSec=120s
+Unit=pi_health.service
+
+[Install]
+WantedBy=timers.target

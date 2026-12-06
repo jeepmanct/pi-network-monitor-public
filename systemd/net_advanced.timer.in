@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: DNS, jitter, traceroute, HTTP checks (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=1min
+OnUnitActiveSec=300s
+Unit=net_advanced.service
+
+[Install]
+WantedBy=timers.target

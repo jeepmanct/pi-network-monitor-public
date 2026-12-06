@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: DNS resolver comparison (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=2min
+OnUnitActiveSec=300s
+Unit=dns_check.service
+
+[Install]
+WantedBy=timers.target

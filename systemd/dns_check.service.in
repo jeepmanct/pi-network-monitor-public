@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: DNS resolver comparison
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/dns_check.py
+TimeoutStartSec=90

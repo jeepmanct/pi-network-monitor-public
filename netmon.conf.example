@@ -1,0 +1,125 @@
+# Pi Network Monitor settings. install.sh copies this to netmon.conf on first
+# run. Plain KEY=VALUE lines only (this file is read by both
+# Python and bash). Apply changes with:  netmon restart
+# Any value can also be overridden with an environment variable NETMON_<KEY>.
+
+# --- InfluxDB 1.x -----------------------------------------------------------
+INFLUX_URL=http://localhost:8086
+INFLUX_DB=netmon
+
+# --- Ports of the web UI and its API ---------------------------------------
+WEB_PORT=8080
+API_PORT=5050
+
+# --- What to monitor --------------------------------------------------------
+# Host pinged every minute to decide whether the internet is up.
+PING_TARGET=8.8.8.8
+# Interface used for the router bandwidth graph. Blank = auto-detect the
+# interface that carries the default route (eth0, wlan0, ...).
+NET_IFACE=
+
+# DNS servers to compare (router and system = whatever you are using now).
+DNS_RESOLVERS=router,system,1.1.1.1,8.8.8.8,9.9.9.9
+
+# Speeds you pay for, in Mbps (0 = unknown). Lets the Insights page show how
+# much of your plan you actually get. Can also be set on the Locations page.
+PLAN_DOWN_MBPS=0
+PLAN_UP_MBPS=0
+
+# --- Push notifications (ntfy app) ----------------------------------------
+# Set up with:  netmon notify-setup   (it generates a private topic name)
+NTFY_SERVER=https://ntfy.sh
+NTFY_TOPIC=
+# Events to push: outage, new_device
+NTFY_EVENTS=outage,new_device
+
+# --- Router log (optional) --------------------------------------------------
+# Set the router's "Remote Log Server" to this Pi's address, port 5514. Only lines from the router are kept,
+# in data/router_log. See them with:  netmon router-log
+# ROUTERLOG_PORT=5514
+# ROUTERLOG_MAX_MB=50
+# ROUTERLOG_KEEP_DAYS=30
+# ROUTERLOG_FROM=            # blank = the default gateway
+
+# --- Abuse reporting (optional, needs the router log above) ----------------
+# The Outside Logins page lets you read and send such a report by hand; the settings below are for sending
+# them automatically. ABUSE_MIN_ATTEMPTS and ABUSE_COOLDOWN_DAYS apply to both.
+# When an outside address makes repeated failed/rejected login attempts against your router (seen in the
+# router log above), email that network's published abuse contact with the evidence (timestamps, outcomes),
+# using the mail account configured on the Settings page. Off by default: once turned on, mail goes out
+# automatically, with no review step, the moment an address crosses ABUSE_MIN_ATTEMPTS. See:
+# netmon run abuse_report --dry-run   (preview without sending or recording anything)
+# ABUSE_REPORT_ENABLED=false
+# Attempts from one address in a day before it is reported.
+# ABUSE_MIN_ATTEMPTS=3
+# Don't report the same address again until this many days after the last report.
+# ABUSE_COOLDOWN_DAYS=14
+# Safety cap: at most this many new reports sent in one run, however many addresses qualify.
+# ABUSE_MAX_PER_RUN=5
+
+# --- Remote sign-in (optional) ----------------------------------------------
+# The whole app from anywhere:  netmon remote setup, then netmon remote on. It uses SHARE_PORT, under /netmon-app.
+# REMOTE_LOCAL_PORT=5061
+
+# --- LAN speed test (optional) ---------------------------------------------
+# On a multi-location setup this is configured PER LOCATION on the Locations
+# page; the value below is only adopted once, for the first location.
+# Hourly iperf3 test between this Pi and another machine, to tell a slow LAN
+# from a slow provider. On BOTH machines: sudo apt install iperf3, and start the
+# server on the other one: sudo systemctl enable --now iperf3   (or: iperf3 -s -D)
+LAN_IPERF_HOST=
+# LAN_IPERF_PORT=5201
+# LAN_IPERF_SECONDS=5
+
+# --- Backups (daily 03:30; kept in data/backups) ---------------------------
+BACKUP_KEEP=14
+# Backups taken just before each `netmon update` are counted apart from the above.
+BACKUP_KEEP_UPDATE=5
+# Also copy backups to another machine over SSH, e.g. user@backuphost:/srv/backups/netmon
+# Set it up with:  netmon backup-setup user@host:/path
+BACKUP_TARGET=
+
+# --- AI outage analysis (optional) -----------------------------------------
+# The Outage Summary page can ask Claude for a plain-English second opinion on
+# what is causing your outages. Nothing is sent unless you press the button on
+# that page, and only an anonymous digest goes (times, durations, diagnoses:
+# no IP addresses, device names, location or network id). Get a key at
+# https://console.anthropic.com/ and paste it here, then: netmon restart
+# ANTHROPIC_API_KEY=
+# AI_MODEL=claude-sonnet-5-5
+
+# --- Optional ---------------------------------------------------------------
+# SPEEDTEST_BIN=/usr/local/bin/speedtest
+# DATA_DIR=/path/to/netmon/data
+# LOG_DIR=/path/to/netmon/logs
+
+# --- Shared Outage Summary links (optional) ---------------------------------
+# Read-only public links made on the Sharing page, served by netmon-share on 127.0.0.1 and
+# exposed to the internet ONLY if you run `netmon share on` (Tailscale Funnel). Funnel only allows
+# ports 443, 8443 and 10000; the port you pick stops being used for your private tailnet access.
+# SHARE_PORT=10000
+# SHARE_LOCAL_PORT=5060
+# SHARE_URL=                 # normally worked out from Tailscale (https://<host>.ts.net:<port>/netmon); set only to override
+
+# --- Control-panel login (optional) ----------------------------------------
+# tailnet (default): no login over Tailscale, login on the plain LAN. always: everyone logs in.
+# AUTH_MODE=tailnet
+# Extra host names you reach the Pi by (a name not ending .ts.net / .local / the hostname), comma-separated.
+# API_ALLOWED_HOSTS=
+
+# Phone buttons on push alerts (Snooze / Acknowledge / Open dashboard). ACTION_URL is the API as your phone reaches it, for example
+# your Tailscale address (no login is needed over Tailscale); DASHBOARD_URL is the web page.
+#ACTION_URL=https://pi.your-tailnet.ts.net:8443
+#DASHBOARD_URL=https://pi.your-tailnet.ts.net
+
+# Optional second connection (for example a phone hotspot on usb0). During an outage the Pi also tests it, which shows whether the
+# fault is on the main connection.
+#BACKUP_IFACE=
+
+# Second ping destination used to confirm short drops (a drop only one destination saw is treated as that server rate-limiting ping).
+# Default 1.1.1.1; set to off to disable.
+#PING_TARGET_2=1.1.1.1
+
+# How many pings (a second apart) the once-a-minute check tries before calling the internet down. Default 3: one lost ping is routine
+# on a lossy line and no longer starts an outage.
+#PING_ATTEMPTS=3

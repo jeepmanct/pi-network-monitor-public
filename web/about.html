@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>How it works</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --good: #0ca30c; --warning: #c98a00; --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --warning: #fab219; --critical: #e66767;
+    }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --series-1: #3987e5; --warning: #fab219; --critical: #e66767; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  .subtitle { color: var(--text-secondary); font-size: .95rem; margin-bottom: 1rem; }
+  a { color: var(--series-1); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.2rem; margin-bottom: 1rem; scroll-margin-top: 1rem; }
+  h2 { font-size: 1.15rem; margin: 0 0 .5rem; }
+  h3 { font-size: .98rem; margin: 1rem 0 .3rem; }
+  p, li { font-size: .93rem; color: var(--text-secondary); }
+  p { margin: .45rem 0; } ul { margin: .4rem 0; padding-left: 1.3rem; } li { margin: .2rem 0; }
+  b, strong { color: var(--text-primary); }
+  code, kbd { font: .84rem ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--page); border: 1px solid var(--border); border-radius: 5px; padding: .02rem .35rem; color: var(--text-primary); }
+  pre { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: .7rem .9rem; overflow-x: auto; font: .82rem ui-monospace, monospace; color: var(--text-primary); }
+  table { border-collapse: collapse; width: 100%; font-size: .88rem; margin: .5rem 0; }
+  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--gridline); vertical-align: top; color: var(--text-secondary); }
+  th { color: var(--text-primary); font-weight: 600; }
+  td:first-child { color: var(--text-primary); white-space: nowrap; }
+  .toc { display: flex; flex-wrap: wrap; gap: .4rem .9rem; font-size: .88rem; }
+  .callout { border-left: 3px solid var(--series-1); background: var(--page); padding: .5rem .8rem; border-radius: 0 8px 8px 0; margin: .6rem 0; }
+  .callout.warn { border-left-color: var(--warning); }
+  figure { margin: .8rem 0; } figcaption { font-size: .8rem; color: var(--text-muted); margin-top: .2rem; }
+  svg.fc { width: 100%; height: auto; max-width: 100%; display: block; background: var(--page); border: 1px solid var(--border); border-radius: 10px; }
+  svg.fc text { font: 12px system-ui, sans-serif; fill: var(--text-primary); }
+  svg.fc text.el { font-size: 11px; fill: var(--text-muted); }
+  svg.fc .ln { fill: none; stroke: var(--text-muted); stroke-width: 1.5; }
+  svg.fc .arh { fill: var(--text-muted); }
+  svg.fc .nd rect { fill: var(--surface-1); stroke: var(--text-muted); stroke-width: 1.2; }
+  svg.fc .nd.c rect { stroke: var(--series-1); }
+  svg.fc .nd.s rect { stroke: var(--good); }
+  svg.fc .nd.q rect { stroke: var(--warning); stroke-dasharray: 4 3; }
+  svg.fc .nd.x rect { stroke: var(--critical); }
+  svg.fc .nd.u rect { fill: var(--page); stroke: var(--text-secondary); }
+  .legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-size: .78rem; color: var(--text-muted); margin: .3rem 0 0; }
+  .legend i { display: inline-block; width: .8rem; height: .8rem; border: 2px solid; border-radius: 3px; vertical-align: -1px; margin-right: .3rem; }
+  @media print { section { break-inside: avoid; } }
+</style>
+<script src="config.js"></script>
+<script src="icons.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <h1>How Pi Network Monitor works</h1>
+  <div class="subtitle">A plain-English tour of what runs on the Pi, where the numbers come from, and what happens when something goes wrong. This page only explains; it changes nothing. <a href="reference.html">Want every detail? Open the full reference &rarr;</a></div>
+  <section>
+    <div class="toc">
+      <a href="#overview">Overview</a><a href="#big">Big picture</a><a href="#collect">What it measures</a><a href="#store">Where data lives</a>
+      <a href="#outage">Outages</a><a href="#alerts">Alerts</a><a href="#pages">The pages</a><a href="#evidence">Provider evidence</a>
+      <a href="#access">Access and security</a><a href="#care">Backups and updates</a><a href="#selfimprove">Self-improvement</a><a href="#cli">Commands</a><a href="#trouble">When something looks wrong</a>
+    </div>
+  </section>
+
+  <section id="overview">
+    <h2>Overview</h2>
+    <p>This is a small program that lives on your Raspberry Pi and keeps watching your internet connection. Every minute (and, for short drops, every second) it checks whether the internet is reachable and how good it is, writes the result into a database, and compares the latest readings against rules. If something is wrong it tells you, and it keeps enough evidence to show your provider exactly what happened and when.</p>
+    <p>Three ideas explain almost everything:</p>
+    <ul>
+      <li><b>Collectors</b> are small scripts that each measure one thing and then exit. A timer starts each one on a schedule.</li>
+      <li><b>InfluxDB</b> is the database they write to. Nothing is thrown away, so you can look back months.</li>
+      <li><b>The web app</b> (what you are looking at) only reads that database and a few files, and offers buttons for the things you can change.</li>
+    </ul>
+    <div class="callout">Everything stays on the Pi. Nothing is sent to a cloud service. The only outside contacts are the checks themselves (pings, DNS, a speed test, weather for your area) and the alerts and emails you set up.</div>
+  </section>
+
+  <section id="big">
+    <h2>The big picture</h2>
+    <figure><svg class="fc" viewBox="0 0 570 368" role="img" aria-label="Big picture">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M95 72 L95 112" class="ln" marker-end="url(#ar)"/>
+<path d="M170 138 L210 138" class="ln" marker-end="url(#ar)"/>
+<path d="M285 72 L285 112" class="ln" marker-end="url(#ar)"/>
+<path d="M285 72 L285 92 L475 92 L475 112" class="ln" marker-end="url(#ar)"/>
+<path d="M475 72 L475 112" class="ln" marker-end="url(#ar)"/>
+<path d="M285 164 L285 184 L95 184 L95 204" class="ln" marker-end="url(#ar)"/>
+<path d="M285 164 L285 204" class="ln" marker-end="url(#ar)"/>
+<path d="M475 164 L475 184 L285 184 L285 204" class="ln" marker-end="url(#ar)"/>
+<path d="M285 256 L285 296" class="ln" marker-end="url(#ar)"/>
+<path d="M475 256 L475 276 L285 276 L285 296" class="ln" marker-end="url(#ar)"/>
+<path d="M95 256 L95 296" class="ln" marker-end="url(#ar)"/>
+<path d="M475 164 L475 184 L95 184 L95 204" class="ln" marker-end="url(#ar)"/>
+<g class="nd n"><rect x="20" y="20" width="150" height="52" rx="8"/>
+<text x="95.0" y="42" text-anchor="middle">systemd timers</text>
+<text x="95.0" y="58" text-anchor="middle">(every 1 to 60 min)</text>
+</g>
+<g class="nd n"><rect x="210" y="20" width="150" height="52" rx="8"/>
+<text x="285.0" y="42" text-anchor="middle">netmon-blip</text>
+<text x="285.0" y="58" text-anchor="middle">(pings every 1 s)</text>
+</g>
+<g class="nd n"><rect x="400" y="20" width="150" height="52" rx="8"/>
+<text x="475.0" y="42" text-anchor="middle">Router syslog</text>
+<text x="475.0" y="58" text-anchor="middle">(UDP 5514)</text>
+</g>
+<g class="nd c"><rect x="20" y="112" width="150" height="52" rx="8"/>
+<text x="95.0" y="134" text-anchor="middle">Collectors</text>
+<text x="95.0" y="150" text-anchor="middle">src/*.py</text>
+</g>
+<g class="nd s"><rect x="210" y="112" width="150" height="52" rx="8"/>
+<text x="285.0" y="134" text-anchor="middle">InfluxDB</text>
+<text x="285.0" y="150" text-anchor="middle">(history, forever)</text>
+</g>
+<g class="nd s"><rect x="400" y="112" width="150" height="52" rx="8"/>
+<text x="475.0" y="134" text-anchor="middle">data/ files</text>
+<text x="475.0" y="150" text-anchor="middle">(events, logs, ledger)</text>
+</g>
+<g class="nd c"><rect x="20" y="204" width="150" height="52" rx="8"/>
+<text x="95.0" y="226" text-anchor="middle">alerts.py</text>
+<text x="95.0" y="242" text-anchor="middle">(checks every minute)</text>
+</g>
+<g class="nd c"><rect x="210" y="204" width="150" height="52" rx="8"/>
+<text x="285.0" y="226" text-anchor="middle">netmon-api :5050</text>
+<text x="285.0" y="242" text-anchor="middle">(reads, controls)</text>
+</g>
+<g class="nd c"><rect x="400" y="204" width="150" height="52" rx="8"/>
+<text x="475.0" y="226" text-anchor="middle">netmon-web :8080</text>
+<text x="475.0" y="242" text-anchor="middle">(the pages)</text>
+</g>
+<g class="nd u"><rect x="20" y="296" width="150" height="52" rx="8"/>
+<text x="95.0" y="318" text-anchor="middle">You</text>
+<text x="95.0" y="334" text-anchor="middle">push, email</text>
+</g>
+<g class="nd u"><rect x="210" y="296" width="150" height="52" rx="8"/>
+<text x="285.0" y="318" text-anchor="middle">Browser / phone</text>
+<text x="285.0" y="334" text-anchor="middle">(this app)</text>
+</g>
+</svg>
+      <div class="legend"><span><i style="border-color:var(--text-muted)"></i>trigger or source</span><span><i style="border-color:var(--series-1)"></i>program</span><span><i style="border-color:var(--good)"></i>stored data</span><span><i style="border-color:var(--text-secondary)"></i>you</span></div>
+      <figcaption>Timers start collectors, collectors fill the database, and the alert checker and the web app read from it.</figcaption></figure>
+    <h3>The programs that are always running</h3>
+    <table>
+      <tr><th>Service</th><th>What it does</th></tr>
+      <tr><td>netmon-web</td><td>Serves the pages on port 8080.</td></tr>
+      <tr><td>netmon-api</td><td>The back end on port 5050. Answers the pages' questions and handles buttons (settings, restart, tests). Controls need the login.</td></tr>
+      <tr><td>netmon-blip</td><td>Pings your router, your provider's first hop and the internet once a second, to catch drops too short for the once-a-minute check.</td></tr>
+      <tr><td>netmon-routerlog</td><td>Listens on port 5514 for log lines your router sends, and keeps them on the Pi.</td></tr>
+      <tr><td>netmon-gateway</td><td>The sign-in door for reaching the whole app away from home. Off unless you run <code>netmon remote on</code>.</td></tr>
+      <tr><td>netmon-share</td><td>Serves read-only Outage Summary links to other people. Off to the outside unless you run <code>netmon share on</code>.</td></tr>
+    </table>
+    <p>Everything else is a <b>timer</b>: systemd starts the script, it does its job in a few seconds, and it exits. Run <code>netmon status</code> to see when each one last ran and runs next.</p>
+  </section>
+
+  <section id="collect">
+    <h2>What it measures</h2>
+    <table>
+      <tr><th>Check</th><th>How often</th><th>What it tells you</th></tr>
+      <tr><td>Ping (netcheck)</td><td>60 s</td><td>Up or down, latency, when an outage starts and how long it lasts.</td></tr>
+      <tr><td>Drop monitor (blip)</td><td>1 s</td><td>Short drops, and whether they happened at your router, your provider or further out.</td></tr>
+      <tr><td>Advanced network</td><td>5 min</td><td>Public IP, DNS time, route, jitter, packet loss, web reachability.</td></tr>
+      <tr><td>Speed test</td><td>15 min</td><td>Download, upload, and bufferbloat (how much latency grows when the line is busy).</td></tr>
+      <tr><td>Route trace</td><td>10 min</td><td>Loss and delay at each hop, and when the route changes.</td></tr>
+      <tr><td>Services</td><td>5 min</td><td>DNS, connect, TLS and first-byte times for sites you rely on; call-quality score.</td></tr>
+      <tr><td>Devices</td><td>5 min</td><td>Who is on your network, and anything unfamiliar. Open ports every 6 h.</td></tr>
+      <tr><td>The Pi itself</td><td>1 to 2 min</td><td>Temperature, load, memory, disk, power problems, SD-card errors, Ethernet link health.</td></tr>
+      <tr><td>Wi-Fi and weather</td><td>10 to 15 min</td><td>How crowded your channel is; outdoor temperature, rain and sun, to test whether weather lines up with outages.</td></tr>
+      <tr><td>Router log</td><td>live</td><td>Login attempts, WAN and Wi-Fi events from the router, stamped with the Pi's clock.</td></tr>
+    </table>
+    <p>The README lists the exact schedule of every collector; most can be switched or retimed on the Settings page.</p>
+  </section>
+
+  <section id="store">
+    <h2>Where the data lives</h2>
+    <table>
+      <tr><th>Place</th><th>What is in it</th></tr>
+      <tr><td>InfluxDB</td><td>All the measurements, kept forever, tagged by network so each location has its own history.</td></tr>
+      <tr><td><code>data/events.json</code></td><td>The Timeline: outages, alerts, new devices, IP changes, reboots.</td></tr>
+      <tr><td><code>data/outage_log.json</code></td><td>Each outage and where it was diagnosed.</td></tr>
+      <tr><td><code>data/router_log/</code></td><td>Raw router log lines (30 days or 50 MB). Never in reports, backups or share links.</td></tr>
+      <tr><td><code>data/backups/</code></td><td>Nightly backup, newest 14 kept.</td></tr>
+      <tr><td><code>data/digests/</code></td><td>Weekly summaries of the monitor's own health.</td></tr>
+      <tr><td><code>netmon.conf</code></td><td>Ports, ping target, network interface, database address.</td></tr>
+    </table>
+    <p>Moving the Pi to another network is safe: each network is identified by its router's hardware address, and everything that depends on place (plan speed, provider, outage log) starts fresh there.</p>
+  </section>
+
+  <section id="outage">
+    <h2>How an outage is found and explained</h2>
+    <figure><svg class="fc" viewBox="0 0 760 552" role="img" aria-label="Outage detection and diagnosis">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M285 72 L285 112" class="ln" marker-end="url(#ar)"/>
+<path d="M285 164 L285 184 L95 184 L95 204" class="ln" marker-end="url(#ar)"/>
+<text x="190" y="179" class="el" text-anchor="middle">yes</text>
+<path d="M285 164 L285 184 L475 184 L475 204" class="ln" marker-end="url(#ar)"/>
+<text x="380" y="179" class="el" text-anchor="middle">no</text>
+<path d="M475 256 L475 296" class="ln" marker-end="url(#ar)"/>
+<path d="M475 348 L475 368 L95 368 L95 388" class="ln" marker-end="url(#ar)"/>
+<path d="M475 348 L475 368 L285 368 L285 388" class="ln" marker-end="url(#ar)"/>
+<path d="M475 348 L475 388" class="ln" marker-end="url(#ar)"/>
+<path d="M475 348 L475 368 L665 368 L665 388" class="ln" marker-end="url(#ar)"/>
+<path d="M95 440 L95 460 L475 460 L475 480" class="ln" marker-end="url(#ar)"/>
+<path d="M285 440 L285 460 L475 460 L475 480" class="ln" marker-end="url(#ar)"/>
+<path d="M475 440 L475 480" class="ln" marker-end="url(#ar)"/>
+<path d="M665 440 L665 460 L475 460 L475 480" class="ln" marker-end="url(#ar)"/>
+<g class="nd n"><rect x="210" y="20" width="150" height="52" rx="8"/>
+<text x="285.0" y="42" text-anchor="middle">netcheck pings</text>
+<text x="285.0" y="58" text-anchor="middle">(every 60 s)</text>
+</g>
+<g class="nd q"><rect x="210" y="112" width="150" height="52" rx="22"/>
+<text x="285.0" y="142" text-anchor="middle">Did it answer?</text>
+</g>
+<g class="nd s"><rect x="20" y="204" width="150" height="52" rx="8"/>
+<text x="95.0" y="226" text-anchor="middle">Record latency,</text>
+<text x="95.0" y="242" text-anchor="middle">keep going</text>
+</g>
+<g class="nd c"><rect x="400" y="204" width="150" height="52" rx="8"/>
+<text x="475.0" y="219" text-anchor="middle">Outage starts.</text>
+<text x="475.0" y="234" text-anchor="middle">Probe router and</text>
+<text x="475.0" y="249" text-anchor="middle">public addresses</text>
+</g>
+<g class="nd q"><rect x="400" y="296" width="150" height="52" rx="22"/>
+<text x="475.0" y="311" text-anchor="middle">Back online?</text>
+<text x="475.0" y="326" text-anchor="middle">Work out where</text>
+<text x="475.0" y="341" text-anchor="middle">it broke</text>
+</g>
+<g class="nd x"><rect x="20" y="388" width="150" height="52" rx="8"/>
+<text x="95.0" y="418" text-anchor="middle">Pi&#x27;s own link</text>
+</g>
+<g class="nd x"><rect x="210" y="388" width="150" height="52" rx="8"/>
+<text x="285.0" y="418" text-anchor="middle">Your router</text>
+</g>
+<g class="nd x"><rect x="400" y="388" width="150" height="52" rx="8"/>
+<text x="475.0" y="403" text-anchor="middle">Provider&#x27;s line</text>
+<text x="475.0" y="418" text-anchor="middle">(router fine,</text>
+<text x="475.0" y="433" text-anchor="middle">nothing beyond)</text>
+</g>
+<g class="nd x"><rect x="590" y="388" width="150" height="52" rx="8"/>
+<text x="665.0" y="418" text-anchor="middle">One server only</text>
+</g>
+<g class="nd s"><rect x="400" y="480" width="150" height="52" rx="8"/>
+<text x="475.0" y="495" text-anchor="middle">Saved to outage log,</text>
+<text x="475.0" y="510" text-anchor="middle">timeline, reports,</text>
+<text x="475.0" y="525" text-anchor="middle">recovery alert</text>
+</g>
+</svg>
+      <figcaption>A failed check triggers extra probes right away, so the monitor knows where the break is when the connection returns.</figcaption></figure>
+    <ul>
+      <li><b>Pi's own link:</b> the cable, port or the Pi itself.</li>
+      <li><b>Your router:</b> the Pi can't reach it.</li>
+      <li><b>Provider's line:</b> the router answers, but nothing beyond it does.</li>
+      <li><b>One server only:</b> the internet works, the particular target doesn't.</li>
+    </ul>
+    <p>Outages shorter than a check interval cannot be diagnosed and show as "Not diagnosed". The once-a-second drop monitor measures the true length, so the Outage Summary shows both figures.</p>
+  </section>
+
+  <section id="alerts">
+    <h2>How alerts work</h2>
+    <figure><svg class="fc" viewBox="0 0 760 460" role="img" aria-label="How an alert is decided">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M170 46 L210 46" class="ln" marker-end="url(#ar)"/>
+<path d="M360 46 L400 46" class="ln" marker-end="url(#ar)"/>
+<path d="M550 46 L590 46" class="ln" marker-end="url(#ar)"/>
+<text x="570" y="40" class="el" text-anchor="middle">no</text>
+<path d="M475 72 L475 112" class="ln" marker-end="url(#ar)"/>
+<text x="481" y="92" class="el" text-anchor="middle">yes</text>
+<path d="M550 138 L590 138" class="ln" marker-end="url(#ar)"/>
+<text x="570" y="132" class="el" text-anchor="middle">no</text>
+<path d="M475 164 L475 204" class="ln" marker-end="url(#ar)"/>
+<text x="481" y="184" class="el" text-anchor="middle">yes</text>
+<path d="M550 230 L590 230" class="ln" marker-end="url(#ar)"/>
+<text x="570" y="224" class="el" text-anchor="middle">yes</text>
+<path d="M475 256 L475 296" class="ln" marker-end="url(#ar)"/>
+<text x="481" y="276" class="el" text-anchor="middle">no</text>
+<path d="M475 348 L475 388" class="ln" marker-end="url(#ar)"/>
+<g class="nd s"><rect x="20" y="20" width="150" height="52" rx="8"/>
+<text x="95.0" y="42" text-anchor="middle">Latest readings</text>
+<text x="95.0" y="58" text-anchor="middle">from InfluxDB</text>
+</g>
+<g class="nd c"><rect x="210" y="20" width="150" height="52" rx="8"/>
+<text x="285.0" y="42" text-anchor="middle">Rule check</text>
+<text x="285.0" y="58" text-anchor="middle">(13 rules)</text>
+</g>
+<g class="nd q"><rect x="400" y="20" width="150" height="52" rx="22"/>
+<text x="475.0" y="50" text-anchor="middle">In breach?</text>
+</g>
+<g class="nd s"><rect x="590" y="20" width="150" height="52" rx="8"/>
+<text x="665.0" y="35" text-anchor="middle">Clear. If it was</text>
+<text x="665.0" y="50" text-anchor="middle">firing: send</text>
+<text x="665.0" y="65" text-anchor="middle">Resolved</text>
+</g>
+<g class="nd q"><rect x="400" y="112" width="150" height="52" rx="22"/>
+<text x="475.0" y="127" text-anchor="middle">Lasted long</text>
+<text x="475.0" y="142" text-anchor="middle">enough? (delay,</text>
+<text x="475.0" y="157" text-anchor="middle">repeat checks)</text>
+</g>
+<g class="nd n"><rect x="590" y="112" width="150" height="52" rx="8"/>
+<text x="665.0" y="142" text-anchor="middle">Wait: counting</text>
+</g>
+<g class="nd q"><rect x="400" y="204" width="150" height="52" rx="22"/>
+<text x="475.0" y="219" text-anchor="middle">Snoozed, quiet hours,</text>
+<text x="475.0" y="234" text-anchor="middle">or same fault as a</text>
+<text x="475.0" y="249" text-anchor="middle">bigger alert?</text>
+</g>
+<g class="nd n"><rect x="590" y="204" width="150" height="52" rx="8"/>
+<text x="665.0" y="226" text-anchor="middle">Held back (shown</text>
+<text x="665.0" y="242" text-anchor="middle">on Alerts page)</text>
+</g>
+<g class="nd c"><rect x="400" y="296" width="150" height="52" rx="8"/>
+<text x="475.0" y="326" text-anchor="middle">Send push / email</text>
+</g>
+<g class="nd n"><rect x="400" y="388" width="150" height="52" rx="8"/>
+<text x="475.0" y="410" text-anchor="middle">Remind every 6 h</text>
+<text x="475.0" y="426" text-anchor="middle">until it clears</text>
+</g>
+</svg>
+      <figcaption>Each rule is checked every minute. Most of the boxes are there to stop one bad ping from waking you up.</figcaption></figure>
+    <ul>
+      <li><b>Thirteen rules</b> cover latency, loss, jitter, slow downloads, DNS, Pi heat, disk, power, SD-card errors, missing backups, and "monitor stopped reporting".</li>
+      <li><b>Only if it lasts:</b> each rule has a delay (5 min for loss and DNS, 10 for latency by default) before it fires.</li>
+      <li><b>Related alerts are folded together.</b> During an outage, call quality, latency and DNS alerts wait, and the recovery message lists what else was affected.</li>
+      <li><b>Quiet hours and snooze</b> hold warnings. Critical alerts (SD-card failure, monitor stopped) always come through.</li>
+      <li><b>Learned baselines</b> compare a reading with what is normal for that hour and weekday, so 45 ms at 3 AM can alert even though a fixed limit would not.</li>
+      <li><b>Still down</b>: an outage lasting over 30 minutes sends one louder message.</li>
+    </ul>
+    <p>Alerts go out by ntfy push and/or email. The Alerts page lets you change every rule, send a test, snooze, and acknowledge.</p>
+  </section>
+
+  <section id="pages">
+    <h2>The pages</h2>
+    <p>The menu on the left (the bottom bar and More drawer on a phone) groups the pages. Press <kbd>?</kbd> on any page for keyboard shortcuts.</p>
+    <table>
+      <tr><th>Group</th><th>Page</th><th>Use it to</th></tr>
+      <tr><td rowspan="5">Monitor</td><td><a href="index.html">Dashboard</a></td><td>See at once whether you are online: the connectivity bar, current readings, tiles and graphs.</td></tr>
+      <tr><td><a href="glance.html">At a Glance</a></td><td>One big up/down screen made for a phone.</td></tr>
+      <tr><td><a href="alerts.html">Alerts</a></td><td>See what is firing; change rules, thresholds, quiet hours; snooze.</td></tr>
+      <tr><td><a href="timeline.html">Timeline</a></td><td>Everything that happened, in order, with filters and search.</td></tr>
+      <tr><td><a href="graphs.html">Graphs</a></td><td>Charts, current values and outage patterns.</td></tr>
+      <tr><td rowspan="5">Outages</td><td><a href="outage_summary.html">Outage Summary</a></td><td>What went down, for how long, and the likely cause.</td></tr>
+      <tr><td><a href="patterns.html">Outage Patterns</a></td><td>When outages happen, and whether heat or sun lines up.</td></tr>
+      <tr><td><a href="report.html">Report &amp; Export</a></td><td>Build a ready-to-send summary or the evidence PDF.</td></tr>
+      <tr><td><a href="incidents.html">Incidents</a></td><td>Log each contact with your provider and follow up.</td></tr>
+      <tr><td><a href="call.html">Support Call</a></td><td>One-button diagnosis and a script to read to the agent.</td></tr>
+      <tr><td rowspan="6">Network</td><td><a href="devices.html">Devices</a></td><td>Rename, approve or watch devices; review risky open ports.</td></tr>
+      <tr><td><a href="diagnostics.html">Diagnostics</a></td><td>Route hop by hop, Ethernet health, LAN vs internet speed, call quality, services.</td></tr>
+      <tr><td><a href="insights.html">Insights</a></td><td>Plain-English patterns: evening slowdowns, speed vs plan, DNS ranking, Wi-Fi channels.</td></tr>
+      <tr><td><a href="router_log.html">Router Log</a></td><td>Read the router's own log: failed logins, WAN lines, Wi-Fi joins.</td></tr>
+      <tr><td><a href="outside_logins.html">Outside Logins</a></td><td>Internet addresses trying your router, and an optional abuse report.</td></tr>
+      <tr><td><a href="locations.html">Locations</a></td><td>Name networks; enter plan, provider, price, modem address.</td></tr>
+      <tr><td rowspan="4">System</td><td><a href="health.html">Monitor Health</a></td><td>Whether the monitor itself is working.</td></tr>
+      <tr><td><a href="selfimprove.html">Self-improve</a></td><td>Switch the self-fixing loop on or off, see its pull requests and log, run a few safe maintenance commands.</td></tr>
+      <tr><td><a href="sharing.html">Sharing</a></td><td>Make read-only links for other people.</td></tr>
+      <tr><td><a href="settings.html">Settings</a></td><td>Check intervals, email, theme, layout, which cards to show.</td></tr>
+      <tr><td><a href="about.html">How it works</a></td><td>This page.</td></tr>
+    </table>
+  </section>
+
+  <section id="evidence">
+    <h2>Making a case to your provider</h2>
+    <figure><svg class="fc" viewBox="0 0 570 276" role="img" aria-label="Escalating to your provider">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M170 46 L210 46" class="ln" marker-end="url(#ar)"/>
+<path d="M285 72 L285 112" class="ln" marker-end="url(#ar)"/>
+<path d="M475 72 L475 92 L285 92 L285 112" class="ln" marker-end="url(#ar)"/>
+<path d="M95 72 L95 112" class="ln" marker-end="url(#ar)"/>
+<path d="M95 112 L95 92 L475 92 L475 72" class="ln" marker-end="url(#ar)"/>
+<path d="M360 138 L400 138" class="ln" marker-end="url(#ar)"/>
+<path d="M285 164 L285 204" class="ln" marker-end="url(#ar)"/>
+<g class="nd s"><rect x="20" y="20" width="150" height="52" rx="8"/>
+<text x="95.0" y="42" text-anchor="middle">Measurements</text>
+<text x="95.0" y="58" text-anchor="middle">(drops, pings, speed)</text>
+</g>
+<g class="nd c"><rect x="210" y="20" width="150" height="52" rx="8"/>
+<text x="285.0" y="42" text-anchor="middle">Outage diagnosis</text>
+<text x="285.0" y="58" text-anchor="middle">(where it broke)</text>
+</g>
+<g class="nd c"><rect x="400" y="20" width="150" height="52" rx="8"/>
+<text x="475.0" y="42" text-anchor="middle">Incident + ticket log</text>
+<text x="475.0" y="58" text-anchor="middle">(who you spoke to)</text>
+</g>
+<g class="nd c"><rect x="20" y="112" width="150" height="52" rx="8"/>
+<text x="95.0" y="134" text-anchor="middle">Support Call page</text>
+<text x="95.0" y="150" text-anchor="middle">(guided check + script)</text>
+</g>
+<g class="nd c"><rect x="210" y="112" width="150" height="52" rx="8"/>
+<text x="285.0" y="134" text-anchor="middle">Evidence PDF /</text>
+<text x="285.0" y="150" text-anchor="middle">case file</text>
+</g>
+<g class="nd s"><rect x="400" y="112" width="150" height="52" rx="8"/>
+<text x="475.0" y="134" text-anchor="middle">Hash-chained ledger</text>
+<text x="475.0" y="150" text-anchor="middle">(tamper-evident)</text>
+</g>
+<g class="nd u"><rect x="210" y="204" width="150" height="52" rx="8"/>
+<text x="285.0" y="234" text-anchor="middle">Your provider</text>
+</g>
+</svg>
+      <figcaption>The same measurements feed the guided call, the incident log and the PDF.</figcaption></figure>
+    <ul>
+      <li><b>Evidence PDF</b>: availability, a timestamped outage log, speed against your plan, loss and latency, and a plain description of how it was measured.</li>
+      <li><b>Tamper-evident:</b> every PDF is fingerprinted into a chain of hashes, so a file can later be shown to be genuine and unaltered (<code>netmon verify</code>, or the box on the Locations page).</li>
+      <li><b>Service credit calculator</b>: enter your price and the promised uptime to see what credit you can ask for.</li>
+      <li><b>Short drops</b> matter: "30 of 37 drops happened while my router kept answering" points at the provider, and is a measured statement.</li>
+    </ul>
+  </section>
+
+  <section id="access">
+    <h2>Access and security</h2>
+    <figure><svg class="fc" viewBox="0 0 760 184" role="img" aria-label="Ways in">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M95 72 L95 112" class="ln" marker-end="url(#ar)"/>
+<path d="M285 72 L285 112" class="ln" marker-end="url(#ar)"/>
+<path d="M475 72 L475 112" class="ln" marker-end="url(#ar)"/>
+<path d="M665 72 L665 112" class="ln" marker-end="url(#ar)"/>
+<g class="nd u"><rect x="20" y="20" width="150" height="52" rx="8"/>
+<text x="95.0" y="42" text-anchor="middle">On your home</text>
+<text x="95.0" y="58" text-anchor="middle">network (LAN)</text>
+</g>
+<g class="nd u"><rect x="210" y="20" width="150" height="52" rx="8"/>
+<text x="285.0" y="42" text-anchor="middle">On Tailscale</text>
+<text x="285.0" y="58" text-anchor="middle">(your own devices)</text>
+</g>
+<g class="nd u"><rect x="400" y="20" width="150" height="52" rx="8"/>
+<text x="475.0" y="42" text-anchor="middle">Anywhere, signed in</text>
+<text x="475.0" y="58" text-anchor="middle">(netmon remote on)</text>
+</g>
+<g class="nd u"><rect x="590" y="20" width="150" height="52" rx="8"/>
+<text x="665.0" y="42" text-anchor="middle">Someone with a</text>
+<text x="665.0" y="58" text-anchor="middle">share link</text>
+</g>
+<g class="nd c"><rect x="20" y="112" width="150" height="52" rx="8"/>
+<text x="95.0" y="127" text-anchor="middle">Pages :8080</text>
+<text x="95.0" y="142" text-anchor="middle">API :5050</text>
+<text x="95.0" y="157" text-anchor="middle">(login for controls)</text>
+</g>
+<g class="nd c"><rect x="210" y="112" width="150" height="52" rx="8"/>
+<text x="285.0" y="134" text-anchor="middle">Same pages,</text>
+<text x="285.0" y="150" text-anchor="middle">no login needed</text>
+</g>
+<g class="nd c"><rect x="400" y="112" width="150" height="52" rx="8"/>
+<text x="475.0" y="127" text-anchor="middle">Gateway :10000</text>
+<text x="475.0" y="142" text-anchor="middle">password + code,</text>
+<text x="475.0" y="157" text-anchor="middle">lockout after 5</text>
+</g>
+<g class="nd c"><rect x="590" y="112" width="150" height="52" rx="8"/>
+<text x="665.0" y="134" text-anchor="middle">Share server</text>
+<text x="665.0" y="150" text-anchor="middle">read-only summary</text>
+</g>
+</svg>
+      <figcaption>Four different doors, each with different rights.</figcaption></figure>
+    <ul>
+      <li>InfluxDB listens on the Pi only. The web UI listens on your home network.</li>
+      <li>Changing anything (settings, mail, restart) needs the control-panel login, <b>except</b> over Tailscale, where only your own devices can reach it.</li>
+      <li>Away from home, use Tailscale rather than opening router ports.</li>
+      <li>Read-only share links expose times, durations, evidence and charts, with no addresses, device names or controls. Each can expire or be revoked.</li>
+      <li>Router log lines can be forged by a device inside your network, so read evidence before reporting anyone.</li>
+    </ul>
+    <div class="callout warn"><b>Optional, off by default:</b> automatic abuse reporting emails a real third party without review once an address crosses the attempt threshold. Turn it on only deliberately.</div>
+  </section>
+
+  <section id="care">
+    <h2>Backups, updates and self-checks</h2>
+    <figure><svg class="fc" viewBox="0 0 760 276" role="img" aria-label="Safe update">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M170 46 L210 46" class="ln" marker-end="url(#ar)"/>
+<path d="M360 46 L400 46" class="ln" marker-end="url(#ar)"/>
+<path d="M475 72 L475 112" class="ln" marker-end="url(#ar)"/>
+<text x="481" y="92" class="el" text-anchor="middle">fail</text>
+<path d="M550 46 L590 46" class="ln" marker-end="url(#ar)"/>
+<text x="570" y="40" class="el" text-anchor="middle">pass</text>
+<path d="M665 72 L665 112" class="ln" marker-end="url(#ar)"/>
+<path d="M665 164 L665 184 L475 184 L475 204" class="ln" marker-end="url(#ar)"/>
+<text x="570" y="179" class="el" text-anchor="middle">yes</text>
+<path d="M665 164 L665 204" class="ln" marker-end="url(#ar)"/>
+<text x="671" y="184" class="el" text-anchor="middle">no</text>
+<g class="nd n"><rect x="20" y="20" width="150" height="52" rx="8"/>
+<text x="95.0" y="50" text-anchor="middle">netmon update</text>
+</g>
+<g class="nd c"><rect x="210" y="20" width="150" height="52" rx="8"/>
+<text x="285.0" y="50" text-anchor="middle">Fetch new code</text>
+</g>
+<g class="nd q"><rect x="400" y="20" width="150" height="52" rx="22"/>
+<text x="475.0" y="35" text-anchor="middle">Test in a temp</text>
+<text x="475.0" y="50" text-anchor="middle">folder (tests,</text>
+<text x="475.0" y="65" text-anchor="middle">compile, config)</text>
+</g>
+<g class="nd x"><rect x="400" y="112" width="150" height="52" rx="8"/>
+<text x="475.0" y="134" text-anchor="middle">Failed: live</text>
+<text x="475.0" y="150" text-anchor="middle">folder untouched</text>
+</g>
+<g class="nd c"><rect x="590" y="20" width="150" height="52" rx="8"/>
+<text x="665.0" y="42" text-anchor="middle">Apply and</text>
+<text x="665.0" y="58" text-anchor="middle">restart services</text>
+</g>
+<g class="nd q"><rect x="590" y="112" width="150" height="52" rx="22"/>
+<text x="665.0" y="134" text-anchor="middle">netmon doctor</text>
+<text x="665.0" y="150" text-anchor="middle">healthy?</text>
+</g>
+<g class="nd s"><rect x="400" y="204" width="150" height="52" rx="8"/>
+<text x="475.0" y="234" text-anchor="middle">Done</text>
+</g>
+<g class="nd x"><rect x="590" y="204" width="150" height="52" rx="8"/>
+<text x="665.0" y="226" text-anchor="middle">Roll back</text>
+<text x="665.0" y="242" text-anchor="middle">automatically</text>
+</g>
+</svg>
+      <figcaption><code>netmon update</code> tries the new code away from the live folder first, and undoes itself if the system is unhealthy afterwards.</figcaption></figure>
+    <ul>
+      <li><b>Backups</b> run nightly at 03:30 into <code>data/backups/</code>; the newest 14 are kept. <code>netmon backup-setup</code> can also copy them to another machine.</li>
+      <li><b>Daily self-check</b>: the monitor checks that collectors still run, data has no gaps and alert rules still work.</li>
+      <li><b>Weekly digest</b> (Sundays) records the monitor's own health for review.</li>
+      <li><b>Monitor Health page</b> shows all of this, including missed alerts over 28 days.</li>
+    </ul>
+  </section>
+
+  <section id="selfimprove">
+    <h2>Self-improvement (off by default)</h2>
+    <p>The monitor can fix very small problems in its own code, but only behind a fixed gate that you control. <b>It ships switched off.</b> Nothing happens until you run <code>netmon selfimprove on</code>.</p>
+    <figure><svg class="fc" viewBox="0 0 760 276" role="img" aria-label="Self-improvement loop">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M170 46 L210 46" class="ln" marker-end="url(#ar)"/>
+<text x="190" y="40" class="el" text-anchor="middle">on</text>
+<path d="M360 46 L400 46" class="ln" marker-end="url(#ar)"/>
+<path d="M550 46 L590 46" class="ln" marker-end="url(#ar)"/>
+<path d="M665 72 L665 112" class="ln" marker-end="url(#ar)"/>
+<path d="M590 138 L550 138" class="ln" marker-end="url(#ar)"/>
+<text x="570" y="132" class="el" text-anchor="middle">no</text>
+<path d="M665 164 L665 204" class="ln" marker-end="url(#ar)"/>
+<text x="671" y="184" class="el" text-anchor="middle">yes</text>
+<g class="nd q"><rect x="20" y="20" width="150" height="52" rx="22"/>
+<text x="95.0" y="35" text-anchor="middle">Timer tick</text>
+<text x="95.0" y="50" text-anchor="middle">(off or STOP file?</text>
+<text x="95.0" y="65" text-anchor="middle">then stop)</text>
+</g>
+<g class="nd c"><rect x="210" y="20" width="150" height="52" rx="8"/>
+<text x="285.0" y="35" text-anchor="middle">After 08:00: collect</text>
+<text x="285.0" y="50" text-anchor="middle">findings (failed checks,</text>
+<text x="285.0" y="65" text-anchor="middle">repeat errors)</text>
+</g>
+<g class="nd c"><rect x="400" y="20" width="150" height="52" rx="8"/>
+<text x="475.0" y="35" text-anchor="middle">Pick one not tried</text>
+<text x="475.0" y="50" text-anchor="middle">in 14 days; start a</text>
+<text x="475.0" y="65" text-anchor="middle">restricted session</text>
+</g>
+<g class="nd n"><rect x="590" y="20" width="150" height="52" rx="8"/>
+<text x="665.0" y="35" text-anchor="middle">Session makes a</text>
+<text x="665.0" y="50" text-anchor="middle">small change and</text>
+<text x="665.0" y="65" text-anchor="middle">opens a PR</text>
+</g>
+<g class="nd q"><rect x="590" y="112" width="150" height="52" rx="22"/>
+<text x="665.0" y="127" text-anchor="middle">Gate: its own</text>
+<text x="665.0" y="142" text-anchor="middle">checks, never the</text>
+<text x="665.0" y="157" text-anchor="middle">session&#x27;s claims</text>
+</g>
+<g class="nd x"><rect x="400" y="112" width="150" height="52" rx="8"/>
+<text x="475.0" y="134" text-anchor="middle">Refused: comment</text>
+<text x="475.0" y="150" text-anchor="middle">on PR, left for you</text>
+</g>
+<g class="nd s"><rect x="590" y="204" width="150" height="52" rx="8"/>
+<text x="665.0" y="226" text-anchor="middle">Allowed: deploy</text>
+<text x="665.0" y="242" text-anchor="middle">(next chart)</text>
+</g>
+</svg>
+      <figcaption>Once a day the loop looks for something worth fixing and asks a restricted Claude session to make one small change as a pull request.</figcaption></figure>
+    <h3>The gate decides, not the session</h3>
+    <p>A program (<code>src/selfimprove_gate.py</code>) reads the real change from git and runs the whole test suite on that exact commit. What Claude says about its own change is never used. A change must be:</p>
+    <ul>
+      <li><b>Small:</b> at most 60 lines added plus deleted, in at most 4 files, and one kind of change per PR.</li>
+      <li><b>Of an allowed kind:</b> page wording or CSS, graph drawing code, removing unused imports, or adding tests.</li>
+      <li><b>Away from anything sensitive.</b> Alerts, notifications, mail, evidence and reports, sharing and sign-in, collectors that write data, scripts, settings, systemd and the self-improvement code itself are all off limits. Added code may not run programs, touch the network, write files or load new modules.</li>
+    </ul>
+    <p>If the gate refuses, it comments on the PR and leaves it for you.</p>
+    <h3>Deploying and undoing</h3>
+    <figure><svg class="fc" viewBox="0 0 760 276" role="img" aria-label="Deploy and revert">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs>
+<path d="M170 46 L210 46" class="ln" marker-end="url(#ar)"/>
+<text x="190" y="40" class="el" text-anchor="middle">yes</text>
+<path d="M360 46 L400 46" class="ln" marker-end="url(#ar)"/>
+<path d="M550 46 L590 46" class="ln" marker-end="url(#ar)"/>
+<path d="M665 72 L665 112" class="ln" marker-end="url(#ar)"/>
+<text x="671" y="92" class="el" text-anchor="middle">pass</text>
+<path d="M665 164 L665 204" class="ln" marker-end="url(#ar)"/>
+<text x="671" y="184" class="el" text-anchor="middle">fine</text>
+<path d="M665 72 L665 92 L285 92 L285 112" class="ln" marker-end="url(#ar)"/>
+<text x="475" y="87" class="el" text-anchor="middle">fail</text>
+<path d="M590 138 L360 138" class="ln" marker-end="url(#ar)"/>
+<text x="475" y="132" class="el" text-anchor="middle">slower</text>
+<path d="M285 164 L285 204" class="ln" marker-end="url(#ar)"/>
+<g class="nd q"><rect x="20" y="20" width="150" height="52" rx="22"/>
+<text x="95.0" y="35" text-anchor="middle">Safe to start?</text>
+<text x="95.0" y="50" text-anchor="middle">(not halted, under</text>
+<text x="95.0" y="65" text-anchor="middle">2 deploys today)</text>
+</g>
+<g class="nd c"><rect x="210" y="20" width="150" height="52" rx="8"/>
+<text x="285.0" y="42" text-anchor="middle">Backup, record</text>
+<text x="285.0" y="58" text-anchor="middle">the previous commit</text>
+</g>
+<g class="nd c"><rect x="400" y="20" width="150" height="52" rx="8"/>
+<text x="475.0" y="35" text-anchor="middle">Merge exactly the</text>
+<text x="475.0" y="50" text-anchor="middle">tested commit,</text>
+<text x="475.0" y="65" text-anchor="middle">netmon update</text>
+</g>
+<g class="nd q"><rect x="590" y="20" width="150" height="52" rx="22"/>
+<text x="665.0" y="35" text-anchor="middle">Health checks</text>
+<text x="665.0" y="50" text-anchor="middle">(services, API,</text>
+<text x="665.0" y="65" text-anchor="middle">doctor, fresh data)</text>
+</g>
+<g class="nd q"><rect x="590" y="112" width="150" height="52" rx="22"/>
+<text x="665.0" y="127" text-anchor="middle">Optional: 30 min</text>
+<text x="665.0" y="142" text-anchor="middle">later, compare speed</text>
+<text x="665.0" y="157" text-anchor="middle">with last week</text>
+</g>
+<g class="nd s"><rect x="590" y="204" width="150" height="52" rx="8"/>
+<text x="665.0" y="234" text-anchor="middle">Keep it</text>
+</g>
+<g class="nd x"><rect x="210" y="112" width="150" height="52" rx="8"/>
+<text x="285.0" y="127" text-anchor="middle">Revert to previous</text>
+<text x="285.0" y="142" text-anchor="middle">commit, label the PR,</text>
+<text x="285.0" y="157" text-anchor="middle">open a revert PR</text>
+</g>
+<g class="nd x"><rect x="210" y="204" width="150" height="52" rx="8"/>
+<text x="285.0" y="219" text-anchor="middle">Halt deploys,</text>
+<text x="285.0" y="234" text-anchor="middle">send critical alert</text>
+<text x="285.0" y="249" text-anchor="middle">(you must resume)</text>
+</g>
+</svg>
+      <figcaption>At most 2 automatic deploys a day. Any failure undoes the change and stops further ones.</figcaption></figure>
+    <h3>You stay in control</h3>
+    <ul>
+      <li><b>Kill switch:</b> <code>netmon selfimprove off</code>, or create <code>data/selfimprove.STOP</code> for an instant stop.</li>
+      <li><b>Tamper check:</b> switching on records a fingerprint of the gate and loop code. If either changes, even through your own merge, automatic deploys stop until you run <code>netmon selfimprove on</code> again.</li>
+      <li><b>After a failed deploy</b> nothing more deploys until you run <code>netmon selfimprove resume</code>.</li>
+      <li><b>Watch it:</b> <code>netmon selfimprove status</code> and <code>log</code>; the daily digest email gets a Self-improvement paragraph.</li>
+    </ul>
+    <h3>Optional extra loops</h3>
+    <p>Each is off until you switch it on with <code>netmon selfimprove feature NAME on</code>.</p>
+    <table>
+      <tr><th>Name</th><th>What it does</th></tr>
+      <tr><td>thresholds</td><td>Learns what is normal per hour and weekday and only <i>proposes</i> alert limits. Nothing changes until you run <code>netmon selfimprove approve ID</code>.</td></tr>
+      <tr><td>tests</td><td>Finds modules with no tests and asks for a tests-only PR. It goes through the same gate.</td></tr>
+      <tr><td>measure</td><td>After a deploy, waits 30 minutes, then compares page load, CPU load and job times with the week before. Clearly slower means a revert.</td></tr>
+      <tr><td>diagnosis</td><td>Compares each outage with past ones and proposes cause wording. You approve it; no report or evidence changes by itself.</td></tr>
+      <tr><td>review</td><td>A second, read-only Claude session reviews each PR first. Its verdict is advice only.</td></tr>
+    </table>
+    <div class="callout warn"><b>Honest limits.</b> The session runs under your GitHub login, and its blocked-tools list is a safeguard, not a hard wall. GitHub branch protection isn't available on this plan; the only guard on master is a local pre-push hook, which does not stop <code>gh pr merge</code> or pushes from another machine.</div>
+  </section>
+
+  <section id="cli">
+    <h2>Commands you will use</h2>
+<pre>netmon status           services, and when each check last/next runs
+netmon doctor           tests every component and says what is wrong
+netmon logs [name]      follow logs (api, web, netcheck ...)
+netmon restart          restart after editing netmon.conf
+netmon run &lt;check&gt;      run one check now
+netmon backup           back up now
+netmon update           test, apply, health-check, roll back if needed
+netmon snooze 2h        mute warnings for a while
+netmon evidence 30      evidence PDF for the last 30 days</pre>
+  </section>
+
+  <section id="trouble">
+    <h2>When something looks wrong</h2>
+    <ul>
+      <li><b>Start with</b> <code>netmon doctor</code>. It names the component that is failing.</li>
+      <li><b>No data on the graphs:</b> <code>netmon run netcheck</code> then <code>netmon logs netcheck</code>.</li>
+      <li><b>Grey on the connectivity bar</b> means no data (the Pi was off or collectors stopped), not an outage.</li>
+      <li><b>Odd readings on a Pi:</b> check the <i>Pi Power Supply</i> tile; under-voltage is the commonest cause.</li>
+      <li><b>Services stop after logout:</b> <code>sudo loginctl enable-linger $USER</code>.</li>
+    </ul>
+    <p>More detail on every feature is in the README in the project folder.</p>
+  </section>
+</div>
+</body>
+</html>

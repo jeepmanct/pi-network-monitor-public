@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: Ethernet link health (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=1min
+OnUnitActiveSec=120s
+Unit=link_health.service
+
+[Install]
+WantedBy=timers.target

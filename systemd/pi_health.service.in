@@ -1,0 +1,8 @@
+[Unit]
+Description=Pi Network Monitor: Pi power, throttling and SD-card health
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/pi_health.py

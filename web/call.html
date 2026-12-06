@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Support Call</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --good: #0ca30c; --warning: #c98a00; --critical: #d03b3b; --critical-wash: rgba(208,59,59,0.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --warning: #fab219; --critical: #e66767; --critical-wash: rgba(230,103,103,0.12);
+    }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --series-1: #3987e5; --warning: #fab219; --critical: #e66767; --critical-wash: rgba(230,103,103,0.12); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } h2 { font-size: 1.05rem; margin: 1.8rem 0 0.4rem; } .subtitle, .hint { color: var(--text-secondary); font-size: 0.86rem; }
+  a { color: var(--series-1); text-decoration: none; font-size: 0.9rem; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 0.8rem; }
+  button, select { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.9rem; cursor: pointer; }
+  button:hover { border-color: var(--series-1); } button:disabled { opacity: 0.55; cursor: default; }
+  button.big { width: 100%; font-size: 1.15rem; padding: 0.9rem; background: var(--series-1); color: #fff; border-color: transparent; font-weight: 600; }
+  .step { display: flex; gap: 0.7rem; padding: 0.5rem 0; border-bottom: 1px solid var(--gridline); }
+  .step:last-child { border-bottom: 0; }
+  .icon { width: 1.4rem; text-align: center; flex: none; }
+  .step .text { flex: 1; } .step .sum { font-size: 0.92rem; } .step .label { color: var(--text-secondary); font-size: 0.86rem; }
+  .step.bad .sum { color: var(--critical); font-weight: 600; }
+  .spin { display: inline-block; width: 0.9rem; height: 0.9rem; border: 2px solid var(--border); border-top-color: var(--series-1); border-radius: 50%; animation: s 0.8s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .verdict { border-left: 4px solid var(--series-1); padding: 0.6rem 0.9rem; margin: 0.4rem 0; background: var(--surface-1); border-radius: 0 8px 8px 0; font-size: 1.02rem; }
+  .verdict.bad { border-left-color: var(--critical); background: var(--critical-wash); } .verdict.good { border-left-color: var(--good); }
+  pre { white-space: pre-wrap; font: inherit; font-size: 0.95rem; margin: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.7rem; }
+  .err { color: var(--critical); } .msg { font-size: 0.86rem; color: var(--text-secondary); }
+  ol { padding-left: 1.2rem; margin: 0.3rem 0; } li { margin: 0.35rem 0; }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="icons.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Support Call</h1><div class="subtitle">On the phone with your provider? Run the checks now and read the results to them.</div></div>
+    <span><a href="incidents.html">Incidents</a></span>
+  </header>
+
+  <button class="big" id="start">Run diagnostics now</button>
+  <div class="hint" style="margin-top:.4rem">Takes about a minute. It briefly uses your connection for the speed test.</div>
+
+  <div class="card" id="progress" style="display:none;margin-top:1rem"></div>
+  <div id="result" style="display:none">
+    <h2>What this means</h2><div id="verdict"></div>
+    <h2>Read this to support</h2>
+    <div class="card"><pre id="script"></pre>
+      <div class="row"><button id="copy">Copy</button>
+        <select id="incSel"><option value="">Save to an incident…</option></select><button id="save">Save</button><span class="msg" id="saveMsg"></span></div></div>
+  </div>
+
+  <h2>Your history, ready to quote</h2>
+  <div class="hint">Facts from the last <select id="days"><option value="1">1 day (past 24 hours)</option><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select>
+    for this location. Set the provider, account number and plan speed on the <a href="locations.html">Locations page</a> first.</div>
+  <div class="card" id="points">Loading…</div>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+function authHeader(reprompt) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function api(path, opts, retrying) {
+  const a = authHeader(!!retrying); if (!a) throw new Error('Sign-in cancelled');
+  const r = await fetch(API + path, { ...(opts || {}), headers: { 'Content-Type': 'application/json', Authorization: a } });
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return api(path, opts, true); }
+  let body = null; try { body = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((body && body.output) || `HTTP ${r.status}`);
+  return body;
+}
+let job = null, timer = null, lastScript = '';
+
+function renderSteps(j) {
+  $('progress').style.display = '';
+  $('progress').innerHTML = j.steps.map(s => {
+    const mark = s.status === 'running' ? '<span class="spin"></span>' : s.status === 'pending' ? '·' : s.ok ? icon('ok') : icon('warn');
+    return `<div class="step ${s.status === 'done' && !s.ok ? 'bad' : ''}"><div class="icon">${mark}</div><div class="text">
+      ${s.summary ? `<div class="sum">${esc(s.summary)}</div>` : `<div class="label">${esc(s.label)}${s.status === 'running' ? '…' : ''}</div>`}</div></div>`;
+  }).join('');
+}
+async function poll() {
+  try {
+    const j = await api('/callmode/' + job);
+    renderSteps(j);
+    if (j.done) {
+      clearInterval(timer); $('start').disabled = false; $('start').textContent = 'Run diagnostics again';
+      $('result').style.display = '';
+      const bad = j.steps.some(s => !s.ok);
+      $('verdict').innerHTML = j.verdict.map(v => `<div class="verdict ${bad ? 'bad' : 'good'}">${esc(v)}</div>`).join('');
+      lastScript = j.script.join('\n'); $('script').textContent = lastScript;
+    }
+  } catch (e) { clearInterval(timer); $('start').disabled = false; $('progress').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+$('start').addEventListener('click', async () => {
+  $('start').disabled = true; $('start').textContent = 'Running…'; $('result').style.display = 'none';
+  try { job = (await api('/callmode/start', { method: 'POST' })).job; renderSteps({ steps: [] }); timer = setInterval(poll, 1500); poll(); }
+  catch (e) { $('start').disabled = false; $('start').textContent = 'Run diagnostics now'; $('progress').style.display = ''; $('progress').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+});
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(lastScript); $('saveMsg').textContent = 'Copied.'; } catch (e) { $('saveMsg').textContent = 'Select the text and copy it.'; }
+});
+$('save').addEventListener('click', async () => {
+  const id = $('incSel').value; if (!id) { $('saveMsg').textContent = 'Choose an incident first.'; return; }
+  try { await api(`/callmode/${job}/save`, { method: 'POST', body: JSON.stringify({ incident_id: id }) }); $('saveMsg').textContent = 'Saved to the incident.'; }
+  catch (e) { $('saveMsg').textContent = e.message; }
+});
+async function loadIncidents() {
+  try { (await api('/incidents')).incidents.filter(i => i.status === 'open').forEach(i => $('incSel').add(new Option(i.title, i.id))); } catch (e) {}
+}
+async function loadPoints() {
+  $('points').textContent = 'Loading…';
+  try { const d = await api('/talking-points?days=' + $('days').value); $('points').innerHTML = '<ol>' + d.points.map(p => `<li>${esc(p)}</li>`).join('') + '</ol>'; }
+  catch (e) { $('points').innerHTML = `<span class="${/cancel/i.test(e.message) ? '' : 'err'}">${esc(e.message)}</span>`; }
+}
+$('days').addEventListener('change', loadPoints);
+loadIncidents(); loadPoints();
+</script>
+</body>
+</html>

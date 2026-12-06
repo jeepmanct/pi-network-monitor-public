@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: outdoor temperature and humidity (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=1min
+OnUnitActiveSec=900s
+Unit=weather.service
+
+[Install]
+WantedBy=timers.target

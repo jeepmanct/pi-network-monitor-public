@@ -1,0 +1,10 @@
+[Unit]
+Description=Pi Network Monitor: daily email summary (timer)
+
+[Timer]
+OnCalendar=*-*-* 08:00:00
+Persistent=true
+Unit=daily_summary.service
+
+[Install]
+WantedBy=timers.target

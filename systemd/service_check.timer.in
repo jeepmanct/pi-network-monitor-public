@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: per-service checks (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=2min
+OnUnitActiveSec=300s
+Unit=service_check.service
+
+[Install]
+WantedBy=timers.target

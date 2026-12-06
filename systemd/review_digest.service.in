@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: weekly review digest
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/review_digest.py
+TimeoutStartSec=180

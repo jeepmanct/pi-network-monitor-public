@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Insights</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-2: #e5742c; --series-1-wash: rgba(42,120,214,0.10);
+    --good: #0ca30c; --warning: #fab219; --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-2: #f08a4b; --series-1-wash: rgba(57,135,229,0.14); --critical: #e66767;
+    }
+  }
+  :root[data-theme="dark"] { color-scheme: dark; --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781; --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --series-1: #3987e5; --series-2: #f08a4b; --series-1-wash: rgba(57,135,229,0.14); --critical: #e66767; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  h2 { font-size: 1.05rem; margin: 2rem 0 0.2rem; }
+  .subtitle, .caption { color: var(--text-secondary); font-size: 0.85rem; }
+  .caption { margin-bottom: 0.6rem; }
+  a.back { color: var(--series-1); text-decoration: none; font-size: 0.9rem; }
+  .controls { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-bottom: 1rem; }
+  select, input, button { font: inherit; color: var(--text-primary); background: var(--surface-1);
+         border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.7rem; }
+  button { cursor: pointer; } button:hover { border-color: var(--series-1); }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1rem; }
+  .findings { list-style: none; margin: 0; padding: 0; }
+  .findings li { padding: 0.45rem 0; border-bottom: 1px solid var(--gridline); }
+  .findings li:last-child { border-bottom: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.9rem; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.7rem; margin: 0.6rem 0; }
+  .stat .n { font-size: 1.5rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stat .l { color: var(--text-secondary); font-size: 0.78rem; }
+  .ctitle { font-weight: 600; font-size: 0.9rem; margin-bottom: 0.3rem; }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { fill: var(--text-muted); font-size: 10px; }
+  .bar1 { fill: var(--series-1); } .bar2 { fill: var(--series-2); } .mine { fill: var(--series-2); }
+  .gl { stroke: var(--gridline); stroke-width: 1; } .plan { stroke: var(--good); stroke-width: 1.2; stroke-dasharray: 4 3; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+  th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--gridline); }
+  th { color: var(--text-secondary); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.03em; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.best td:first-child::after { content: "fastest"; margin-left: 0.5rem; font-size: 0.7rem; color: var(--good); border: 1px solid var(--good); border-radius: 999px; padding: 0 0.4rem; }
+  a { color: var(--series-1); }
+  .pill.ok { color: var(--good); border-color: var(--good); } .pill.firing { color: var(--critical); border-color: var(--critical); }
+  .pill { display: inline-block; padding: 0.1rem 0.6rem; border-radius: 999px; font-size: 0.78rem; border: 1px solid var(--border); margin-right: 0.3rem; }
+  .note { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.4rem; }
+  .err { color: var(--critical); }
+  .tablewrap { overflow-x: auto; }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') {
+  window.NETMON.apiPort = window.NETMON.httpsApiPort;
+}
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Insights</h1><div class="subtitle" id="sub">Your provider, speed, short drops, DNS and Wi-Fi</div></div>
+    
+  </header>
+
+  <!-- ISP -->
+  <h2>Your internet provider</h2>
+  <div class="controls">
+    <label for="days" class="caption">Look back:</label>
+    <select id="days"><option value="1">1 day (past 24 hours)</option><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">12 months</option></select>
+    <span class="pill" id="ispPill"></span>
+    <span class="caption" style="margin-left:auto"><span id="planText"></span> <a href="locations.html">Change plan speed</a></span>
+  </div>
+  <div class="card"><ul class="findings" id="findings"><li class="caption">Loading…</li></ul></div>
+  <div class="stats card" id="ispStats"></div>
+  <div class="grid">
+    <div class="card"><div class="ctitle">Download speed by hour</div><div class="caption">Average Mbps from your speedtests; dashed line is your plan</div><div id="chSpeed"></div></div>
+    <div class="card"><div class="ctitle">Latency by hour</div><div class="caption">Average ping to 8.8.8.8, in ms</div><div id="chLat"></div></div>
+  </div>
+
+  <div class="card" id="congCard" style="margin-top:.9rem;display:none"><div class="ctitle">Evening congestion</div><div id="congText"></div></div>
+
+  <div class="card" id="srvCard" style="margin-top:.9rem;display:none"><div class="ctitle">Speed by server</div>
+    <div class="caption">Your provider's own speedtest server compared with servers on other networks (tested twice a day).</div>
+    <div id="srvText"></div><div class="tablewrap" id="srvTable"></div></div>
+
+  <div class="card" style="margin-top:.9rem">When outages happen and whether weather goes with them: <a href="patterns.html">Outage Patterns</a>. A report for your provider: <a href="report.html#provider">Report &amp; Export</a>.</div>
+
+  <!-- Short drops -->
+  <h2>Short drops</h2>
+  <div class="caption">The monitor pings your router, your provider's first hop and the internet once a second. A drop is two or more lost packets in a row, which the once-a-minute checks can't see.</div>
+  <div class="card"><ul class="findings" id="dropFindings"><li class="caption">Loading…</li></ul>
+    <div class="grid" style="margin-top:.7rem"><div><div class="ctitle">Drops by hour of day</div><div id="chDrops"></div></div>
+    <div><div class="ctitle">Longest drops</div><div class="tablewrap" id="dropTable"></div></div></div>
+    <div class="ctitle" style="margin-top:1rem">Drop bursts</div><div class="caption" id="burstNote"></div><div class="tablewrap" id="burstTable"></div></div>
+
+  <!-- DNS -->
+  <h2>DNS servers compared</h2>
+  <div class="caption">Slow name lookups feel like a slow connection. <b>Uncached</b> is a lookup the server has to resolve from scratch, which is what you feel on a first visit to a site. Last 24 hours.</div>
+  <div class="card tablewrap" id="dns"></div>
+
+  <!-- Wi-Fi -->
+  <h2>Wi-Fi airspace</h2>
+  <div class="caption">What this Pi hears around it. Crowded channels slow Wi-Fi down for everything on that channel. Your router's networks are shown in orange.</div>
+  <div id="wifi"><div class="card caption">Loading…</div></div>
+</div>
+
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hourLabel = h => ((h % 12) || 12) + (h < 12 ? 'a' : 'p');
+
+function authHeader(reprompt) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function api(path, opts, needAuth, retrying) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (needAuth) { const a = authHeader(!!retrying); if (!a) throw new Error('Sign-in cancelled'); headers.Authorization = a; }
+  const r = await fetch(API + path, { ...(opts || {}), headers });
+  if (r.status === 401 && needAuth && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return api(path, opts, needAuth, true); }
+  if (!r.ok) { let t = ''; try { t = (await r.json()).output || ''; } catch (e) {} throw new Error(t || `HTTP ${r.status}`); }
+  return r.json();
+}
+
+/* Simple SVG bar chart. values: array (null = no data); labels: array; opts.line draws a reference line. */
+function bars(values, labels, o = {}) {
+  const W = 340, H = 150, L = 30, B = 20, T = 8, n = values.length, cw = (W - L - 4) / n;
+  const nums = values.filter(v => v != null), max = Math.max(o.line || 0, ...nums, o.min || 1) * 1.1;
+  const y = v => T + (H - T - B) * (1 - v / max);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label || 'chart')}">`;
+  for (let i = 0; i <= 3; i++) {
+    const v = max / 1.1 * i / 3;
+    s += `<line class="gl" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 3}" y="${y(v) + 3}" text-anchor="end">${v >= 10 ? Math.round(v) : v.toFixed(1)}</text>`;
+  }
+  values.forEach((v, i) => {
+    const x = L + i * cw + cw * 0.12;
+    if (v != null) s += `<rect class="${o.cls ? o.cls(i) : 'bar1'}" x="${x}" y="${y(v)}" width="${cw * 0.76}" height="${Math.max(0, H - B - y(v))}" rx="1.5"><title>${esc(labels[i])}: ${v}${o.unit || ''}</title></rect>`;
+    if (i % (o.every || 1) === 0) s += `<text x="${x + cw * 0.38}" y="${H - 6}" text-anchor="middle">${esc(labels[i])}</text>`;
+  });
+  if (o.line) s += `<line class="plan" x1="${L}" x2="${W}" y1="${y(o.line)}" y2="${y(o.line)}"/>`;
+  return s + '</svg>';
+}
+const nonEmpty = a => a.some(v => v);
+
+async function loadIsp() {
+  const days = document.getElementById('days').value;
+  try {
+    const d = await api('/insights/isp?days=' + days);
+    document.getElementById('findings').innerHTML = d.findings.map(f => `<li>${esc(f)}</li>`).join('');
+    const o = d.outages, s = d.speed;
+    document.getElementById('ispPill').textContent = d.isp.org ? d.isp.org : 'ISP not detected yet';
+    const stat = (n, l) => `<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+    document.getElementById('ispStats').innerHTML =
+      stat(o.count, 'outages') + stat(o.total_seconds ? (o.total_seconds / 60).toFixed(0) + ' min' : '0', 'total downtime') +
+      stat(s.median_down != null ? s.median_down + ' Mbps' : '–', 'median download') +
+      stat(s.median_up != null ? s.median_up + ' Mbps' : '–', 'median upload') +
+      stat(s.plan_pct_down != null ? s.plan_pct_down + '%' : '–', 'of plan delivered') +
+      stat(d.isp.ip_changes, 'IP address changes');
+    const hours = [...Array(24).keys()], hl = hours.map(hourLabel);
+    document.getElementById('chSpeed').innerHTML = s.tests ? bars(s.down_by_hour, hl, { every: 3, unit: ' Mbps', line: s.plan.down || 0, label: 'Download by hour' }) : '<div class="caption">No speedtests yet (they run every 15 min).</div>';
+    document.getElementById('chLat').innerHTML = s.latency_by_hour.some(v => v != null) ? bars(s.latency_by_hour, hl, { every: 3, unit: ' ms', cls: () => 'bar2', label: 'Latency by hour' }) : '<div class="caption">No data yet.</div>';
+    const cg = s.congestion, cc = document.getElementById('congCard');
+    if (cg) { cc.style.display = ''; document.getElementById('congText').innerHTML = `<span class="pill ${cg.level === 'none' || cg.level === 'mild' ? 'ok' : 'firing'}">${esc(cg.level)}</span> ${esc(cg.text)}`; } else cc.style.display = 'none';
+    document.getElementById('planText').textContent = s.plan.down ? `Your plan: ${s.plan.down} down / ${s.plan.up || '?'} up Mbps.` : 'Plan speed not set.';
+  } catch (e) { document.getElementById('findings').innerHTML = `<li class="err">Could not load: ${esc(e.message)}</li>`; }
+}
+
+async function loadServers() {
+  try {
+    const d = await api('/insights/servers?days=' + document.getElementById('days').value);
+    document.getElementById('srvCard').style.display = d.servers.length ? '' : 'none';
+    document.getElementById('srvText').innerHTML = d.finding ? `<div style="margin:.3rem 0">${esc(d.finding)}</div>` : '';
+    document.getElementById('srvTable').innerHTML = d.servers.length ? `<table><thead><tr><th>Server</th><th>Network</th><th class="num">Down</th><th class="num">Up</th><th class="num">Ping</th><th class="num">Tests</th></tr></thead><tbody>` +
+      d.servers.map(s => `<tr><td>${esc(s.name)}<div class="note" style="margin:0">${esc(s.location)}</div></td><td>${s.kind === 'isp' ? "provider's own" : 'other'}</td><td class="num">${s.down} Mbps</td><td class="num">${s.up} Mbps</td><td class="num">${s.ping} ms</td><td class="num">${s.tests}</td></tr>`).join('') + '</tbody></table>' : '';
+  } catch (e) {}
+}
+
+async function loadDrops() {
+  try {
+    const d = await api('/insights/blips?days=' + document.getElementById('days').value);
+    document.getElementById('dropFindings').innerHTML = d.findings.map(f => `<li>${esc(f)}</li>`).join('');
+    document.getElementById('chDrops').innerHTML = nonEmpty(d.by_hour) ? bars(d.by_hour, [...Array(24).keys()].map(hourLabel), { every: 3, min: 2, cls: () => 'bar2', label: 'Drops by hour' }) : '<div class="caption">No short drops recorded.</div>';
+    const label = k => ({ gateway: 'your router', isp: "provider's first hop", beyond: 'beyond the provider', upstream: 'past your router', unknown: '–' }[k] || k);
+    document.getElementById('dropTable').innerHTML = d.worst.length
+      ? `<table><thead><tr><th>When</th><th class="num">Length</th><th>Also seen at</th></tr></thead><tbody>` +
+        d.worst.slice(0, 8).map(w => `<tr><td>${new Date(w.t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })}</td><td class="num">${w.estimated ? 'about ' : ''}${w.seconds} s</td><td>${esc(label(w.where))}</td></tr>`).join('') + '</tbody></table>'
+      : '<div class="caption">None.</div>';
+    const bursts = d.bursts || [], span = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+    document.getElementById('burstNote').textContent = bursts.length
+      ? `Drops no more than ${Math.round(d.burst_gap_s / 60)} minutes apart, grouped. Showing the latest ${bursts.length} of ${d.burst_count}.` : '';
+    document.getElementById('burstTable').innerHTML = bursts.length
+      ? `<table><thead><tr><th>Started</th><th class="num">Lasted</th><th class="num">Drops</th><th class="num">Time lost</th><th>Mostly seen at</th></tr></thead><tbody>` +
+        bursts.map(b => `<tr><td>${new Date(b.t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td class="num">${span(b.seconds)}</td><td class="num">${b.drops}</td><td class="num">${b.estimated ? 'about ' : ''}${span(b.lost_seconds)}</td><td>${esc(label(b.where))}</td></tr>`).join('') + '</tbody></table>'
+      : '<div class="caption">No bursts in this period.</div>';
+  } catch (e) {
+    document.getElementById('dropFindings').innerHTML = `<li class="err">Could not load: ${esc(e.message)}</li>`;
+    ['burstNote', 'burstTable'].forEach(id => document.getElementById(id).innerHTML = '');
+  }
+}
+
+async function loadDns() {
+  const el = document.getElementById('dns');
+  try {
+    const d = await api('/insights/dns?days=1');
+    if (!d.resolvers.length) { el.innerHTML = '<div class="caption">No data yet. DNS is sampled every 5 minutes.</div>'; return; }
+    el.innerHTML = `<table><thead><tr><th>Server</th><th class="num">Uncached avg</th><th class="num">Worst</th><th class="num">Cached avg</th><th class="num">Answered</th></tr></thead><tbody>` +
+      d.resolvers.map(r => `<tr class="${r.resolver === d.fastest ? 'best' : ''}"><td>${esc(r.resolver)}</td>
+        <td class="num">${r.uncached_ms ?? '–'} ms</td><td class="num">${r.uncached_max_ms ?? '–'} ms</td>
+        <td class="num">${r.cached_ms ?? '–'} ms</td><td class="num">${r.reliability_pct ?? '–'}%</td></tr>`).join('') + '</tbody></table>' +
+      `<div class="note">"router" is your gateway, "system" is what this Pi uses by default.</div>`;
+  } catch (e) { el.innerHTML = `<div class="err">Could not load: ${esc(e.message)}</div>`; }
+}
+
+async function loadWifi() {
+  const el = document.getElementById('wifi');
+  try {
+    const d = await api('/insights/wifi', null, true);
+    const chan = (band, chans) => {
+      const counts = chans.map(c => d.aps.filter(a => a.band === band && a.chan === c && !a.mine).length);
+      const mine = chans.map(c => d.aps.some(a => a.band === band && a.chan === c && a.mine));
+      return bars(counts.map((n, i) => n || (mine[i] ? 0.0001 : 0)), chans.map(String), { min: 3, cls: i => mine[i] ? 'mine' : 'bar1', label: band + ' GHz channels' });
+    };
+    const ch5 = [...new Set(d.aps.filter(a => a.band === '5').map(a => a.chan))].sort((a, b) => a - b);
+    const rec = d.recommendation;
+    let html = '<div class="grid">';
+    html += `<div class="card"><div class="ctitle">2.4 GHz channels</div><div class="caption">Networks per channel (orange = your router). Channels overlap: 1, 6 and 11 are the clean ones.</div>${chan('2.4', [1,2,3,4,5,6,7,8,9,10,11])}</div>`;
+    html += `<div class="card"><div class="ctitle">5 GHz channels</div><div class="caption">Each channel stands alone, so only the same channel competes.</div>${ch5.length ? chan('5', ch5) : '<div class="caption">No 5 GHz networks heard.</div>'}</div></div>`;
+    html += '<div class="card" style="margin-top:.9rem"><ul class="findings">';
+    const mc = d.mine_channels || {};
+    html += Object.keys(mc).length
+      ? `<li>Your router is on ${Object.entries(mc).map(([b, c]) => `<b>${b} GHz channel ${c}</b> (${d.overlapping[b]} other network${d.overlapping[b] === 1 ? '' : 's'} on or overlapping it)`).join(' and ')}.</li>`
+      : '<li>Could not tell which networks are your router\'s (the Pi needs to see it).</li>';
+    if (rec) html += `<li><b>Suggestion:</b> 2.4 GHz channel ${rec.suggested} is quieter than channel ${rec.current} (interference score ${rec.suggested_score} vs ${rec.current_score}). Changing it in your router's Wi-Fi settings may help.</li>`;
+    else if (mc['2.4']) html += '<li>Your 2.4 GHz channel looks fine; no clearly better one nearby.</li>';
+    if (d.link) html += `<li>This Pi is on Wi-Fi: ${esc(d.link.ssid || '')} at ${d.link.signal_dbm} dBm, ${d.link.bitrate_mbps} Mbps.</li>`;
+    html += `</ul><div class="note">Measured from the Pi's location; the view from your devices may differ. ${d.aps.length} networks heard, scanned ${new Date(d.time * 1000).toLocaleString()}.</div></div>`;
+    el.innerHTML = html;
+  } catch (e) { el.innerHTML = `<div class="card ${/cancel/i.test(e.message) ? '' : 'err'}">${esc(e.message)}</div>`; }
+}
+
+document.getElementById('days').addEventListener('change', () => { loadIsp(); loadDrops(); loadServers(); });
+loadIsp(); loadDrops(); loadServers(); loadDns(); loadWifi();
+</script>
+</body>
+</html>

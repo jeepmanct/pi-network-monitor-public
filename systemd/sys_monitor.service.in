@@ -1,0 +1,8 @@
+[Unit]
+Description=Pi Network Monitor: system stats
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/sys_monitor.py
