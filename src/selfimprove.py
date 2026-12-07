@@ -35,6 +35,7 @@ MAX_DEPLOYS_PER_DAY = 2
 START_AFTER_HOUR = 8                # local time; the daily digest goes out at 08:00
 RETRY_AFTER_DAYS = 14               # a finding that was tried is not tried again sooner
 SESSION_TIMEOUT_H = 4               # no pull request by then: give up on the session
+PR_BODY_FILE = ".selfimprove-pr-body.md"    # the pull request body a session writes (uncommitted) and passes to `gh pr create --body-file`
 VERDICT_FILE = ".selfimprove-verdict.txt"   # a session that finds nothing worth changing writes its reason here (inside its worktree) instead of opening a PR
 # Errors of these types are what a down link looks like (a symptom, not a code bug), so they are never worked on.
 LINK_ERROR_TYPES = {"ConnectionError", "ConnectTimeout", "ReadTimeout", "Timeout", "NewConnectionError", "MaxRetryError", "gaierror"}
@@ -172,6 +173,8 @@ def findings(today=None, run_cmd=run, run_tests=None):
     try:
         import review_digest
         for e in review_digest.errors(today):
+            if gate.denied(f"src/{e['file']}"):
+                continue                # the gate would refuse any change to that file, so a session could only give up
             if e["days"] >= REPEAT_DAYS and e["type"] not in LINK_ERROR_TYPES:
                 out.append({"id": f"error:{e['file']}:{e['line']}:{e['type'] or ''}", "kind": "repeating error",
                             "what": f"{e['file']} line {e['line']} {e['type'] or ''} on {e['days']} of the last 7 days ({e['count']} times, job {e['job']})",
@@ -351,8 +354,10 @@ Rules (a separate program checks them; breaking one just means a person has to r
 
 {tests_rules}Steps: measure the problem first (a number: timing, count, error rate; say how); make the fix; run the FULL suite with
 `{py} -m pytest` from the worktree and make it pass; measure again; commit; `git push -u origin {branch}`; open a pull request into
-master with `gh pr create` whose body has the problem, the change, and a before/after table of your measurements, plus the test result.
-End the body with: 🤖 Generated with [Claude Code](https://claude.com/claude-code). End commit messages with:
+master. The body has the problem, the change, and a before/after table of your measurements, plus the test result, and ends with:
+🤖 Generated with [Claude Code](https://claude.com/claude-code). Write the body with the Write tool into {worktree}/{PR_BODY_FILE} (do not commit it),
+then open the pull request with ONE single-line command and no pipes: `gh pr create --base master --title "SHORT TITLE" --body-file {worktree}/{PR_BODY_FILE}`
+(a command with a multi-line --body is refused by the permission rules, because the allow rule does not match across lines). End commit messages with:
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>. Then stop."""
 
 

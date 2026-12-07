@@ -675,3 +675,22 @@ def test_pending_tool_reads_the_last_tool_use_and_scrubs_it(tmp_path, monkeypatc
     out = si.pending_tool({"session": "abcdef12"})
     assert out.startswith("Bash") and "ls /x" in out and "example.com" not in out
     assert si.pending_tool({"session": ""}) == "unknown"
+
+
+def test_findings_skip_errors_in_files_the_gate_denies(monkeypatch):
+    import selfcheck, review_digest, monitor_health
+    monkeypatch.setattr(selfcheck, "load_result", lambda: {"problems": []})
+    monkeypatch.setattr(monitor_health, "missed_alerts", lambda today: [])
+    row = {"job": "j", "line": 3, "type": "KeyError", "count": 9, "days": 4}
+    monkeypatch.setattr(review_digest, "errors", lambda today: [dict(row, file="net_advanced.py"), dict(row, file="netcheck.py"), dict(row, file="some_ui.py")])
+    out = [f["id"] for f in si.findings(run_cmd=Fake(), run_tests=lambda *a: True) if f["kind"] == "repeating error"]
+    assert out == ["error:some_ui.py:3:KeyError"]
+
+
+def test_prompt_has_sessions_open_the_pr_with_a_body_file():
+    """An inline multi-line --body was refused under dontAsk (2026-12-06, session 558bc670); the body goes in a file instead."""
+    prompt = si.prompt_for(FINDING, "selfimprove/x", "/w")
+    assert f"--body-file /w/{si.PR_BODY_FILE}" in prompt
+    assert "--body \"" not in prompt and "--body '" not in prompt
+    cmd = si.claude_command(prompt, "n")
+    assert "Bash(gh pr create*)" in cmd[cmd.index("--allowedTools") + 1].split(",")
