@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from datetime import datetime
 
 import config
-from network_id import get_network_id
+from network_id import as_ids, get_network_id
 
 FILE = config.DATA_DIR / "incidents.json"
 AUTO_OUTAGE_SECONDS = 600
@@ -94,7 +94,7 @@ def get(incident_id):
 
 
 def list_all(network_id=None):
-    items = [i for i in _load() if network_id is None or i.get("network_id") in (None, network_id)]
+    items = [i for i in _load() if network_id is None or i.get("network_id") in (None, *as_ids(network_id))]
     items.sort(key=lambda i: (i["status"] != "open", -i["start"]))
     return items
 

@@ -15,7 +15,8 @@ Only windows that start after the first modem reading are counted; earlier ones 
 import bisect
 
 import config
-from network_id import get_network_id
+from network_id import get_network_id, influx_scope
+from spans import within
 
 PAD_S = 30                      # readings this long before / after a window still count (the ping runs every 60 s)
 TABLE_ROWS = 25                 # per-event rows shown in a PDF
@@ -35,7 +36,7 @@ def _influx(sql):
 
 
 def _scope(nid):
-    return f"(network_id = '{nid}' OR network_id = '')"
+    return influx_scope(nid)
 
 
 def first_reading(nid, query=_influx):
@@ -72,7 +73,8 @@ def analyze(nid, outages, drops, query=_influx):
     """Verdicts for outages ([{"start","end"} epoch seconds, plus any other keys]) and drops ([{"t","seconds"}]).
     A drop that falls inside an outage window is not counted twice. Returns a dict for summarize() and the PDFs."""
     spans = [(o["start"], o["end"]) for o in outages]
-    drops = [d for d in drops if not any(a - PAD_S <= d["t"] <= b + PAD_S for a, b in spans)]
+    hit = within(spans, PAD_S)
+    drops = [d for d in drops if not hit(d["t"])]
     windows = spans + [(d["t"], d["t"] + d["seconds"]) for d in drops]
     if not windows:
         return {"events": [], "first": None}
@@ -106,10 +108,10 @@ def summarize(result):
     return out
 
 
-def table_events(events):
+def table_events(events, limit=TABLE_ROWS):
     """The per-event rows a PDF shows, in time order: every modem_down event first in line, then the most recent of the rest."""
-    down = [e for e in events if e["modem"] == "modem_down"][-TABLE_ROWS:]
-    rest = [e for e in events if e["modem"] != "modem_down"][-(TABLE_ROWS - len(down)):] if len(down) < TABLE_ROWS else []
+    down = [e for e in events if e["modem"] == "modem_down"][-limit:]
+    rest = [e for e in events if e["modem"] != "modem_down"][-(limit - len(down)):] if len(down) < limit else []
     return sorted(down + rest, key=lambda e: e["t"])
 
 

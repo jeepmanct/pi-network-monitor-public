@@ -20,6 +20,8 @@ import drop_probe
 import hop_loss
 import web_check
 import incidents
+from network_id import influx_scope, same_location_ids
+from spans import within
 
 NEAR_S = 600                         # a speedtest within this long of a drop counts as "near" it
 # outage_diag causes where the gateway still answered while nothing beyond it did
@@ -96,9 +98,9 @@ def speed_near_drops(tests, windows, plan_down, near=NEAR_S):
     """Speedtests (epoch, Mbps) taken within `near` seconds of a drop or outage window versus all others.
     Returns {"near": {n, median, pct}, "quiet": {...}} (None for an empty group)."""
     groups = {"near": [], "quiet": []}
+    hit = within(windows, near)
     for t, v in tests:
-        hit = any(a - near <= t <= b + near for a, b in windows)
-        groups["near" if hit else "quiet"].append(v)
+        groups["near" if hit(t) else "quiet"].append(v)
 
     def stat(xs):
         if not xs:
@@ -134,7 +136,8 @@ def gather(d, query, since_ts, now_ts, drops, windows):
     """Add d["pack"] to the report data. `query(sql)` returns rows as dicts with epoch times; `windows` are (start, end) epoch
     pairs of outages and trusted drops."""
     nid, move = d["network_id"], move_time()
-    where = f"WHERE time > {int(since_ts)}s AND time <= {int(now_ts) + 1}s AND (network_id = '{nid}' OR network_id = '')"
+    ids = same_location_ids(nid)
+    where = f"WHERE time > {int(since_ts)}s AND time <= {int(now_ts) + 1}s AND {influx_scope(ids)}"
     try:
         hourly = [(r["time"], r["v"]) for r in query(f"SELECT mean(value) AS v FROM blip_loss_percent {where} AND target = 'internet' GROUP BY time(1h) fill(none)")]
     except Exception:
@@ -153,23 +156,24 @@ def gather(d, query, since_ts, now_ts, drops, windows):
         synced_pct = 100 * synced[0]["v"] if synced and synced[0].get("v") is not None else None
     except Exception:
         synced_pct = None
-    probes = [p for p in drop_probe.load(nid, since_ts) if p["t"] <= now_ts]
-    log = [r for r in hop_loss.load_log(nid, since_ts) if r["t"] <= now_ts]
+    probes = [p for p in drop_probe.load(ids, since_ts) if p["t"] <= now_ts]
+    log = [r for r in hop_loss.load_log(ids, since_ts) if r["t"] <= now_ts]
     # hops that never answer pings are flagged, and bursts recorded before that was known are classified again
     silent = hop_loss.silent_hops(hop_loss.load_log() + probes)
     probes = [hop_loss.mark_silent(p, silent) for p in probes]
     probes = [dict(p, kind=drop_probe.classify(p)) for p in probes]
     log = [hop_loss.mark_silent(r, silent) for r in log]
-    near_log = [r for r in log if any(a - 300 <= r["t"] <= b + 300 for a, b in windows)]
+    hit = within(windows, 300)
+    near_log = [r for r in log if hit(r["t"])]
     d["pack"] = {
         "move": move, "labels": period_labels(move), "periods": period_stats(d["outages"], drops, move),
         "daily": daily_table(hourly, d["outages"], move), "speed": speed_near_drops(tests, windows, d["plan"]["down"]),
         "clock": clock_sync.status(), "clock_pct": synced_pct, "clock_text": clock_sync.sentence(clock_sync.status(), synced_pct),
-        "baseline": daily_baseline.summary([r for r in daily_baseline.load(nid, since_ts) if r.get("t", 0) <= now_ts]),
+        "baseline": daily_baseline.summary([r for r in daily_baseline.load(ids, since_ts) if r.get("t", 0) <= now_ts]),
         "probes": probes, "bursts": burst_summary(probes),
         "path_findings": hop_loss.where_loss_starts(probes) or hop_loss.where_loss_starts(near_log),
         "path_all": hop_loss.where_loss_starts(log), "hop_log_near": near_log, "hop_log": log, "hop_runs": len(log),
-        "incidents": incident_lines(nid, since_ts, now_ts),
+        "incidents": incident_lines(ids, since_ts, now_ts),
     }
     return d["pack"]
 

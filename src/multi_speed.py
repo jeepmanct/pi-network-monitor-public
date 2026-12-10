@@ -23,7 +23,7 @@ import requests
 
 import config
 import netsettings
-from network_id import get_network_id
+from network_id import as_ids, get_network_id
 
 LOG = config.DATA_DIR / "multispeed.json"
 LOG_MAX = 600
@@ -79,7 +79,7 @@ def load(network_id=None, since=0):
             rows = json.load(f)
     except (OSError, ValueError):
         return []
-    return [r for r in rows if r["t"] >= since and (network_id is None or r.get("network_id") in (None, network_id))]
+    return [r for r in rows if r["t"] >= since and (network_id is None or r.get("network_id") in (None, *as_ids(network_id)))]
 
 
 MIN_TESTS = 3          # per server before any conclusion: one slow reading is usually just a busy test server

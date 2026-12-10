@@ -28,7 +28,7 @@ import config
 import outage_diag
 import pingutil
 import web_check
-from network_id import get_network_id
+from network_id import as_ids, get_network_id
 
 influx_url = config.INFLUX_WRITE_URL
 LOG_FILE = config.DATA_DIR / "hop_log.json"
@@ -202,7 +202,7 @@ def load_log(net_id=None, since=0):
             log = json.load(f)
     except (OSError, ValueError):
         return []
-    return [r for r in log if r["t"] >= since and (net_id is None or r.get("network_id") in (None, net_id))]
+    return [r for r in log if r["t"] >= since and (net_id is None or r.get("network_id") in (None, *as_ids(net_id)))]
 
 
 def save(entry):

@@ -70,6 +70,7 @@
   .pk { max-height: 28rem; overflow: auto; margin-top: 0.4rem; } .pk div { font-family: ui-monospace, Menlo, monospace; font-size: 0.74rem; white-space: nowrap; }
   .pk div.lost { color: var(--critical); font-weight: 600; }
   .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.4rem 0; }
+  #saved { width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis; }
   label.f { display: block; font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.6rem; }
   label.f input, textarea { width: 100%; }
   textarea { font: inherit; font-size: 0.85rem; padding: 0.5rem 0.6rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); resize: vertical; }
@@ -97,7 +98,7 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
     <h2>1. Choose the period</h2>
     <div class="row"><label><input type="radio" name="mode" value="last" checked> The last</label>
       <input id="amount" type="number" min="0.25" step="any" value="7" aria-label="How many" style="width:6rem">
-      <select id="unit" aria-label="Hours or days"><option value="hours">hours</option><option value="days" selected>days</option></select></div>
+      <select id="unit" aria-label="Hours or days"><option value="hours">hours</option><option value="days" selected>days</option></select> <span>(up to 30 days)</span></div>
     <div class="row"><label><input type="radio" name="mode" value="range"> From</label>
       <input id="from" type="datetime-local" aria-label="From"> to <input id="to" type="datetime-local" aria-label="To (empty means now)"></div>
     <label class="f">Provider name <input id="provider" maxlength="200"></label>

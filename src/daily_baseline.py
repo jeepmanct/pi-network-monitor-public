@@ -19,7 +19,7 @@ import config
 import hop_loss
 import outage_diag
 import pingutil
-from network_id import get_network_id
+from network_id import as_ids, get_network_id
 
 LOG_FILE = config.DATA_DIR / "baseline_log.json"
 LOG_MAX = 800
@@ -59,7 +59,7 @@ def load(net_id=None, since=0):
             log = json.load(f)
     except (OSError, ValueError):
         return []
-    return [r for r in log if r["t"] >= since and (net_id is None or r.get("network_id") in (None, net_id))]
+    return [r for r in log if r["t"] >= since and (net_id is None or r.get("network_id") in (None, *as_ids(net_id)))]
 
 
 def summary(entries):

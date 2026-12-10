@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import config
-from network_id import get_network_id
+from network_id import as_ids, get_network_id
 
 LOG_FILE = config.DATA_DIR / "outage_log.json"
 CURRENT = config.state_file("outage_diag.json")
@@ -233,7 +233,7 @@ def mark_notified(entry, notified):
 def load_log(network_id=None):
     """The outage log; with `network_id`, only that location's entries (older untagged entries count for any)."""
     log = _read(LOG_FILE, [])
-    return [e for e in log if network_id is None or e.get("network_id") in (None, network_id)]
+    return [e for e in log if network_id is None or e.get("network_id") in (None, *as_ids(network_id))]
 
 
 def offline(entry, blips):

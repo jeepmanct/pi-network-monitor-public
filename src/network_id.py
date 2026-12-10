@@ -195,6 +195,16 @@ def same_location_ids(net_id):
     return sorted(group)
 
 
+def as_ids(net_id):
+    """One network id, or several that are one place, as a list."""
+    return [net_id] if isinstance(net_id, str) else list(net_id)
+
+
+def influx_scope(net_id):
+    """InfluxDB condition for readings of these network ids; untagged ones count for any."""
+    return "(" + " OR ".join(f"network_id = '{n}'" for n in [*as_ids(net_id), ""]) + ")"
+
+
 def set_same_location(net_id, other_id):
     """Say net_id and other_id are one place (a router swap). Both must already be known networks."""
     registry = _load_registry()

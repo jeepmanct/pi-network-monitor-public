@@ -9,6 +9,7 @@ Every figure is computed here. The AI is given those figures only and words them
 that is not among them. What is sent to it is facts(): times, lengths, loss figures and check results, with every IP and
 hardware address removed. Never sent: public IP, location, device names, account or ticket numbers, captured packets.
 """
+import statistics
 import json
 import logging
 import os
@@ -33,15 +34,22 @@ import ledger
 import outage_diag
 import router_analysis
 import web_check
-from network_id import get_network_id
+from network_id import get_network_id, influx_scope, same_location_ids
 
 DIR = config.DATA_DIR / "casefiles"
 KEEP_DRAFTS = 30
-MIN_DAYS, MAX_DAYS = 1 / 96, 365
+MIN_DAYS, MAX_DAYS = 1 / 96, 30
 AI_URL = "https://api.anthropic.com/v1/messages"
 PRICES = {"claude-sonnet-5-5": (2.0, 10.0)}          # dollars per million tokens (input, output); other models show tokens only
 LISTED = 40                                          # longest outages and drops named to the AI
-APPENDIX_ROWS = 2000
+EXAMPLE_ROWS = 5          # rows shown from each long list; the spreadsheets hold the rest
+LENGTH_BANDS = (("Under 5 seconds", 0, 5), ("5 to 14 seconds", 5, 15), ("15 to 59 seconds", 15, 60), ("A minute or more", 60, float("inf")))
+WHERE_MEANS = {"beyond": "Router or modem and the provider's first hop answered; loss was further out",
+               "provider": "Router or modem answered; loss began at the provider's first hop",
+               "local": "The router or modem lost packets too",
+               "unknown": "Not enough readings at that moment to say"}
+BURST_MEANS = {"clean_outage": "Modem answered, nothing beyond it did", "partial_loss": "Some pings were lost, not all",
+               "modem_down": "The modem did not answer either", "recovered": "Connection was back before the test finished"}
 ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}$")
 ADDRESS_RE = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b|\b(?:\d{1,3}\.){3}\d{1,3}\b"
                         r"|\b(?:[0-9A-Fa-f]{1,4}:){3,7}[0-9A-Fa-f]{1,4}\b|\b(?:[0-9A-Fa-f]{1,4}:)+:(?:[0-9A-Fa-f]{1,4}\b)?(?::[0-9A-Fa-f]{1,4}\b)*")
@@ -99,7 +107,7 @@ def window(form, now=None):
         raise CaseError("Choose a period: a number of hours or days, or a start and end time.")
     end = min(end, now)
     if not MIN_DAYS * 86400 <= end - since <= MAX_DAYS * 86400:            # also rejects NaN and an end before the start
-        raise CaseError("The period must be between 15 minutes and 365 days, and must have started already.")
+        raise CaseError(f"The period must be between 15 minutes and {MAX_DAYS} days, and must have started already.")
     return since, end
 
 
@@ -121,7 +129,7 @@ def redact(value):
 def router_lines(d):
     """The router's internet-link lines inside the period. Login lines are left out."""
     try:
-        events = router_analysis.key_events((time.time() - d["since_ts"]) / 86400, d["network_id"])
+        events = router_analysis.key_events((time.time() - d["since_ts"]) / 86400, same_location_ids(d["network_id"]))
     except Exception as e:
         logging.warning("case file: router lines unavailable: %s", e)
         return []
@@ -277,6 +285,22 @@ def drafts():
     return out
 
 
+def earlier(d, query=None):
+    """One sentence saying the problem was already being recorded before this period, or None if it was not."""
+    where = f"time <= {int(d['since_ts'])}s AND {influx_scope(same_location_ids(d['network_id']))}"
+    try:
+        run = query or evidence._query
+        count = run(f"SELECT count(value) AS n FROM network_outage_duration WHERE {where}")
+        if not count or not count[0].get("n"):
+            return None
+        first = run(f"SELECT first(value) AS v FROM network_outage_duration WHERE {where}")[0]["time"]
+    except Exception as e:                      # a missing sentence must not stop the document
+        logging.warning("case file: earlier outages unavailable: %s", e)
+        return None
+    return (f"This was already happening before the period covered here: the monitor recorded {count[0]['n']} outage(s) "
+            f"between {datetime.fromtimestamp(first):%Y-%m-%d} and the start of this report.")
+
+
 def draft(form, net_id=None, ai=ask_ai):
     """Measure the chosen period, have it worded, and keep the result for review."""
     since, end = window(form)
@@ -288,6 +312,9 @@ def draft(form, net_id=None, ai=ask_ai):
     given["provider"] = given["provider"] or d["provider"].get("name") or ""
     d["checks"] = casechecks.gather(d)
     data = facts(d, given["provider"])
+    before = earlier(d)
+    if before:
+        data["before_this_period"] = before
     cost, problem = None, None
     try:
         sections, cost = ai(data)
@@ -302,7 +329,7 @@ def draft(form, net_id=None, ai=ask_ai):
 
 
 # --------------------------------------------------------------------- the PDF
-def _cover(sections, given, checks):
+def _cover(sections, given, checks, before=None):
     def story(kit):
         from reportlab.lib.units import inch
         from reportlab.platypus import PageBreak, Paragraph, Spacer
@@ -311,6 +338,8 @@ def _cover(sections, given, checks):
         ref = [[label, escape(given.get(k, ""))] for k, label in (("account", "Account number"), ("ticket", "Ticket number"), ("contact", "Contact")) if given.get(k)]
         if ref:
             out += [kit.table([[a, para(b)] for a, b in ref], [1.4 * inch, 5.4 * inch], header=False, zebra=False)]
+        if before:
+            out += [Spacer(1, 6), para(before)]
         for key, heading in HEADINGS.items():
             value = sections.get(key)
             if not value:
@@ -329,6 +358,19 @@ def _cover(sections, given, checks):
     return story
 
 
+def drop_totals(drops):
+    """Counts and time lost by length and by where packets were lost, and the longest few as examples."""
+    secs = lambda xs: sum(b["seconds"] for b in xs)
+    bands = [(label, [b for b in drops if lo <= b["seconds"] < hi]) for label, lo, hi in LENGTH_BANDS]
+    where = {}
+    for b in drops:
+        where.setdefault(b.get("where") or "unknown", []).append(b)
+    return {"seconds": secs(drops), "median": statistics.median(b["seconds"] for b in drops),
+            "bands": [(label, len(xs), secs(xs)) for label, xs in bands if xs],
+            "where": [(k, len(xs), secs(xs)) for k, xs in sorted(where.items(), key=lambda kv: -len(kv[1]))],
+            "longest": sorted(drops, key=lambda b: (-b["seconds"], b["t"]))[:EXAMPLE_ROWS]}
+
+
 def _appendix(d):
     def story(kit):
         from reportlab.lib.units import inch
@@ -337,31 +379,57 @@ def _appendix(d):
         when = lambda t: datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S")
 
         def section(title, note, head, rows, widths):
-            if not rows:
-                return
-            if len(rows) > APPENDIX_ROWS:
-                note += f" The most recent {APPENDIX_ROWS} of {len(rows)} are shown; the spreadsheets hold the rest."
-                rows = rows[-APPENDIX_ROWS:]
-            out.extend([Paragraph(title, kit.H2), Paragraph(note, kit.S), kit.table([head] + rows, [w * inch for w in widths])])
+            if rows:
+                out.extend([Paragraph(title, kit.H2), Paragraph(note, kit.S),
+                            kit.table([head] + [[Paragraph(str(x), kit.B) for x in r] for r in rows], [w * inch for w in widths])])
 
-        drops = sorted(d.get("drop_list") or [], key=lambda b: b["t"])
-        section("All short drops", "Every drop of two or more lost pings in a row, confirmed by a second destination.",
-                ["START", "LENGTH", "ALSO LOST PACKETS AT"],
-                [[when(b["t"]), evidence.fmt_dur(b["seconds"]), voice(insights.WHERE_LABELS.get(b.get("where"), "unknown"))] for b in drops], [2.1, 1.2, 3.5])
+        drops = d.get("drop_list") or []
+        if drops:
+            t = drop_totals(drops)
+            section("Short drops: totals by length",
+                    f"{len(drops)} drops of two or more lost pings in a row, {evidence.fmt_dur(t['seconds'])} in all; "
+                    f"typical (median) length {evidence.fmt_dur(t['median'])}.",
+                    ["LENGTH", "DROPS", "SHARE", "TIME LOST"],
+                    [[label, n, f"{100 * n / len(drops):.0f}%", evidence.fmt_dur(secs)] for label, n, secs in t["bands"]], [2.4, 1.2, 1.2, 2.0])
+            section("Short drops: where packets were lost", "The monitor pings each step of the path during a drop.",
+                    ["WHERE", "WHAT IT MEANS", "DROPS", "TIME LOST"],
+                    [[voice(insights.WHERE_LABELS.get(k, "unknown")), voice(WHERE_MEANS.get(k, WHERE_MEANS["unknown"])), n, evidence.fmt_dur(secs)]
+                     for k, n, secs in t["where"]], [1.8, 3.2, 0.7, 1.1])
+            section("Short drops: examples", f"The {len(t['longest'])} longest. Every drop is listed in the spreadsheets.",
+                    ["START", "LENGTH", "ALSO LOST PACKETS AT"],
+                    [[when(b["t"]), evidence.fmt_dur(b["seconds"]), voice(insights.WHERE_LABELS.get(b.get("where"), "unknown"))]
+                     for b in t["longest"]], [2.1, 1.2, 3.5])
 
         loss = lambda xs: f"{sum(x['loss'] for x in xs) / len(xs):.0f}%" if xs else "-"
-        bursts = []
-        for p in sorted((d.get("pack") or {}).get("probes", []), key=lambda p: p["t"]):
-            hops = [h for h in p.get("hops", []) if not h.get("silent")]
-            failed = web_check.failed(p)
-            bursts.append([when(p["t"]), p["kind"].replace("_", " "), loss([p["gateway"]] if p.get("gateway") else []), loss(hops[:1]),
-                           loss(p.get("dests", [])), f"{failed[0]} of {failed[1]}" if failed[1] else "-"])
-        section("Measurements taken during drops", "A burst of fast pings to the modem, the provider's hops and several unrelated servers as each drop "
-                "began, with web connections tried at the same time. Loss is the share of those pings that went unanswered.",
-                ["TIME", "RESULT", "MODEM", "FIRST HOP", "INTERNET", "WEB FAILED"], bursts, [1.8, 1.4, 0.8, 0.9, 0.9, 1.0])
+        probes = sorted((d.get("pack") or {}).get("probes", []), key=lambda p: p["t"])
+        if probes:
+            kinds = Counter(p["kind"] for p in probes)
+            section("Measurements taken during drops: totals",
+                    f"{len(probes)} bursts of fast pings to the modem, the provider's hops and several unrelated servers, each as a drop began.",
+                    ["RESULT", "WHAT IT MEANS", "BURSTS", "SHARE"],
+                    [[k.replace("_", " "), BURST_MEANS.get(k, "-"), n, f"{100 * n / len(probes):.0f}%"] for k, n in kinds.most_common()],
+                    [1.5, 3.7, 0.8, 0.8])
+            examples = []
+            for p in probes[-EXAMPLE_ROWS:]:
+                hops = [h for h in p.get("hops", []) if not h.get("silent")]
+                failed = web_check.failed(p)
+                examples.append([when(p["t"]), p["kind"].replace("_", " "), loss([p["gateway"]] if p.get("gateway") else []), loss(hops[:1]),
+                                 loss(p.get("dests", [])), f"{failed[0]} of {failed[1]}" if failed[1] else "-"])
+            section("Measurements taken during drops: examples",
+                    f"The {len(examples)} most recent. Loss is the share of those pings that went unanswered. The spreadsheets list every one.",
+                    ["TIME", "RESULT", "MODEM", "FIRST HOP", "INTERNET", "WEB FAILED"], examples, [1.8, 1.4, 0.8, 0.9, 0.9, 1.0])
 
-        section("Router internet-link log", "Lines the customer's router logged about its internet connection. Supporting evidence only.",
-                ["TIME", "ROUTER MESSAGE"], [[when(e["t"]), Paragraph(escape(redact(e["text"])), kit.S)] for e in router_lines(d)], [1.8, 5.0])
+        lines = router_lines(d)
+        if lines:
+            seen = {}
+            for e in lines:
+                seen.setdefault(redact(e["text"]), []).append(e["t"])
+            common = sorted(seen.items(), key=lambda kv: -len(kv[1]))
+            section("Router internet-link log",
+                    f"{len(lines)} lines the customer's router logged about its internet connection, {len(common)} different messages; "
+                    f"the most frequent {min(len(common), EXAMPLE_ROWS)} are shown. Supporting evidence only.",
+                    ["ROUTER MESSAGE", "TIMES", "FIRST", "LAST"],
+                    [[escape(text), len(ts), when(min(ts)), when(max(ts))] for text, ts in common[:EXAMPLE_ROWS]], [3.4, 0.6, 1.4, 1.4])
         return out
     return story
 
@@ -379,7 +447,7 @@ def build(draft_id, sections=None, as_zip=False):
     given = saved["form"]
     d = evidence.gather((saved["end"] - saved["since"]) / 86400, saved["network_id"], end=saved["end"])
     d["provider"] = {**d["provider"], "name": given["provider"], "account": ""}      # the account number is printed once, below the title
-    d["case"] = {"period": period_text(saved["since"], saved["end"]), "cover": _cover(saved["sections"], given, casechecks.gather(d)),
+    d["case"] = {"period": period_text(saved["since"], saved["end"]), "cover": _cover(saved["sections"], given, casechecks.gather(d), earlier(d)),
                  "appendix": _appendix(d), "voice": voice, "method": casechecks.method_text()}
     d["report_id"] = ledger.next_id()
     name = f"case-file-{datetime.fromtimestamp(saved['since']):%Y%m%d-%H%M}-to-{datetime.fromtimestamp(saved['end']):%Y%m%d-%H%M}"

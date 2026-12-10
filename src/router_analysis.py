@@ -21,6 +21,7 @@ from functools import lru_cache
 from datetime import datetime, timedelta
 
 import router_log
+from network_id import as_ids
 
 STEP = 600                      # seconds; the finest step of any chart, and how finely a time range is cut
 SHAPES_MAX = 300                # sorts of message remembered per file (an outsider must not be able to grow this without end)
@@ -367,7 +368,7 @@ def key_events(days=7, net_id=None, now=None, directory=None):
     Failed logins are left to the Router Log page: outsiders can cause enough of them to bury everything else."""
     now = now or time.time()
     since = now - days * 86400
-    mine = lambda net: net_id is None or net == net_id
+    mine = lambda net: net_id is None or net in as_ids(net_id)
     out = []
     with _lock:
         for s in summaries(directory or router_log.LOG_DIR, since):

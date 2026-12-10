@@ -11,10 +11,13 @@ import evidence
 import hop_loss
 import insights
 import web_check
+from network_id import influx_scope, same_location_ids
+from spans import within
 
 SLACK_S = 30                 # a check this close to an outage or drop counts as taken during it
 LINK_NEAR_S = 300            # a cable-link change this close to an outage is called out beside it
 WEATHER_NEAR_S = 1200        # weather is logged every 15 minutes
+CLUSTERS_SHOWN = 5
 OTHER_CHECKS = (("dns_resolver_up", "DNS lookups"), ("http_check_up", "Website loads"), ("service_up", "Service connections"))
 LINK_NOTE = ("A link change means the Ethernet connection between the monitor and the device it is plugged into went down or "
              "came back. A modem restarting would do that, but so would a cable being moved: the data cannot tell which.")
@@ -51,8 +54,9 @@ def web_results(probes):
 def during(samples, windows):
     """How often a check failed during outages and drops, and at other times. `samples` is [(epoch, ok_value)]."""
     out = {"during_failed": 0, "during_tried": 0, "other_failed": 0, "other_tried": 0}
+    hit = within(windows, SLACK_S)
     for t, ok in samples:
-        k = "during" if any(a - SLACK_S <= t <= b + SLACK_S for a, b in windows) else "other"
+        k = "during" if hit(t) else "other"
         out[f"{k}_tried"] += 1
         out[f"{k}_failed"] += ok < 1
     for k in ("during", "other"):
@@ -141,7 +145,7 @@ def weather(readings, outages, drops):
 def gather(d, query=None):
     query = query or evidence._query
     nid = d["network_id"]
-    where = f"time > {int(d['since_ts'])}s AND time <= {int(d['end_ts']) + 1}s AND (network_id = '{nid}' OR network_id = '')"
+    where = f"time > {int(d['since_ts'])}s AND time <= {int(d['end_ts']) + 1}s AND {influx_scope(same_location_ids(nid))}"
 
     def samples(measurement):
         try:
@@ -174,7 +178,7 @@ def gather(d, query=None):
     links = []
     for t, v in samples("link_carrier_changes_delta"):
         if v > 0:
-            near = any(a - LINK_NEAR_S <= t <= b + LINK_NEAR_S for a, b in outages)
+            near = within(outages, LINK_NEAR_S)(t)
             links.append({"time": f"{datetime.fromtimestamp(t):%Y-%m-%d %H:%M}", "changes": int(v), "near_an_outage": "yes" if near else "no"})
 
     try:
@@ -206,8 +210,11 @@ def story(kit, c):
         section(title, note, [head] + cols, [[r[key]] + cells(r) for r in rows or []], [1.8, 1.0, 1.2, 1.2, 1.6])
     section("How long they last", "Number of outages and short drops of each length.", ["LENGTH", "OUTAGES", "SHORT DROPS"],
             [[r["length"], r["outages"], r["short_drops"]] for r in t.get("by_length") or []], [3.4, 1.7, 1.7])
-    section("Bursts of drops", "Drops that each began within two minutes of the one before.", ["START", "LASTED", "DROPS", "TIME LOST"],
-            [[b["start"], evidence.fmt_dur(b["lasted_seconds"]), b["drops"], evidence.fmt_dur(b["seconds_dropped"])] for b in t.get("bursts") or []],
+    clusters = t.get("bursts") or []
+    worst = sorted(clusters, key=lambda b: -b["drops"])[:CLUSTERS_SHOWN]
+    section("Bursts of drops", f"Drops that each began within two minutes of the one before. {len(clusters)} such bursts, holding "
+            f"{sum(b['drops'] for b in clusters)} drops; the {len(worst)} with the most drops are shown.", ["START", "LASTED", "DROPS", "TIME LOST"],
+            [[b["start"], evidence.fmt_dur(b["lasted_seconds"]), b["drops"], evidence.fmt_dur(b["seconds_dropped"])] for b in worst],
             [2.6, 1.6, 1.2, 1.4])
     w = c.get("weather") or {}
     if w:

@@ -40,7 +40,7 @@ import requests
 import config
 import drop_probe
 import events
-from network_id import get_network_id
+from network_id import as_ids, get_network_id
 
 BLIPS_FILE = config.DATA_DIR / "blips.json"
 BLIPS_MAX = 60000                 # months of history even on a bad line (about 7 MB when full)
@@ -331,7 +331,7 @@ def load_blips(network_id=None, since=0):
             log = json.load(f)
     except (OSError, ValueError):
         return []
-    return [b for b in log if b["t"] >= since and (network_id is None or b.get("network_id") in (None, network_id))]
+    return [b for b in log if b["t"] >= since and (network_id is None or b.get("network_id") in (None, *as_ids(network_id)))]
 
 
 def write_metrics(net_id, results, confirmed=0):

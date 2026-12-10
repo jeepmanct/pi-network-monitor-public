@@ -122,3 +122,32 @@ def test_weather_at_drops_is_set_beside_the_whole_period():
     assert w["at_events"]["temp_f"] == 32 and w["at_events"]["rain_share_pct"] == 100 and w["whole_period"]["rain_share_pct"] == 33
     assert w["by_day"][0] == {"date": "2026-12-09", "low_f": 32, "high_f": 50, "max_wind_mph": 6, "readings_with_rain": 1, "outages": 1, "drops": 1}
     assert casechecks.weather([], [], []) is None
+
+
+def test_long_lists_are_summed_up_with_a_few_examples():
+    drops = [{"t": i, "seconds": s, "where": w} for i, (s, w) in enumerate([(2, "beyond")] * 8 + [(20, "local"), (90, None)])]
+    t = casefile.drop_totals(drops)
+    assert t["seconds"] == 126 and t["median"] == 2
+    assert t["bands"] == [("Under 5 seconds", 8, 16), ("15 to 59 seconds", 1, 20), ("A minute or more", 1, 90)]
+    assert t["where"][0] == ("beyond", 8, 16) and ("unknown", 1, 90) in t["where"]
+    assert [b["seconds"] for b in t["longest"]] == [90, 20, 2, 2, 2]
+
+
+def test_window_matching_is_the_same_as_checking_every_window():
+    from spans import within
+    windows = [(100, 110), (105, 130), (500, 500), (50, 60)]
+    for pad in (0, 7):
+        hit = within(windows, pad)
+        assert all(hit(t) == any(a - pad <= t <= b + pad for a, b in windows) for t in range(600))
+    assert not within([])(1)
+
+
+def test_period_is_limited_to_30_days_and_earlier_outages_are_stated():
+    now = datetime(2026, 12, 9, 12).timestamp()
+    assert casefile.window({"amount": 30, "unit": "days"}, now)
+    with pytest.raises(casefile.CaseError):
+        casefile.window({"amount": 31, "unit": "days"}, now)
+    d = {"since_ts": now, "network_id": "net-aaaaaaaa"}
+    rows = lambda sql: [{"n": 12}] if "count" in sql else [{"time": datetime(2026, 11, 13, 23).timestamp()}]
+    assert "12 outage(s) between 2026-11-13" in casefile.earlier(d, rows)
+    assert casefile.earlier(d, lambda sql: []) is None

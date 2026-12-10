@@ -29,12 +29,14 @@ import multi_speed
 import netsettings
 import outage_diag
 import router_analysis
-from network_id import get_label, get_network_id
+from network_id import get_label, get_network_id, influx_scope, same_location_ids
 
 LETTER = (612, 792)
 
 
 # ----------------------------------------------------------------- data access
+CASE_EXAMPLES = 5          # example rows from each long list in a case file
+
 def _query(sql):
     r = requests.get(config.INFLUX_QUERY_URL, params={"db": config.INFLUX_DB, "q": sql, "epoch": "s"}, timeout=15)
     r.raise_for_status()
@@ -96,14 +98,23 @@ def add_router_lines(outages, days, nid):
     return min((e["t"] for e in wan), default=None)
 
 
+def outage_totals(outages):
+    """[(cause, count, total seconds, median seconds)], most frequent cause first."""
+    by = {}
+    for o in outages:
+        by.setdefault(outage_diag.LABELS.get(o["cause"], "Not diagnosed"), []).append(o["seconds"])
+    return [(cause, len(s), sum(s), statistics.median(s)) for cause, s in sorted(by.items(), key=lambda kv: -len(kv[1]))]
+
+
 def gather(days, network_id=None, end=None):
     """Everything the report needs for ONE location (the current one unless `network_id` is given), covering the `days` up to
     `end` (epoch seconds; now when not given)."""
     nid = network_id or get_network_id()
+    ids = same_location_ids(nid)          # a router or modem swap at one address: its history is one record
     now = time.time()
     end_ts = min(end or now, now)
     since_ts = end_ts - days * 86400
-    where = f"WHERE time > {int(since_ts)}s AND time <= {int(end_ts) + 1}s AND (network_id = '{nid}' OR network_id = '')"
+    where = f"WHERE time > {int(since_ts)}s AND time <= {int(end_ts) + 1}s AND {influx_scope(ids)}"
 
     def one(sql):
         rows = _iso_query(sql)
@@ -123,13 +134,13 @@ def gather(days, network_id=None, end=None):
     outages = []
     for r in outages_raw:
         end = insights._local(r["time"])
-        diag = outage_diag.lookup(r["time"], network_id=nid)
+        diag = outage_diag.lookup(r["time"], network_id=ids)
         outages.append({"start": end - timedelta(seconds=r["value"]), "end": end, "seconds": r["value"],
                         "cause": diag["cause"] if diag else None, "cause_summary": diag["summary"] if diag else None})
 
-    router_since = add_router_lines(outages, (now - since_ts) / 86400, nid)
+    router_since = add_router_lines(outages, (now - since_ts) / 86400, ids)
 
-    drops = [b for b in blipmon.load_blips(nid, since_ts) if b["target"] == "internet" and blipmon.trusted(b) and b["t"] <= end_ts]
+    drops = [b for b in blipmon.load_blips(ids, since_ts) if b["target"] == "internet" and blipmon.trusted(b) and b["t"] <= end_ts]
     seg = {}
     for target in ("gateway", "isp", "internet"):
         r = one(f"SELECT mean(value) AS v FROM blip_loss_percent {where} AND target = '{target}'{blipmon.segment_clause(target)}")
@@ -169,8 +180,8 @@ def gather(days, network_id=None, end=None):
         "iface": config.NET_IFACE, "ping_target": config.PING_TARGET,
         "drops": insights.blip_report(drops, days, seg),
         "modem": modem_section(nid, where, one),
-        "beyond": beyond_modem.section(nid, [{"start": o["start"].timestamp(), "end": o["end"].timestamp()} for o in outages], drops, _query),
-        "servers": multi_speed.compare([r for r in multi_speed.load(nid, since_ts) if r["t"] <= end_ts], settings["provider"]["name"] or "your provider"),
+        "beyond": beyond_modem.section(ids, [{"start": o["start"].timestamp(), "end": o["end"].timestamp()} for o in outages], drops, _query),
+        "servers": multi_speed.compare([r for r in multi_speed.load(ids, since_ts) if r["t"] <= end_ts], settings["provider"]["name"] or "your provider"),
         "drop_list": drops,
     }
     windows = [(o["start"].timestamp(), o["end"].timestamp()) for o in outages] + [(b["t"], b["t"] + b["seconds"]) for b in drops]
@@ -276,11 +287,16 @@ def build_pdf(path, d):
     story.append(Paragraph("Outage log", H2))
     if d["outages"]:
         shown = sorted(d["outages"], key=lambda o: o["start"])
-        cap = 1000 if case else 60
+        cap = CASE_EXAMPLES if case else 60
         story.append(Paragraph(f"{len(shown)} outage(s). An outage is recorded when the monitor cannot reach {d['ping_target']} on consecutive checks, "
                                f"and its duration runs to the first successful check afterwards. Times are local."
-                               + (f" Showing the most recent {cap}." if len(shown) > cap else ""), S))
-        listed = shown[-cap:]
+                               + (f" The {cap} {'longest' if case else 'most recent'} are shown{'; the spreadsheets list every one' if case else ''}."
+                                  if len(shown) > cap else ""), S))
+        if case:
+            story += [table([["LIKELY CAUSE", "OUTAGES", "DOWNTIME", "TYPICAL LENGTH"]] +
+                            [[cause, n, fmt_dur(total), fmt_dur(typical)] for cause, n, total, typical in outage_totals(shown)],
+                            [2.9 * inch, 1.0 * inch, 1.5 * inch, 1.4 * inch]), Spacer(1, 8), Paragraph("Examples", S)]
+        listed = sorted(sorted(shown, key=lambda o: -o["seconds"])[:cap], key=lambda o: o["start"]) if case else shown[-cap:]
         with_router = any(o.get("router") for o in listed)
         head = ["START", "END", "DURATION", "LIKELY CAUSE"] + (["ROUTER LOGGED"] if with_router else [])
         rows = [[f"{o['start']:%Y-%m-%d %H:%M:%S}", f"{o['end']:%Y-%m-%d %H:%M:%S}", fmt_dur(o["seconds"]),
@@ -376,9 +392,10 @@ def build_pdf(path, d):
             story += [Spacer(1, 4), table([["WHEN", "WHAT", "LENGTH", "MODEM"]] +
                                           [[datetime.fromtimestamp(e["t"]).astimezone().strftime("%Y-%m-%d %H:%M:%S"), "Outage" if e["kind"] == "outage" else "Short drop",
                                             fmt_dur(e["seconds"]), beyond_modem.LABELS[e["modem"]]]
-                                           for e in beyond_modem.table_events(bm["events"])], [1.9 * inch, 1.0 * inch, 1.0 * inch, 2.9 * inch])]
-            if len(bm["events"]) > beyond_modem.TABLE_ROWS:
-                story.append(Paragraph(f"{beyond_modem.TABLE_ROWS} of {len(bm['events'])} events shown: every one where the modem was unreachable, then the most recent.", S))
+                                           for e in beyond_modem.table_events(bm["events"], CASE_EXAMPLES if case else beyond_modem.TABLE_ROWS)], [1.9 * inch, 1.0 * inch, 1.0 * inch, 2.9 * inch])]
+            limit = CASE_EXAMPLES if case else beyond_modem.TABLE_ROWS
+            if len(bm["events"]) > limit:
+                story.append(Paragraph(f"{limit} of {len(bm['events'])} events shown: those where the modem was unreachable first, then the most recent.", S))
         story += [Spacer(1, 4), Paragraph(beyond_modem.method_note(), S)]
 
     if case:

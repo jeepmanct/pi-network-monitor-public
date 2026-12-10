@@ -28,7 +28,7 @@ import requests
 import config
 import hop_loss
 import web_check
-from network_id import get_network_id
+from network_id import as_ids, get_network_id
 
 LOG_FILE = config.DATA_DIR / "drop_probes.json"
 LOG_MAX = 3000
@@ -61,7 +61,7 @@ def load(net_id=None, since=0, hops=False):
             log = json.load(f)
     except (OSError, ValueError):
         return []
-    return [r for r in log if r["t"] >= since and (net_id is None or r.get("network_id") in (None, net_id))
+    return [r for r in log if r["t"] >= since and (net_id is None or r.get("network_id") in (None, *as_ids(net_id)))
             and (hops or r.get("source") != "hop")]
 
 
