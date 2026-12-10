@@ -88,8 +88,9 @@ def list_events(days=7, kinds=None, limit=1000, network_id=None):
     """Newest first. With `network_id`, only that location's events (older untagged events count for any);
     network-change events always show, since they mark the boundary between locations."""
     cutoff = time.time() - days * 86400
+    wanted = None if network_id is None else {network_id} if isinstance(network_id, str) else set(network_id)   # one id, or the ids of one place
     out = [e for e in _load() if e["t"] >= cutoff and (not kinds or e["kind"] in kinds)
-           and (network_id is None or e.get("network_id") in (None, network_id) or e["kind"] == "network_change")]
+           and (wanted is None or e.get("network_id") in wanted or e.get("network_id") is None or e["kind"] == "network_change")]
     out.sort(key=lambda e: e["t"], reverse=True)
     return out[:limit]
 

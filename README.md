@@ -13,6 +13,14 @@ This is the public edition of a tool that has been running on a home network. It
 
 ## Install
 
+On a Raspberry Pi, as your normal user:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jeepmanct/pi-network-monitor-public/main/get.sh | bash
+```
+
+That installs `git` if it is missing, downloads this repo into `~/pi-network-monitor` and runs the installer, which asks its questions as usual. If you would rather read the scripts before running them, do it by hand:
+
 ```bash
 git clone https://github.com/jeepmanct/pi-network-monitor-public.git
 cd pi-network-monitor-public
@@ -33,6 +41,7 @@ The installer explains each step and asks for what it needs, offering a detected
 | InfluxDB address and database | local, `netmon` | where history is stored (use your own InfluxDB 1.x if you have one) |
 | Your plan speeds | 0 (unknown) | showing how much of your plan you really get |
 | Push notifications (ntfy) | no | alerts on your phone |
+| Packet capture around drops | no | keeping packet headers from the minutes around each drop (needs `tcpdump`) |
 | Router log | no | collecting your router's syslog (see below) |
 | Tailscale remote access and share links | no | reaching the panel away from home, sharing a read-only summary |
 | LAN speed test peer, SSH backup target | blank | optional extras |
@@ -48,7 +57,7 @@ What it never turns on by itself: sending e-mail to anyone, automatic abuse repo
 NETMON_WEB_PORT=8080 NETMON_PING_TARGET=9.9.9.9 NETMON_INSTALL_NTFY=no ./install.sh --yes
 ```
 
-`--yes` asks nothing and uses detected defaults plus any `NETMON_*` values you set (names are the `netmon.conf` keys with a `NETMON_` prefix; choices are `NETMON_INSTALL_NTFY`, `NETMON_INSTALL_ROUTERLOG`, `NETMON_INSTALL_TAILSCALE`, `NETMON_INSTALL_SUDOERS`, `NETMON_INSTALL_SPEEDTEST`, `NETMON_INSTALL_TZ`, each `yes` or `no`). Other flags: `--no-system` (skip apt, InfluxDB and sudo; use it if you manage those yourself), `--no-services` (write files, start nothing), `--dry-run` (show what would happen, change nothing), `--reconfigure` (ask the questions again). `./install.sh --help` lists them all.
+`--yes` asks nothing and uses detected defaults plus any `NETMON_*` values you set (names are the `netmon.conf` keys with a `NETMON_` prefix; choices are `NETMON_INSTALL_NTFY`, `NETMON_INSTALL_ROUTERLOG`, `NETMON_INSTALL_CAPTURE`, `NETMON_INSTALL_TAILSCALE`, `NETMON_INSTALL_SUDOERS`, `NETMON_INSTALL_SPEEDTEST`, `NETMON_INSTALL_TZ`, each `yes` or `no`). Other flags: `--no-system` (skip apt, InfluxDB and sudo; use it if you manage those yourself), `--no-services` (write files, start nothing), `--dry-run` (show what would happen, change nothing), `--reconfigure` (ask the questions again). `./install.sh --help` lists them all.
 
 ## Using it
 

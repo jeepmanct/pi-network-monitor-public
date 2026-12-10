@@ -34,9 +34,9 @@ BACKUP_IFACE = config.get("BACKUP_IFACE", "")          # optional second connect
 PUBLIC_TARGETS = list(dict.fromkeys([config.PING_TARGET, "1.1.1.1", "9.9.9.9", "8.8.8.8"]))
 
 LABELS = {"no_link": "Pi's own link", "router": "Your router / LAN", "provider": "Provider connection",
-          "route": "One route only", "unknown": "Not diagnosed"}
+          "route": "One route only", "brief": "Brief break", "unknown": "Not diagnosed"}
 # lower number = closer to the user; used only to break ties between causes
-ORDER = {"no_link": 0, "router": 1, "provider": 2, "route": 3, "unknown": 4}
+ORDER = {"no_link": 0, "router": 1, "provider": 2, "route": 3, "brief": 4, "unknown": 5}
 
 
 # ------------------------------------------------------------------ probes
@@ -118,11 +118,12 @@ def sentence(cause, snap=None):
 
 
 def _sentence(cause, snap):
-    gw = snap.get("gateway") or "your router"
+    gw = snap.get("gateway") or "your modem"
     return {
-        "no_link": "This Pi had no network link or address (cable, switch, Wi-Fi or DHCP), so the fault may be local to the Pi.",
-        "router": f"Your router ({gw}) stopped answering, so it was off, restarting or unreachable.",
-        "provider": f"Your router ({gw}) stayed reachable but nothing beyond it answered. That points to the provider's connection (modem/ONT, line or network).",
+        "no_link": "The NetMonitor Tool had no network link or address (cable, switch, Wi-Fi or DHCP), so the fault may be local to the NetMonitor Tool.",
+        "router": f"Your modem ({gw}) stopped answering, so it was off, restarting or unreachable.",
+        "provider": f"Your modem ({gw}) stayed reachable but nothing beyond it answered. That points to the provider's connection (line or network).",
+        "brief": "The connection stopped answering and was back before the cause could be checked.",
         "route": f"Other internet addresses still answered ({', '.join(snap.get('reachable', [])) or 'some'}) while {config.PING_TARGET} did not. The connection was mostly up; only the path to that one server failed.",
     }.get(cause, "The cause could not be determined (the outage was too short for a diagnosis).")
 
@@ -169,7 +170,7 @@ def _write(path, data):
 def record_check(snap, now=None):
     """Remember one failed check's diagnosis for the outage in progress."""
     cur = _read(CURRENT, {"checks": []})
-    cur["checks"].append({"t": now or time.time(), "cause": snap["cause"] or "route",
+    cur["checks"].append({"t": now or time.time(), "cause": snap["cause"] or "brief",
                           "gateway": snap.get("gateway"), "reachable": snap.get("reachable", []), "backup": snap.get("backup")})
     _write(CURRENT, cur)
 
@@ -183,7 +184,8 @@ def finish(start_dt, end_dt, duration, network_id=None):
         counts[c["cause"]] = counts.get(c["cause"], 0) + 1
     if counts:
         last_seen = {c["cause"]: c["t"] for c in checks}
-        cause = max(counts, key=lambda k: (counts[k], last_seen[k]))
+        known = [k for k in counts if k != "brief"] or list(counts)     # a check that found it already back says nothing about why
+        cause = max(known, key=lambda k: (counts[k], last_seen[k]))
         snap = next(c for c in reversed(checks) if c["cause"] == cause)
     else:
         cause, snap = "unknown", {}
@@ -200,6 +202,14 @@ def finish(start_dt, end_dt, duration, network_id=None):
                 entry[key] = w
     except Exception:
         pass                                    # the weather is a bonus; never lose the outage over it
+    try:
+        import beyond_modem
+        as_ts = lambda d: d.replace(tzinfo=timezone.utc).timestamp() if d.tzinfo is None else d.timestamp()
+        verdict = beyond_modem.classify_outage(as_ts(start_dt), as_ts(end_dt), entry["network_id"])
+        if verdict in ("beyond", "modem_down"):
+            entry["modem"] = verdict                    # did the modem answer throughout? (see beyond_modem.py)
+    except Exception:
+        pass                                            # a bonus field; never lose the outage over it
     log = _read(LOG_FILE, [])
     log.append(entry)
     _write(LOG_FILE, log[-LOG_MAX:])

@@ -96,7 +96,7 @@ def test_a_fresh_reading_is_stored_the_moment_an_outage_ends(monkeypatch, tmp_pa
     order = []
     monkeypatch.setattr(netcheck, "state_file", str(tmp_path / "down.txt"))
     open(netcheck.state_file, "w").write("2026-11-14T15:00:00")
-    monkeypatch.setattr(netcheck, "ping", lambda: (True, 12.0))
+    monkeypatch.setattr(netcheck, "ping", lambda **k: (True, 12.0))
     monkeypatch.setattr(netcheck, "report", lambda *a, **k: None)
     monkeypatch.setattr(netcheck.powerwatch, "startup_check", lambda: None)
     monkeypatch.setattr(netcheck.network_change, "check", lambda: None)

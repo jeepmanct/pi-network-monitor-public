@@ -65,6 +65,8 @@ cd "$APP_DIR" || die "Could not return to $APP_DIR; nothing was changed."
 git merge -q --ff-only "$target" || die "Fast-forward failed; nothing was changed."
 
 say "Applying"
+# Mark the restart on the Timeline and the Graphs page, so a blip at this moment is read as the update, not a real drop.
+"$PY" src/events.py record maintenance "Monitor updated" "The monitor was updated and its services restarted (a manual update or a self-improvement deploy). A gap or blip right here is the update, not a real drop." info >/dev/null 2>&1 || true
 ./install.sh --no-system >/dev/null 2>&1 || { rollback; die "install.sh failed; rolled back."; }
 
 say "Verifying (up to $(( ${UPDATE_VERIFY_TRIES:-18} * ${UPDATE_VERIFY_SLEEP:-5} )) s)"

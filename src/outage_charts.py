@@ -27,13 +27,15 @@ def _xticks(a, b):
     """Round-number time ticks: every 6 h for a day or two, daily for a week, every 2 or 5 days for longer."""
     span_days = (b - a) / 86400
     step_h = 6 if span_days <= 2.5 else 24 if span_days <= 8 else 48 if span_days <= 16 else 120
+    if span_days <= 13 / 24:                       # hour views: quarter hours up to two-hourly
+        step_h = 0.25 if span_days <= 1.5 / 24 else 0.5 if span_days <= 3.5 / 24 else 1 if span_days <= 7 / 24 else 2
     t = datetime.fromtimestamp(a).replace(minute=0, second=0, microsecond=0)
-    t = t.replace(hour=(t.hour // step_h * step_h) % 24) if step_h < 24 else t.replace(hour=0)
+    t = t.replace(hour=int(t.hour // max(step_h, 1) * max(step_h, 1))) if step_h < 24 else t.replace(hour=0)
     out, ts = [], t.timestamp()
     while ts <= b:
         if ts >= a:
             d = datetime.fromtimestamp(ts)
-            out.append((ts, d.strftime("%a %-d") if step_h >= 24 else d.strftime("%-I %p").lower().replace(" ", "")))
+            out.append((ts, d.strftime("%a %-d") if step_h >= 24 else d.strftime("%-I:%M %p" if step_h < 1 else "%-I %p").lower().replace(" ", "")))
         ts += step_h * 3600
     return out
 
@@ -58,7 +60,8 @@ def specs(days, outages, day_list, net_id, now=None):
     """The page's charts, as plain specs. A chart with no data is simply left out."""
     now = now or time.time()
     a = now - days * 86400
-    bucket = max(300, int((now - a) / MAX_POINTS) // 300 * 300 + 300)
+    fine = 60 if days <= 0.25 else 300             # up to six hours, minute readings
+    bucket = max(fine, int((now - a) / MAX_POINTS) // fine * fine + fine)
     marks = [o["_start"] for o in outages if o["_start"] >= a]
     out = []
     c = _line("latency", "Latency, with outages marked", "Average round-trip time to the internet. Each red mark is an outage.", " ms",
@@ -76,7 +79,7 @@ def specs(days, outages, day_list, net_id, now=None):
     if sum(hours):
         out.append({"id": "by_hour", "title": "Outages by time of day", "note": "How many outages began in each hour of the day (local time).",
                     "kind": "bars", "unit": "", "bars": [((f"{(h % 12) or 12}{'a' if h < 12 else 'p'}"), n) for h, n in enumerate(hours)]})
-    if day_list:
+    if day_list and days >= 3:
         asc = sorted(day_list, key=lambda d: d["date"])
         out.append({"id": "per_day", "title": "Outages per day", "note": "Number of outages on each day.", "kind": "bars", "unit": "",
                     "bars": [(datetime.strptime(d["date"], "%Y-%m-%d").strftime("%b %-d"), d["count"]) for d in asc]})

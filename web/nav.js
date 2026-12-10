@@ -6,9 +6,9 @@
   if (window.NAV) return;
   if (window.parent !== window && new URLSearchParams(location.search).has('embed')) return;   // a page framed by the dashboard, which has its own
   var GROUPS = [
-    ['Monitor', [['index.html', 'Dashboard', 'wifi'], ['glance.html', 'At a Glance', 'phone'], ['alerts.html', 'Alerts', 'bell', 'alerts'], ['timeline.html', 'Timeline', 'clock'], ['graphs.html', 'Graphs', 'activity']]],
+    ['Monitor', [['index.html', 'Dashboard', 'wifi'], ['glance.html', 'At a Glance', 'phone'], ['alerts.html', 'Alerts', 'bell', 'alerts'], ['live_drops.html', 'Live Drops', 'activity'], ['case_file.html', 'Case File', 'clock'], ['timeline.html', 'Timeline', 'clock'], ['graphs.html', 'Graphs', 'activity']]],
     ['Outages', [['outage_summary.html', 'Outage Summary', 'search'], ['patterns.html', 'Outage Patterns', 'clock'], ['report.html', 'Report & Export', 'file'], ['incidents.html', 'Incidents', 'ticket'], ['call.html', 'Support Call', 'call']]],
-    ['Network', [['devices.html', 'Devices', 'monitor', 'devices'], ['diagnostics.html', 'Diagnostics', 'activity'], ['insights.html', 'Insights', 'bulb'], ['router_log.html', 'Router Log', 'file'], ['outside_logins.html', 'Outside Logins', 'shield'], ['locations.html', 'Locations', 'pin']]],
+    ['Network', [['devices.html', 'Devices', 'monitor', 'devices'], ['diagnostics.html', 'Diagnostics', 'activity'], ['insights.html', 'Insights', 'bulb'], ['router_log.html', 'Router Log', 'file'], ['router_wifi.html', 'Router Wi-Fi', 'wifi'], ['outside_logins.html', 'Outside Logins', 'shield'], ['locations.html', 'Locations', 'pin']]],
     ['System', [['health.html', 'Monitor Health', 'shield'], ['selfimprove.html', 'Self-improve', 'zap'], ['sharing.html', 'Sharing', 'send'], ['settings.html', 'Settings', 'sliders'], ['about.html', 'How it works', 'info'], ['reference.html', 'Reference', 'file']]]
   ];
   var TABS = [['index.html', 'Dashboard', 'wifi'], ['alerts.html', 'Alerts', 'bell', 'alerts'], ['devices.html', 'Devices', 'monitor', 'devices']];

@@ -53,10 +53,12 @@ def wanted_panels(view):
 PANELS = [
     panel("Connection quality", "status", "Connectivity status", "", 300, [
         one("Internet (ping)", "network_up", 'min("value")'), one("Router (ping)", "gateway_reachable", 'min("value")'),
-        one("Internet (web)", "http_check_up", 'min("value")')],
-        "A step is shown as down if any check in it failed.", kind="state", how="worst result"),
+        one("Modem (ping)", "modem_reachable", 'min("value")'), one("Internet (web)", "http_check_up", 'min("value")')],
+        "A step is shown as down if any check in it failed. If the modem stays up through a drop, the fault is beyond "
+        "it (the line or provider); if it goes down too, the fault is between here and the modem.",
+        kind="state", how="worst result"),
     panel("Connection quality", "latency", "Latency by target", "ms", 300, [
-        one("Internet", "ping_latency_ms"), one("Router", "ping_gateway_ms"),
+        one("Internet", "ping_latency_ms"), one("Router", "ping_gateway_ms"), one("Modem", "modem_ping_ms"),
         one("Cloudflare", "ping_cloudflare_ms"), one("Google", "ping_google_ms")]),
     panel("Connection quality", "response", "Other response times", "ms", 1800, [
         one("Speedtest server", "speedtest_ping_ms"), one("DNS lookup", "dns_resolution_ms"),
@@ -84,6 +86,8 @@ PANELS = [
           [one("Link speed", "link_speed_mbps", everywhere=True)], "A drop from 1000 to 100 points at a cable or port.", kind="step"),
     panel("Speed and bandwidth", "linkerrors", "Ethernet errors", "errors", 300,
           [one("Errors", "link_errors_delta", 'sum("value")', everywhere=True)], kind="bars", how="totals"),
+    panel("Speed and bandwidth", "tcpresent", "Data sent again", "%", 300,
+          [one("Resent", "tcp_retransmit_percent")], "This Pi's own traffic only. A rise suggests data is being lost on the way."),
     panel("Route, DNS and services", "hops", "Route hop latency", "ms", 1200, [one("Hop", "path_hop_ms", tag="hop")],
           "A step up at one hop shows where delay is added.", per_chart=5),
     panel("Route, DNS and services", "hopcount", "Traceroute hops", "hops", 600, [one("Hops", "traceroute_hops")], kind="step"),
@@ -168,4 +172,13 @@ def data(days, network_filter, query, outage_log, now=None, view="graphs"):
             panels.append({**{k: p[k] for k in ("section", "unit", "note", "kind", "how")}, "id": f"{p['id']}{n or ''}",
                            "title": title, "step": step, "t": times,
                            "series": [{"name": name, "v": [values.get(t) for t in times]} for name, values in group]})
-    return {"from": since, "to": now, "panels": panels, "outages": outage_spans(outage_log, since, now)}
+    return {"from": since, "to": now, "panels": panels, "outages": outage_spans(outage_log, since, now), "maintenance": maintenance_times(since, now)}
+
+
+def maintenance_times(since, now):
+    """When the monitor itself was updated and restarted (any location): drawn on the graphs so that moment is not mistaken for a drop."""
+    try:
+        import events
+        return sorted(int(e["t"]) for e in events.list_events(max(1, (now - since) / 86400 + 1), kinds={"maintenance"}, limit=500) if since <= e["t"] <= now)
+    except Exception:
+        return []

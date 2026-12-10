@@ -28,7 +28,8 @@ os.environ.update({
 sys.path.insert(0, str(ROOT / "src"))
 
 import config  # noqa: E402
-import network_id  # noqa: E402
+import network_id
+import web_check  # noqa: E402
 import requests  # noqa: E402
 
 NET = "net-test0001"
@@ -101,6 +102,8 @@ def isolated(monkeypatch):
     fake = FakeInflux()
     monkeypatch.setattr(requests, "get", fake.get)
     monkeypatch.setattr(requests, "post", fake.post)
+    monkeypatch.setattr(web_check, "_tcp", lambda ip: None)
+    monkeypatch.setattr(web_check, "_https", lambda host, path: None)
     yield fake
 
 

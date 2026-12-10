@@ -261,6 +261,10 @@ def provider_pack(summary, ts):
     if causes.get("router"):
         L.append(f"- In {causes['router']} outages my router itself did not answer.")
     L.append(f"- My own equipment was checked at each outage: {own_faults} fault(s) found with my cable or power.")
+    if summary.get("path_findings"):
+        L.append("")
+        L.append("WHERE THE LOSS STARTS")
+        L += [f"- {f}" for f in summary["path_findings"]]
     if summary["episodes"]:
         L.append("")
         L.append("BURST PERIODS (repeated drops within 30 minutes of each other)")
@@ -306,7 +310,7 @@ def provider_pack(summary, ts):
 def collect(summary, outages, net_id, now=None, data_since=None):
     """The 'troubleshoot' section of the summary. Each part is isolated: a failure becomes {"error": ...} for that part only."""
     now = now or time.time()
-    days = summary["days"]
+    days, hours = summary["days"], summary.get("hours")
     windows = [(a - 1800, b + 1800) for a, b in ((_local(e["start"]).timestamp(), _local(e["end"]).timestamp()) for e in summary["episodes"])]
     outage_days = {d["date"] for d in summary["day_list"]}
 
@@ -320,10 +324,13 @@ def collect(summary, outages, net_id, now=None, data_since=None):
     out = {
         "weather": safe("weather", lambda: weather(days, net_id)),
         "compare": safe("compare", lambda: compare_quiet(outages, summary["episodes"], outage_days, days, net_id, now)),
-        "modem": safe("modem", lambda: modem(days, net_id, windows, now)),
+        "modem": safe("modem", lambda: modem(hours / 24 if hours else days, net_id, windows, now)),
     }
+    if hours:                                        # a quiet-day comparison and a day-by-day report mean nothing over hours
+        del out["compare"]
     import outage_summary
     base_outages = outage_summary.load_outages(BASELINE_MAX_DAYS, net_id, now)
     out["baseline"] = safe("baseline", lambda: baseline(base_outages, data_since or (base_outages[0]["_start"] if base_outages else now), now))
-    out["provider_pack"] = safe("provider pack", lambda: provider_pack(summary, out))
+    if not hours:
+        out["provider_pack"] = safe("provider pack", lambda: provider_pack(summary, out))
     return out

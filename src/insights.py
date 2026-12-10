@@ -123,6 +123,8 @@ def _cause_findings(by_cause, n):
         parts.append(f"{diagnosed['router']} {'was' if diagnosed['router'] == 1 else 'were'} your router or local network (it stopped answering)")
     if diagnosed.get("no_link"):
         parts.append(f"{diagnosed['no_link']} left this Pi without a link or address")
+    if diagnosed.get("brief"):
+        parts.append(f"{diagnosed['brief']} {'was' if diagnosed['brief'] == 1 else 'were'} over before the cause could be checked")
     if diagnosed.get("route"):
         parts.append(f"{diagnosed['route']} only affected the path to one server")
     if parts:
@@ -264,13 +266,13 @@ def findings(outages, speed, days):
         if n >= 4:
             peak = max(range(24), key=lambda h: outages["by_hour"][h])
             window = sum(outages["by_hour"][(peak + k) % 24] for k in (-1, 0, 1))
-            if window / n >= 0.5:
+            if window / n >= 0.5 and days >= 7:      # a time of day means nothing until it has come round several times
                 out.append(f"{window} of {n} outages started between {_hour_label((peak - 1) % 24)} and {_hour_label((peak + 2) % 24)}. "
                            f"A pattern like that points at something scheduled or recurring (ISP maintenance, a nightly reboot, a device on a timer).")
             out.extend(_cause_findings(outages["by_cause"], n))
             wd = outages["by_weekday"]
             top = max(range(7), key=lambda i: wd[i])
-            if wd[top] / n >= 0.4 and n >= 5:
+            if wd[top] / n >= 0.4 and n >= 5 and days >= 14:      # over a shorter period one bad day decides it
                 out.append(f"{wd[top]} of {n} outages fell on a {WEEKDAYS[top]}.")
     down = speed["down_by_hour"]
     peak_vals = [down[h] for h in PEAK_HOURS if down[h] is not None]

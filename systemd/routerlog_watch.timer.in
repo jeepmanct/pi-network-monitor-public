@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: router log link watch (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=3min
+OnUnitActiveSec=60s
+Unit=routerlog_watch.service
+
+[Install]
+WantedBy=timers.target

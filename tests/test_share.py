@@ -496,3 +496,35 @@ def test_only_the_owner_can_switch_graphs_on():
     assert monitor_api.app.test_client().post(f"/outage-summary/shares/{l['id']}/graphs", json={"on": True}).status_code == 401
     assert share_server.app.test_client().post(f"/outage-summary/shares/{l['id']}/graphs", json={"on": True}).status_code == 404
     assert not share.find_link(l["token"])["graphs"]
+
+
+def test_hour_views_query_only_that_far_back():
+    import share_more
+    now = 1_800_000_000
+    asked = []
+    d = share_more.build(NET, 7, query=lambda q: asked.append(q) or [], now=now, hours=3)
+    assert d["hours"] == 3 and d["from"] == now - 3 * 3600 and d["step_s"] == 60
+    assert all(f"time >= {now - 3 * 3600}s" in q for q in asked)
+
+
+def test_hour_chart_ticks_are_inside_the_window():
+    import outage_charts
+    now = 1_800_000_000
+    for hours in (1, 3, 6, 12, 24):
+        ticks = outage_charts._xticks(now - hours * 3600, now)
+        assert 3 <= len(ticks) <= 13 and all(now - hours * 3600 <= t <= now for t, _ in ticks)
+
+
+def test_a_range_with_outages_keeps_its_own_length(monkeypatch):
+    import outage_summary as o
+    now = 1_800_000_000
+    one = {"_start": now - 600, "_end": now - 500, "start": o._iso(now - 600), "end": o._iso(now - 500), "seconds": 100, "cause": "provider"}
+    monkeypatch.setattr(o, "load_outages", lambda days, net, at=None: [dict(one)])
+    monkeypatch.setattr(o, "_metrics", lambda *a: {})
+    monkeypatch.setattr(o.events_mod, "list_events", lambda *a, **k: [])
+    monkeypatch.setattr(o.outage_insights, "data_start", lambda net: None)
+    monkeypatch.setattr(o.outage_insights, "collect", lambda *a: {})
+    monkeypatch.setattr(o.outage_charts, "specs", lambda *a: [])
+    assert "hours" not in o.build(7, NET, now=now)
+    short = o.build(7, NET, now=now, hours=6)
+    assert short["hours"] == 6 and sum(short["day_list"][0]["by_hour"]) == 1

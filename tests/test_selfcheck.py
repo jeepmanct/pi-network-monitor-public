@@ -56,6 +56,18 @@ def test_stale_data_and_gaps_are_reported():
     assert [p["id"] for p in selfcheck.check_data(q, "1=1", now)] == ["stale_weather", "data_gaps"]
 
 
+def test_time_before_a_new_network_first_reading_is_not_a_gap():
+    now = 1_000_000
+    first = now - 20 * 900                                                          # the network id first seen 20 buckets ago
+    def q(sql):
+        if "first(value)" in sql:
+            return [{"time": first}]
+        if "count(value)" in sql:
+            return [{"time": now - (46 - i) * 900, "n": 0 if now - (46 - i) * 900 < first else 15} for i in range(46)]
+        return [] if "FROM weather" in sql else [{"time": now - 60}]
+    assert [p["id"] for p in selfcheck.check_data(q, "1=1", now)] == ["stale_weather"]
+
+
 def test_stopped_and_failed_services_are_listed_once():
     found = selfcheck.check_services({"a.service": "active", "b.service": "inactive", "c.service": "failed"}, ["c.service", "d.service"])
     assert [p["id"] for p in found] == ["stopped_b.service", "failed_c.service", "failed_d.service"]

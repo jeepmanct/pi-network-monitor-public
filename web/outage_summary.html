@@ -106,7 +106,7 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
   <div id="live" hidden></div>
   <div class="toolbar">
     <select id="where"><option value="current" selected>This location</option><option value="all">All locations</option></select>
-    <select id="days"><option value="1">1 day (past 24 hours)</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option><option value="30">30 days</option></select>
+    <select id="days"><option value="1h">1 hour</option><option value="3h">3 hours</option><option value="6h">6 hours</option><option value="12h">12 hours</option><option value="24h">24 hours</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option><option value="30">30 days</option></select>
     <button id="pdfBtn" type="button">Save as PDF</button> <span id="pdfMsg" class="note"></span>
   </div>
   <iframe id="recoveryFrame" title="Recovery and power cuts, last 30 days" hidden style="width:100%;border:0;margin:0 0 1rem"></iframe>
@@ -143,17 +143,19 @@ const span = s => s < 90 ? `${Math.round(s)} sec` : s < 5400 ? `${Math.round(s /
 const clock = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayName = d => new Date(d + 'T12:00:00').toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
 const causeCounts = c => Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${v} ${LABELS[k] || k}`).join(', ');
-const LABELS = { provider: 'provider', route: 'one-route', router: 'router', no_link: 'Pi link', unknown: 'undiagnosed' };
+const LABELS = { provider: 'provider', route: 'one-route', router: 'router', no_link: 'Pi link', brief: 'brief', unknown: 'undiagnosed' };
 
 function renderCharts() {
   if (!data.charts || !data.charts.length) return '';
   return data.charts.map(c => `<div class="card"><h2>${esc(c.title)}</h2><div class="chart">${c.svg}</div><div class="note">${esc(c.note)}</div></div>`).join('');
 }
+// The range picker's value is a number of days, or hours written "3h".
+const rangeQuery = () => { const v = document.getElementById('days').value; return v.endsWith('h') ? `hours=${parseInt(v, 10)}` : `days=${v}`; };
+const period = d => d.hours ? (d.hours === 1 ? 'hour' : `${d.hours} hours`) : `${d.days} days`;
 function renderAsOf() {
   if (!SHARE) return '';
-  const days = document.getElementById('days').value;
   return `<div class="asof"><span>Snapshot as of <b>${new Date(data.generated).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</b></span>
-    <button onclick="load(true)">Refresh</button><a class="btn" href="${location.pathname.replace(/\/$/, '')}/report.pdf?days=${days}">Download PDF report</a></div>`;
+    <button onclick="load(true)">Refresh</button><a class="btn" href="${location.pathname.replace(/\/$/, '')}/report.pdf?${rangeQuery()}">Download PDF report</a></div>`;
 }
 function renderCauses() {
   if (!data.causes.length) return '';
@@ -164,6 +166,7 @@ function renderCauses() {
     <div class="note">Worked out from patterns in your own data. These are correlations, not proof.</div></div>`;
 }
 function renderAI() {
+  if (data.hours) return '';                    // AI analysis works on whole days
   const ai = data.ai || {}, a = aiState || ai.analysis;
   let body;
   if (SHARE) {
@@ -255,35 +258,45 @@ function renderDay(d) {
     <div class="note" style="margin:0.2rem 0 0">${esc(causeCounts(d.causes))}</div>
     <div class="strip">${strip}</div><div class="strip-l"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>11 PM</span></div>${rows}</div>`;
 }
+function renderPath() {
+  const f = data.path_findings || [];
+  return f.length ? `<div class="card"><h2>Where the loss starts</h2><ul>${f.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+}
 function render() {
   const d = data;
   const worst = d.day_list.reduce((m, x) => x.count > (m ? m.count : 0) ? x : m, null);
   const kpis = `<div class="kpis">
-    <div class="kpi"><div class="v">${d.count}</div><div class="l">outages in ${d.days} days</div></div>
+    <div class="kpi"><div class="v">${d.count}</div><div class="l">outages in ${d.hours ? 'the last ' : ''}${period(d)}</div></div>
     <div class="kpi"><div class="v">${span(d.total_seconds)}</div><div class="l">total time down</div></div>
     <div class="kpi"><div class="v">${span(d.longest_seconds)}</div><div class="l">longest outage</div></div>
-    <div class="kpi"><div class="v">${worst ? worst.count : 0}</div><div class="l">${worst ? 'worst day (' + esc(new Date(worst.date + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' })) + ')' : 'worst day'}</div></div>
-    <div class="kpi"><div class="v">${d.quiet_days}</div><div class="l">quiet days</div></div></div>`;
+    ${d.hours ? '' : `<div class="kpi"><div class="v">${worst ? worst.count : 0}</div><div class="l">${worst ? 'worst day (' + esc(new Date(worst.date + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' })) + ')' : 'worst day'}</div></div>
+    <div class="kpi"><div class="v">${d.quiet_days}</div><div class="l">quiet days</div></div>`}</div>`;
   const eps = d.episodes.length ? `<div class="card"><h2>Burst periods</h2><ul>${d.episodes.map(e => `<li>${new Date(e.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} – ${clock(e.end)}: <b>${e.count}</b> outages, ${span(e.total_seconds)} down</li>`).join('')}</ul></div>` : '';
   if (SHARE && d.share) {
     const sel = document.getElementById('days');
     [...sel.options].forEach(o => { o.hidden = o.disabled = +o.value > d.share.max_days; });
     if (d.share.expires) document.getElementById('msg').dataset.exp = new Date(d.share.expires * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' });
   }
-  document.getElementById('msg').textContent = d.count ? '' : `No outages in the last ${d.days} days.`;
+  document.getElementById('msg').textContent = d.count ? '' : `No outages in the last ${period(d)}.`;
   const welcome = SHARE && d.share && d.share.welcome ? `<div class="base">${esc(d.share.welcome)}</div>` : '';
   const exp = SHARE && document.getElementById('msg').dataset.exp ? `<div class="note" style="text-align:center">Shared view · this link expires ${esc(document.getElementById('msg').dataset.exp)}</div>` : '';
-  const head = d.count ? welcome + renderAsOf() + renderBaseline() + kpis + renderCharts() + renderCauses() + renderAI() + renderCompare() + renderWeather() + renderModem() + eps + renderPack() : '';
+  const head = d.count ? welcome + renderAsOf() + renderBaseline() + kpis + renderCharts() + renderCauses() + renderPath() + renderAI() + renderCompare() + renderWeather() + renderModem() + eps + renderPack()
+    : welcome + renderAsOf() + renderCharts();
   document.getElementById('out').innerHTML = head + (d.count ? d.day_list.map(renderDay).join('') : '') + exp;
 }
+let loadedAt = Date.now(), loadSeq = 0;
 async function load(fresh) {
   aiState = null;
+  loadedAt = Date.now();
+  const seq = ++loadSeq;
   try {
     const net = document.getElementById('where').value;
-    data = SHARE ? await api(`${location.pathname.replace(/\/$/, '')}/data?days=${document.getElementById('days').value}${fresh === true ? '&fresh=1' : ''}`)
-                 : await api(`/outage-summary?days=${document.getElementById('days').value}&network=${net}`);
+    const got = SHARE ? await api(`${location.pathname.replace(/\/$/, '')}/data?${rangeQuery()}${fresh === true ? '&fresh=1' : ''}`)
+                 : await api(`/outage-summary?${rangeQuery()}&network=${net}`);
+    if (seq !== loadSeq) return;                // a newer request has taken over
+    data = got;
     render();
-  } catch (e) { document.getElementById('msg').innerHTML = `<span class="${/cancel/i.test(e.message) ? '' : 'err'}">${esc(e.message)}</span>`; }
+  } catch (e) { if (seq !== loadSeq) return; document.getElementById('msg').innerHTML = `<span class="${/cancel/i.test(e.message) ? '' : 'err'}">${esc(e.message)}</span>`; }
 }
 async function runAI(refresh) {
   const btn = document.getElementById('aiBtn'), msg = document.getElementById('aiMsg');
@@ -329,6 +342,10 @@ if (SHARE) {
   loadLive();
   setInterval(() => { if (!document.hidden) loadLive(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadLive(); });
+  // The report itself reloads every 5 minutes; a tab left in the background catches up when it is next looked at.
+  const reloadIfOld = () => { if (!document.hidden && Date.now() - loadedAt >= 300000) load(true); };
+  setInterval(reloadIfOld, 30000);
+  document.addEventListener('visibilitychange', reloadIfOld);
 }
 document.getElementById('out').addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.k; if (k) e.target.open ? openKeys.add(k) : openKeys.delete(k); }, true);
 if (SHARE) {
@@ -338,17 +355,17 @@ if (SHARE) {
 }
 document.getElementById('pdfBtn').addEventListener('click', async () => {
   const msg = document.getElementById('pdfMsg'), days = document.getElementById('days').value;
-  if (SHARE) { location.href = `${location.pathname.replace(/\/$/, '')}/report.pdf?days=${days}`; return; }
+  if (SHARE) { location.href = `${location.pathname.replace(/\/$/, '')}/report.pdf?${rangeQuery()}`; return; }
   msg.textContent = 'Building PDF…';
   try {
     const net = document.getElementById('where').value;
     let a = authHeader(false); if (!a) { msg.textContent = ''; return; }
-    const get = h => fetch(`${API}/outage-summary/report.pdf?days=${days}&network=${net}`, { headers: { Authorization: h } });
+    const get = h => fetch(`${API}/outage-summary/report.pdf?${rangeQuery()}&network=${net}`, { headers: { Authorization: h } });
     let r = await get(a);
     if (r.status === 401) { sessionStorage.removeItem('monitor_api_creds'); a = authHeader(true); if (!a) { msg.textContent = ''; return; } r = await get(a); }
     if (!r.ok) { let t = ''; try { t = (await r.json()).error; } catch (e) {} throw new Error(t || `HTTP ${r.status}`); }
     const url = URL.createObjectURL(await r.blob());
-    const link = Object.assign(document.createElement('a'), { href: url, download: `outage-report-${new Date().toISOString().slice(0, 10)}-${days}d.pdf` });
+    const link = Object.assign(document.createElement('a'), { href: url, download: `outage-report-${new Date().toISOString().slice(0, 10)}-${days.endsWith('h') ? days : days + 'd'}.pdf` });
     document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
     msg.textContent = 'Downloaded.';
   } catch (e) { msg.textContent = 'Could not build the PDF: ' + e.message; }

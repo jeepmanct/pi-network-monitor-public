@@ -34,6 +34,7 @@ VISITS_FILE = config.state_file("share_visits.json")
 ACCESS_FILE = config.state_file("share_access.jsonl")
 EXPIRY_CHOICES = (0, 1, 7, 30, 90)         # 0 = never
 DAY_CHOICES = (3, 7, 14, 30)
+HOUR_CHOICES = (1, 3, 6, 12, 24)      # shorter views every link may open: all are inside the smallest history choice
 MAX_LINKS = 50
 SECTIONS = (("live", "Live status"), ("charts", "Charts"), ("causes", "Likely causes & vs-normal"), ("ai", "AI analysis"), ("compare", "Worst spell vs quiet day"), ("weather", "Weather"),
             ("modem", "Modem signal"), ("bursts", "Burst periods"), ("pack", "Provider evidence pack"), ("days", "Day-by-day detail"))
@@ -348,6 +349,8 @@ def sanitize(summary, ai=None, link=None):
     if "pack" in allow and ts.get("provider_pack") and not isinstance(ts["provider_pack"], dict):
         t["provider_pack"] = ts["provider_pack"]
     out["troubleshoot"] = t
+    if summary.get("hours"):
+        out["hours"] = summary["hours"]
     out["charts"] = outage_charts.with_svg(summary.get("charts")) if "charts" in allow else []
     out["ai"] = ({"configured": False, "analysis": {"text": ai["text"], "model": ai.get("model", ""), "generated": ai.get("generated", ""), "cached": True}}
                  if ai and "ai" in allow else {"configured": False, "analysis": None})

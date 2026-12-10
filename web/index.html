@@ -525,7 +525,7 @@ if (window.location.protocol === 'https:') {
       } catch (e) {} finally { outageBusy = false; }
     }
 
-    // ---- connectivity bar. Layers: green online, amber degraded (loss/latency), grey no data, red outage (from the outage log,
+    // ---- connectivity bar. Layers: green online, amber degraded (reasons come from the server), grey no data, red outage (from the outage log,
     // the live one pulses), thin ticks for short drops. Drag across the bar to zoom the bar and the graphs; "Reset zoom" undoes it.
     const RANGE_MS = { 'now-1h': 3600e3, 'now-3h': 3 * 3600e3, 'now-6h': 6 * 3600e3, 'now-24h': 864e5, 'now-3d': 3 * 864e5, 'now-7d': 7 * 864e5, 'now-30d': 30 * 864e5 };
     let lastStatus = null, connSegs = [], customRange = null, dragging = false, connSeq = 0, ctxEvents = [];
@@ -554,7 +554,7 @@ if (window.location.protocol === 'https:') {
         tip.innerHTML = `${when} · outage · ${esc(g.label || 'cause not diagnosed')}` + (g.summary && !g.live ? ` — ${esc(g.summary)}` : '') + ' <a href="outage_summary.html">Details &rarr;</a> <a href="timeline.html">Timeline &rarr;</a>' +
           (before.length ? `<br><b>Changed just before:</b> ${before.map(e => esc(e.title)).join('; ')}` : '');
       }
-      else if (g.kind === 'deg') tip.innerHTML = `${when} · degraded: ${g.loss > 2 ? esc(g.loss.toFixed(1)) + '% packet loss' : ''}${g.loss > 2 && g.lat > 150 ? ', ' : ''}${g.lat > 150 ? esc(Math.round(g.lat)) + ' ms latency' : ''} <a href="insights.html">Insights &rarr;</a>`;
+      else if (g.kind === 'deg') tip.innerHTML = `${when} · degraded: ${esc(g.why.map(r => r === 'packet loss' && g.loss > 2 ? g.loss.toFixed(1) + '% packet loss' : r === 'high latency' ? Math.round(g.lat) + ' ms latency' : r).join(', '))} <a href="insights.html">Insights &rarr;</a>`;
       else if (g.kind === 'gap') tip.innerHTML = `${when} · no data: the monitor recorded nothing (Pi off or collectors stopped, or it was on another network)`;
       else tip.innerHTML = `<b>${esc(fmtWhen(g.s, dated))}</b> · short drop of ${g.est ? 'about ' : ''}${esc(g.secs)} s` +
         (g.conf ? ' · confirmed by a second destination' : g.conf === false ? ' · only one destination saw it (probably ping rate-limiting, not counted in reports)' : '') +
@@ -585,10 +585,10 @@ if (window.location.protocol === 'https:') {
         const s = Math.max(k, t0), e = Math.min(k + step, t1), b = have.get(k);
         let kind = null, info = {};
         if (!b) { if (k + step <= now) kind = 'gap'; }
-        else if ((b.loss || 0) > 2 || (b.lat || 0) > 150) { kind = 'deg'; info = { loss: b.loss || 0, lat: b.lat || 0 }; }
+        else if ((b.why || []).length) { kind = 'deg'; info = { why: b.why, loss: b.loss || 0, lat: b.lat || 0 }; }
         if (!kind) continue;
         const last = runs[runs.length - 1];
-        if (last && last.kind === kind && last.e >= s) { last.e = e; last.loss = Math.max(last.loss || 0, info.loss || 0); last.lat = Math.max(last.lat || 0, info.lat || 0); }
+        if (last && last.kind === kind && last.e >= s) { last.e = e; last.loss = Math.max(last.loss || 0, info.loss || 0); last.lat = Math.max(last.lat || 0, info.lat || 0); if (info.why) last.why = [...new Set([...last.why, ...info.why])]; }
         else runs.push({ kind, s, e, ...info });
       }
       const ticks = (conn.blips || []).map(b => ({ kind: 'blip', s: b.t * 1000, e: b.t * 1000 + 1000, secs: b.s, conf: b.c, felt: b.f, est: b.e })).filter(b => b.s >= t0 && b.s <= t1);

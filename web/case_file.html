@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Case File</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10); --critical: #d03b3b;
+    --good: #0ca30c; --warning: #c98a00; --s1: #2a78d6; --s2: #e5742c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --critical: #e66767; --s1: #3987e5; --s2: #e76624;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+    --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --critical: #e66767; --s1: #3987e5; --s2: #e76624;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } .subtitle { color: var(--text-secondary); font-size: 0.85rem; }
+  a { color: #3987e5; text-decoration: none; font-size: 0.9rem; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  select, button, input { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.6rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+  button { cursor: pointer; }
+  button.small { padding: 0.1rem 0.45rem; font-size: 0.75rem; }
+  .jump { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; margin-top: 0.7rem; } .jump a { font-size: 0.8rem; }
+  .chart { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.8rem 0.9rem; margin-top: 0.9rem; scroll-margin-top: 0.5rem; }
+  .chart h2 { font-size: 1.05rem; margin: 0 0 0.2rem; } .chart h3 { font-size: 0.9rem; margin: 0.8rem 0 0.2rem; }
+  .chart p { color: var(--text-secondary); font-size: 0.8rem; margin: 0 0 0.5rem; }
+  .scroll { overflow-x: auto; }
+  .scroll > svg { width: 100%; height: auto; display: block; }
+  svg text { fill: var(--text-muted); font-size: 11px; }
+  .gl { stroke: var(--gridline); } .bar { fill: var(--s1); } .bar.two { fill: var(--s2); } .bar.bad { fill: var(--critical); }
+  .hit { fill: transparent; cursor: pointer; } .hit:hover { fill: var(--text-muted); fill-opacity: 0.12; }
+  .spark { width: 110px; height: 22px; display: block; }
+  .key { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.4rem; }
+  .key i { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px; background: var(--s1); vertical-align: -1px; margin-right: 0.3rem; }
+  .key i.two { background: var(--s2); } .key i.bad { background: var(--critical); }
+  details summary { font-size: 0.8rem; color: var(--text-secondary); cursor: pointer; margin-top: 0.4rem; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.8rem; font-variant-numeric: tabular-nums; margin-top: 0.4rem; }
+  th, td { text-align: left; vertical-align: top; padding: 0.25rem 0.5rem; border-top: 1px solid var(--gridline); }
+  th.n, td.n { text-align: right; } td.n .sub { white-space: nowrap; } th { color: var(--text-secondary); font-weight: 600; }
+  .mono, .raw { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.76rem; }
+  .raw { overflow-wrap: anywhere; min-width: 14rem; }
+  .sub { color: var(--text-muted); font-size: 0.74rem; }
+  .tag { display: inline-block; font-size: 0.7rem; border: 1px solid var(--border); border-radius: 999px; padding: 0 0.4rem; white-space: nowrap; }
+  .tag.bad { color: var(--critical); border-color: var(--critical); } .tag.warn { color: var(--warning); border-color: var(--warning); }
+  .note { border-left: 4px solid var(--s1); padding: 0.35rem 0.7rem; margin-top: 0.5rem; font-size: 0.85rem; }
+  .note b { display: block; } .note.bad { border-color: var(--critical); } .note.warn { border-color: var(--warning); }
+  .stats { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
+  .stat { flex: 1 1 8rem; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.55rem 0.8rem; }
+  .stat .v { font-size: 1.4rem; font-weight: 700; } .stat .l { font-size: 0.74rem; color: var(--text-secondary); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.6rem; }
+  .mini { border: 1px solid var(--gridline); border-radius: 8px; padding: 0.4rem 0.5rem; text-align: left; background: transparent; }
+  .mini span { display: flex; justify-content: space-between; font-size: 0.8rem; } .mini svg { width: 100%; height: 34px; display: block; }
+  .filters { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0; } .filters input { flex: 1 1 12rem; }
+  #active:empty { display: none; } #active { font-size: 0.8rem; margin-bottom: 0.4rem; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  #msg { margin: 0.8rem 0; color: var(--text-secondary); } #msg:empty { display: none; } .err { color: var(--critical); }
+  tr.pick { cursor: pointer; } tr.pick:hover, tr.sel { background: var(--gridline); }
+  .pk { max-height: 28rem; overflow: auto; margin-top: 0.4rem; } .pk div { font-family: ui-monospace, Menlo, monospace; font-size: 0.74rem; white-space: nowrap; }
+  .pk div.lost { color: var(--critical); font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.4rem 0; }
+  label.f { display: block; font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.6rem; }
+  label.f input, textarea { width: 100%; }
+  textarea { font: inherit; font-size: 0.85rem; padding: 0.5rem 0.6rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); resize: vertical; }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="icons.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Case File</h1><div class="subtitle">One document of all the evidence for a period you choose, to send to your provider. This location.</div></div>
+  </header>
+  <section class="chart">
+    <h2>1. Choose the period</h2>
+    <div class="row"><label><input type="radio" name="mode" value="last" checked> The last</label>
+      <input id="amount" type="number" min="0.25" step="any" value="7" aria-label="How many" style="width:6rem">
+      <select id="unit" aria-label="Hours or days"><option value="hours">hours</option><option value="days" selected>days</option></select></div>
+    <div class="row"><label><input type="radio" name="mode" value="range"> From</label>
+      <input id="from" type="datetime-local" aria-label="From"> to <input id="to" type="datetime-local" aria-label="To (empty means now)"></div>
+    <label class="f">Provider name <input id="provider" maxlength="200"></label>
+    <label class="f">Account number (only printed in the document) <input id="account" maxlength="200"></label>
+    <label class="f">Ticket number <input id="ticket" maxlength="200"></label>
+    <label class="f">Your contact details <input id="contact" maxlength="200"></label>
+    <div class="row"><button id="make">Write it up</button><span class="sub" id="aiNote"></span></div>
+    <div class="row"><select id="saved" aria-label="Earlier drafts" hidden></select></div>
+  </section>
+  <div id="msg" role="status"></div>
+  <section class="chart" id="review" hidden>
+    <h2>2. Check the wording</h2>
+    <p id="meta"></p>
+    <div class="note warn" id="warn" hidden></div>
+    <label class="f">Summary <textarea id="summary" rows="5"></textarea></label>
+    <label class="f">What happened <textarea id="what_happened" rows="10"></textarea></label>
+    <label class="f">Key evidence (one point per line) <textarea id="key_evidence" rows="9"></textarea></label>
+    <label class="f">What you are asking for (one per line) <textarea id="requests" rows="7"></textarea></label>
+    <h3>3. Download, then attach it to your email</h3>
+    <div class="row"><button id="view">Open PDF</button><button id="pdf">Download PDF</button><button id="zip">PDF + spreadsheets (zip)</button></div>
+    <p>The document includes your public IP address and the addresses of your provider's equipment.</p>
+    <label class="f">Email subject <input id="subject"></label>
+    <label class="f">Email text <textarea id="email_body" rows="7"></textarea></label>
+    <div class="row"><button id="copy">Copy email text</button></div>
+  </section>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+function authHeader(reprompt, quiet) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    if (quiet) return null;
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function call(path, body, retrying) {
+  const auth = authHeader(!!retrying); if (!auth) throw new Error('Sign-in needed.');
+  const headers = { Authorization: auth }; if (body) headers['Content-Type'] = 'application/json';
+  const r = await fetch(API + path, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return call(path, body, true); }
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.output || `HTTP ${r.status}`); }
+  return r;
+}
+const LISTS = ['key_evidence', 'requests'], TEXTS = ['subject', 'email_body', 'summary', 'what_happened'], GIVEN = ['provider', 'account', 'ticket', 'contact'];
+let draftId = null;
+const say = (text, bad) => { $('msg').textContent = text; $('msg').className = bad ? 'err' : ''; };
+const when = t => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function show(d) {
+  draftId = d.id; $('review').hidden = false;
+  TEXTS.forEach(k => $(k).value = d.sections[k] || '');
+  LISTS.forEach(k => $(k).value = (d.sections[k] || []).join('\n'));
+  $('meta').textContent = `${when(d.since)} to ${when(d.end)}.` + (d.cost ? ` Written by ${d.cost.model}` + (d.cost.dollars == null ? '.' : ` for $${d.cost.dollars.toFixed(3)}.`) : '');
+  const warn = d.problem ? `${d.problem} A plain draft of the findings is below for you to edit.`
+    : d.unverified.length ? `Check these numbers before sending; they are not among the measured figures: ${d.unverified.join(', ')}` : '';
+  $('warn').textContent = warn; $('warn').hidden = !warn;
+}
+function sections() {
+  const s = {};
+  TEXTS.forEach(k => s[k] = $(k).value);
+  LISTS.forEach(k => s[k] = $(k).value.split('\n').map(x => x.trim()).filter(Boolean));
+  return s;
+}
+async function busy(button, text, work) {
+  button.disabled = true; say(text);
+  try { await work(); say(''); } catch (e) { say(e.message, true); }
+  button.disabled = false;
+}
+async function refresh() {
+  const d = await (await call('/case-file')).json();
+  GIVEN.slice(0, 2).forEach(k => { if (!$(k).value) $(k).value = d[k] || ''; });
+  $('aiNote').textContent = d.ai ? 'The measured figures are sent to Anthropic to be worded. Addresses, names and your account number are not.'
+    : 'No AI key is set, so you will get a plain draft to edit.';
+  $('saved').hidden = !d.drafts.length;
+  $('saved').innerHTML = '<option value="">Open an earlier draft…</option>' + d.drafts.map(x => `<option value="${esc(x.id)}">${esc(when(x.created))}: ${esc(when(x.since))} to ${esc(when(x.end))}</option>`).join('');
+}
+$('make').addEventListener('click', () => busy($('make'), 'Gathering the evidence and writing it up. This can take a few minutes…', async () => {
+  const range = document.querySelector('input[name=mode]:checked').value === 'range';
+  const body = range ? { from: $('from').value, to: $('to').value } : { amount: $('amount').value, unit: $('unit').value };
+  GIVEN.forEach(k => body[k] = $(k).value);
+  show(await (await call('/case-file', body)).json());
+  await refresh();
+}));
+['from', 'to'].forEach(id => $(id).addEventListener('input', () => document.querySelector('input[value=range]').checked = true));
+$('saved').addEventListener('change', () => { const id = $('saved').value; if (id) call(`/case-file/${id}`).then(r => r.json()).then(show).catch(e => say(e.message, true)); });
+function download(button, zip, view) {
+  const tab = view ? window.open('', '_blank') : null;     // opened during the click, or the browser blocks it as a pop-up
+  if (tab) tab.document.body.textContent = 'Building the document…';
+  busy(button, 'Building the document…', async () => {
+    const r = await call(`/case-file/${draftId}/download`, { sections: sections(), zip });
+    const name = (/filename="?([^";]+)/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || `case-file.${zip ? 'zip' : 'pdf'}`;
+    const url = URL.createObjectURL(await r.blob());
+    if (tab && !tab.closed) tab.location = url;
+    else { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+    setTimeout(() => URL.revokeObjectURL(url), view ? 3600000 : 60000);       // an open tab may reload it
+  }).then(() => { if (tab && !tab.closed && $('msg').textContent) tab.close(); });     // a message left behind means it failed
+}
+$('view').addEventListener('click', () => download($('view'), false, true));
+$('pdf').addEventListener('click', () => download($('pdf'), false));
+$('zip').addEventListener('click', () => download($('zip'), true));
+$('copy').addEventListener('click', () => { $('email_body').select(); document.execCommand('copy'); say('Copied.'); });
+try { const t = localStorage.getItem('theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+refresh().catch(e => say(e.message, true));
+</script>
+</body>
+</html>

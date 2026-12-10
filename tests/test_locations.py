@@ -122,3 +122,50 @@ def test_cached_identity_is_voided_by_a_reboot(monkeypatch):
     assert network_id.get_network_id() == "net-old"          # same boot, within the cache window: cached
     monkeypatch.setattr(network_id, "_boot_time", lambda: 5000)
     assert network_id.get_network_id() == "net-new"          # rebooted: looked up again
+
+
+# ---- a router swap: two network ids, one place -------------------------------------------------------------------------------------
+def test_linking_two_networks_makes_them_one_place_without_touching_either(register_networks):
+    register_networks("net-aaaaaaaa", "net-bbbbbbbb", "net-cccccccc")
+    assert network_id.same_location_ids("net-bbbbbbbb") == ["net-bbbbbbbb"]
+    assert network_id.set_same_location("net-bbbbbbbb", "net-aaaaaaaa") == ["net-aaaaaaaa", "net-bbbbbbbb"]
+    assert network_id.same_location_ids("net-aaaaaaaa") == network_id.same_location_ids("net-bbbbbbbb")
+    assert network_id.same_location_ids("net-cccccccc") == ["net-cccccccc"]          # an unrelated place is untouched
+    assert {n["id"] for n in network_id.list_networks()} == {"net-aaaaaaaa", "net-bbbbbbbb", "net-cccccccc"}   # nothing merged
+    network_id.clear_same_location("net-bbbbbbbb")
+    assert network_id.same_location_ids("net-bbbbbbbb") == ["net-bbbbbbbb"]
+
+
+def test_linking_rejects_unknown_or_malformed_ids_and_self_links(register_networks):
+    register_networks("net-aaaaaaaa")
+    for bad in ("net-bbbbbbbb", "x' OR 1=1 --", ""):
+        with pytest.raises(ValueError):
+            network_id.set_same_location("net-aaaaaaaa", bad)
+    assert network_id.set_same_location("net-aaaaaaaa", "net-aaaaaaaa") == ["net-aaaaaaaa"]
+
+
+def test_chained_links_resolve_to_one_group(register_networks):
+    register_networks("net-aaaaaaaa", "net-bbbbbbbb", "net-cccccccc")
+    network_id.set_same_location("net-bbbbbbbb", "net-aaaaaaaa")
+    network_id.set_same_location("net-cccccccc", "net-bbbbbbbb")
+    assert network_id.same_location_ids("net-cccccccc") == ["net-aaaaaaaa", "net-bbbbbbbb", "net-cccccccc"]
+
+
+def test_events_of_a_linked_place_show_together_and_other_places_stay_out(isolated):
+    events.record("outage", "Old router outage", network_id="net-aaaaaaaa", influx=False)
+    events.record("outage", "New router outage", network_id="net-bbbbbbbb", influx=False)
+    events.record("outage", "Elsewhere", network_id="net-cccccccc", influx=False)
+    titles = lambda ids: {e["title"] for e in events.list_events(1, network_id=ids)}
+    assert titles(["net-aaaaaaaa", "net-bbbbbbbb"]) == {"Old router outage", "New router outage"}
+    assert titles("net-bbbbbbbb") == {"New router outage"}                           # a single id still means one router
+
+
+def test_the_metric_filter_covers_the_whole_place_but_an_explicit_id_stays_single(register_networks, monkeypatch):
+    import monitor_api
+    register_networks("net-aaaaaaaa", "net-bbbbbbbb")
+    network_id.set_same_location("net-bbbbbbbb", "net-aaaaaaaa")
+    monkeypatch.setattr(monitor_api, "get_network_id", lambda: "net-bbbbbbbb")
+    with monitor_api.app.test_request_context("/x"):
+        assert monitor_api.resolve_network_filter() == "(network_id = 'net-aaaaaaaa' OR network_id = 'net-bbbbbbbb' OR network_id = '')"
+    with monitor_api.app.test_request_context("/x?network=net-aaaaaaaa"):
+        assert monitor_api.resolve_network_filter() == "network_id = 'net-aaaaaaaa'"

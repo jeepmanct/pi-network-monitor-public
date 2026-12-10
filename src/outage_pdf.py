@@ -29,12 +29,15 @@ def build(p, chart_specs=None, compress=True):
     kit = pdfutil.Kit()
     gen = _local(p["generated"])
     para = lambda t, st=None: Paragraph(escape(str(t)), st or kit.B)
+    hours = p.get("hours")
+    period = ("hour" if hours == 1 else f"{hours} hours") if hours else f"{p['days']} days"
     story = [Paragraph("Internet outage report", kit.H1),
-             Paragraph(f"Last {p['days']} days, as of {gen:%A %B %-d, %Y at %-I:%M %p}", kit.S), Spacer(1, 8)]
+             Paragraph(f"Last {period}, as of {gen:%A %B %-d, %Y at %-I:%M %p}", kit.S), Spacer(1, 8)]
 
-    story.append(kit.table([["Outages", "Time down", "Longest", "Days with outages", "Quiet days"],
-                            [str(p["count"]), _span(p["total_seconds"]), _span(p["longest_seconds"]), str(len(p["day_list"]) or "-"), str(p["quiet_days"])]],
-                           [90, 90, 90, 110, 90], zebra=False))
+    cols = 3 if hours else 5                       # day counts mean nothing over a few hours
+    story.append(kit.table([["Outages", "Time down", "Longest", "Days with outages", "Quiet days"][:cols],
+                            [str(p["count"]), _span(p["total_seconds"]), _span(p["longest_seconds"]), str(len(p["day_list"]) or "-"), str(p["quiet_days"])][:cols]],
+                           [90, 90, 90, 110, 90][:cols], zebra=False))
     base = (p.get("troubleshoot") or {}).get("baseline")
     if base and base.get("message"):
         story += [Spacer(1, 6), para(base["message"])]

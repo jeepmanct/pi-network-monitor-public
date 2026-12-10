@@ -132,16 +132,16 @@ def _expired_page():
             '<h1 style="font-size:1.3rem">This link has expired</h1><p>Ask whoever shared it for a new one.</p></body>')
 
 
-def _built(link, days, fresh=False):
+def _built(link, days, fresh=False, hours=None):
     """The raw summary and any saved AI analysis. Cached so viewers can't hammer the database; a viewer's Refresh bypasses the
     cache only if the snapshot is at least a minute old."""
-    key = (link["net_id"], days)
+    key = (link["net_id"], days) + ((hours,) if hours else ())
     now = time.time()
     with _lock:
         hit = _cache.get(key)
         if hit and now - hit[0] < (REFRESH_MIN_AGE if fresh else CACHE_SECONDS):
             return hit[1], hit[2]
-    summary = outage_summary.build(days, link["net_id"])
+    summary = outage_summary.build(days, link["net_id"], **({"hours": hours} if hours else {}))
     ai = outage_summary.cached_analysis(summary)
     with _lock:
         _cache[key] = (now, summary, ai)
@@ -212,11 +212,17 @@ def _days(link):
     return min(days, link["max_days"])
 
 
+def _hours(link):
+    """The hour view asked for, or None for a view counted in days."""
+    asked = request.args.get("hours", "")
+    return next((h for h in share.HOUR_CHOICES if str(h) == asked), None)
+
+
 @app.get("/s/<token>/data")
 def data(token):
     link, who = _gate(token)
     try:
-        summary, ai = _built(link, _days(link), fresh=request.args.get("fresh") == "1")
+        summary, ai = _built(link, _days(link), fresh=request.args.get("fresh") == "1", hours=_hours(link))
         return jsonify(share.sanitize(summary, ai, link))
     except share.ShareError as e:
         logging.error("share: %s", e)
@@ -265,13 +271,13 @@ def more(token):
 @app.get("/s/<token>/more/data")
 def more_data(token):
     link, _ = _gate_more(token)
-    days = _days(link)
-    key, now = (link["net_id"], days), time.time()
+    days, hours = _days(link), _hours(link)
+    key, now = (link["net_id"], days, hours), time.time()
     with _lock:
         hit = _more_cache.get(key)
     if not hit or now - hit[0] >= CACHE_SECONDS:
         try:
-            hit = (now, share_more.build(link["net_id"], days))
+            hit = (now, share_more.build(link["net_id"], days, **({"hours": hours} if hours else {})))
         except Exception:
             logging.exception("share: could not build the graphs")
             return jsonify({"error": "This view is unavailable right now."}), 503
@@ -279,17 +285,17 @@ def more_data(token):
             _more_cache[key] = hit
             if len(_more_cache) > 20:
                 _more_cache.pop(next(iter(_more_cache)))
-    return jsonify({**hit[1], "choices": [d for d in share.DAY_CHOICES if d <= link["max_days"]]})
+    return jsonify({**hit[1], "choices": [d for d in share.DAY_CHOICES if d <= link["max_days"]], "hour_choices": share.HOUR_CHOICES})
 
 
 @app.get("/s/<token>/report.pdf")
 def report(token):
     """A PDF of exactly what this link's page shows, from the same snapshot."""
     link, who = _gate(token)
-    days = _days(link)
+    days, hours = _days(link), _hours(link)
     try:
-        summary, ai = _built(link, days)
-        key = (link["net_id"], days, tuple(link.get("sections") or ()))
+        summary, ai = _built(link, days, hours=hours)
+        key = (link["net_id"], days, hours, tuple(link.get("sections") or ()))
         with _lock:
             hit = _pdf_cache.get(key)
         if hit and hit[0] == summary["generated"]:
@@ -302,7 +308,7 @@ def report(token):
                 if len(_pdf_cache) > 20:
                     _pdf_cache.pop(next(iter(_pdf_cache)))
         share.log_access(link["id"], who, "pdf", 200)
-        return Response(pdf, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="outage-report-{days}d.pdf"'})
+        return Response(pdf, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="outage-report-{f"{hours}h" if hours else f"{days}d"}.pdf"'})
     except share.ShareError as e:
         logging.error("share: %s", e)
     except Exception:

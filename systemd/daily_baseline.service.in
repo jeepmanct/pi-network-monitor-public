@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: fixed-time wired baseline test
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/daily_baseline.py
+TimeoutStartSec=180

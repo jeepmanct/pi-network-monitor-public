@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Live Drops</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --gridline: #e1e0d9; --border: rgba(11,11,11,0.10); --critical: #d03b3b;
+    --good: #0ca30c; --warning: #c98a00; --s1: #2a78d6; --s2: #e5742c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+      --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --critical: #e66767; --s1: #3987e5; --s2: #e76624;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+    --gridline: #2c2c2a; --border: rgba(255,255,255,0.10); --critical: #e66767; --s1: #3987e5; --s2: #e76624;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; } .subtitle { color: var(--text-secondary); font-size: 0.85rem; }
+  a { color: #3987e5; text-decoration: none; font-size: 0.9rem; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  select, button, input { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.6rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+  button { cursor: pointer; }
+  button.small { padding: 0.1rem 0.45rem; font-size: 0.75rem; }
+  .jump { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; margin-top: 0.7rem; } .jump a { font-size: 0.8rem; }
+  .chart { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.8rem 0.9rem; margin-top: 0.9rem; scroll-margin-top: 0.5rem; }
+  .chart h2 { font-size: 1.05rem; margin: 0 0 0.2rem; } .chart h3 { font-size: 0.9rem; margin: 0.8rem 0 0.2rem; }
+  .chart p { color: var(--text-secondary); font-size: 0.8rem; margin: 0 0 0.5rem; }
+  .scroll { overflow-x: auto; }
+  .scroll > svg { width: 100%; height: auto; display: block; }
+  svg text { fill: var(--text-muted); font-size: 11px; }
+  .gl { stroke: var(--gridline); } .bar { fill: var(--s1); } .bar.two { fill: var(--s2); } .bar.bad { fill: var(--critical); }
+  .hit { fill: transparent; cursor: pointer; } .hit:hover { fill: var(--text-muted); fill-opacity: 0.12; }
+  .spark { width: 110px; height: 22px; display: block; }
+  .key { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.4rem; }
+  .key i { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px; background: var(--s1); vertical-align: -1px; margin-right: 0.3rem; }
+  .key i.two { background: var(--s2); } .key i.bad { background: var(--critical); }
+  details summary { font-size: 0.8rem; color: var(--text-secondary); cursor: pointer; margin-top: 0.4rem; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.8rem; font-variant-numeric: tabular-nums; margin-top: 0.4rem; }
+  th, td { text-align: left; vertical-align: top; padding: 0.25rem 0.5rem; border-top: 1px solid var(--gridline); }
+  th.n, td.n { text-align: right; } td.n .sub { white-space: nowrap; } th { color: var(--text-secondary); font-weight: 600; }
+  .mono, .raw { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.76rem; }
+  .raw { overflow-wrap: anywhere; min-width: 14rem; }
+  .sub { color: var(--text-muted); font-size: 0.74rem; }
+  .tag { display: inline-block; font-size: 0.7rem; border: 1px solid var(--border); border-radius: 999px; padding: 0 0.4rem; white-space: nowrap; }
+  .tag.bad { color: var(--critical); border-color: var(--critical); } .tag.warn { color: var(--warning); border-color: var(--warning); }
+  .note { border-left: 4px solid var(--s1); padding: 0.35rem 0.7rem; margin-top: 0.5rem; font-size: 0.85rem; }
+  .note b { display: block; } .note.bad { border-color: var(--critical); } .note.warn { border-color: var(--warning); }
+  .stats { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
+  .stat { flex: 1 1 8rem; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 0.55rem 0.8rem; }
+  .stat .v { font-size: 1.4rem; font-weight: 700; } .stat .l { font-size: 0.74rem; color: var(--text-secondary); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.6rem; }
+  .mini { border: 1px solid var(--gridline); border-radius: 8px; padding: 0.4rem 0.5rem; text-align: left; background: transparent; }
+  .mini span { display: flex; justify-content: space-between; font-size: 0.8rem; } .mini svg { width: 100%; height: 34px; display: block; }
+  .filters { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0; } .filters input { flex: 1 1 12rem; }
+  #active:empty { display: none; } #active { font-size: 0.8rem; margin-bottom: 0.4rem; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  #msg { margin: 0.8rem 0; color: var(--text-secondary); } #msg:empty { display: none; } .err { color: var(--critical); }
+  tr.pick { cursor: pointer; } tr.pick:hover, tr.sel { background: var(--gridline); }
+  .pk { max-height: 28rem; overflow: auto; margin-top: 0.4rem; } .pk div { font-family: ui-monospace, Menlo, monospace; font-size: 0.74rem; white-space: nowrap; }
+  .pk div.lost { color: var(--critical); font-weight: 600; }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="icons.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>Live Drops</h1><div class="subtitle">Each drop as it happens, and the packets around it. This location.</div></div>
+  </header>
+  <div class="toolbar">
+    <select id="days" aria-label="Time range"><option value="0.125">3 hours</option><option value="1" selected>24 hours</option><option value="7">7 days</option><option value="30">30 days</option></select>
+    <button id="pause">Pause</button>
+  </div>
+  <div id="msg">Loading…</div>
+  <div class="stats" id="stats"></div>
+  <section class="chart"><h2>Drops</h2><p>Newest first. Updates every 5 seconds. Press one to see its detail and packets.</p><div class="scroll" id="drops"></div></section>
+  <section class="chart" id="detail" hidden><h2>This drop</h2><div class="scroll" id="detailBody"></div></section>
+  <section class="chart">
+    <h2 id="packetTitle">Packets now</h2>
+    <p>Headers only: ping, ARP, DNS and port 443. Red is a ping with no reply. Packets from minutes with no drop are deleted after about 10 minutes.</p>
+    <button id="live" hidden>Back to live</button>
+    <div class="sub" id="packetMsg"></div>
+    <div class="pk" id="packets"></div>
+  </section>
+</div>
+<script>
+const API = `${window.location.protocol}//${window.location.hostname}:${window.NETMON.apiPort}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+function authHeader(reprompt, quiet) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || reprompt) {
+    if (quiet) return null;
+    const user = prompt('Monitor API username:', 'admin'); if (!user) return null;
+    const pass = prompt('Monitor API password:'); if (pass === null) return null;
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  return `Basic ${creds}`;
+}
+async function api(path, quiet, retrying) {
+  const auth = authHeader(!!retrying, quiet); if (!auth) throw new Error('Sign-in needed. Press Refresh.');
+  const r = await fetch(API + path, { headers: { Authorization: auth }, cache: 'no-store' });
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return api(path, quiet, true); }
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+const when = t => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' });
+const pct = v => v == null ? '–' : `${v}%`;
+const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+const CAPTURE = { saved: 'saved', held: 'recorded, not yet filed', none: 'none' };
+let D = null, chosen = null, paused = false, signIn = false;
+
+function drawDrops() {
+  $('stats').innerHTML = [[D.drops.length, 'drops checked'], [D.capturing ? 'on' : 'OFF', 'packet capture'], [D.saved_files, 'saved capture minutes']]
+    .map(([v, l]) => `<div class="stat"><div class="v">${esc(v)}</div><div class="l">${l}</div></div>`).join('');
+  $('drops').innerHTML = D.drops.length ? table(['Time', 'What happened', 'Modem loss', 'Internet loss', 'Connections failed', 'Loss starts at', 'Packets'],
+    D.drops.map((d, i) => `<tr class="pick${chosen === d.t ? ' sel' : ''}" data-i="${i}"><td>${esc(when(d.t))}</td><td><span class="tag ${d.kind === 'recovered' ? '' : 'bad'}">${esc(d.label)}</span></td><td>${pct(d.modem_loss)}</td><td>${pct(d.internet_loss)}</td><td>${d.web_failed[1] ? `${d.web_failed[0]} of ${d.web_failed[1]}` : '–'}</td><td>${esc(d.where || '–')}</td><td>${CAPTURE[d.capture]}</td></tr>`))
+    : '<p>No drops recorded in this period.</p>';
+}
+function drawDetail() {
+  const d = D && D.drops.find(x => x.t === chosen);
+  $('detail').hidden = !d; if (!d) return;
+  const hops = d.hops.map(h => [`Hop ${h.ttl}`, h.ip, h.silent ? 'ignores pings' : pct(h.loss)]);
+  const rows = hops.concat(d.dests.map(x => ['Internet', x.ip, pct(x.loss)]), d.web.map(w => [w.kind.toUpperCase(), w.target, w.ok ? `worked (${w.ms} ms)` : `FAILED (${w.error})`]));
+  $('detailBody').innerHTML = `<p>${esc(when(d.t))}: ${esc(d.label)}</p>` + table(['Check', 'Address', 'Result'], rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`));
+}
+async function loadPackets() {
+  const at = chosen;
+  const d = await api('/live-drops/packets' + (at ? `?at=${at}` : ''), true);
+  if (at !== chosen) return;
+  $('packetTitle').textContent = at ? `Packets around ${when(at)}` : 'Packets now';
+  $('live').hidden = !at;
+  $('packetMsg').textContent = d.total ? `${d.total} packets, ${d.unanswered} pings unanswered.${d.total > d.packets.length ? ` Showing ${d.packets.length}.` : ''}` : at ? 'No capture is stored for this time.' : 'Nothing captured in the last 30 seconds.';
+  const list = at ? d.packets : d.packets.slice().reverse();
+  $('packets').innerHTML = list.map(p => `<div class="${p.unanswered ? 'lost' : ''}">${esc(new Date(p.t * 1000).toLocaleTimeString([], { hour12: false }))}.${String(Math.floor(p.t % 1 * 1000)).padStart(3, '0')} ${esc(p.text)}${p.unanswered ? ' — no reply' : ''}</div>`).join('');
+}
+async function load(quiet) {
+  try {
+    D = await api(`/live-drops?days=${$('days').value}`, quiet);
+    signIn = false; $('msg').textContent = ''; drawDrops(); drawDetail();
+    if (!chosen || !quiet) await loadPackets();
+  } catch (e) { signIn = /Sign-in|401/.test(e.message); $('msg').innerHTML = `<span class="err">Could not load: ${esc(e.message)}</span>`; }
+}
+$('drops').addEventListener('click', e => {
+  const row = e.target.closest('tr.pick'); if (!row) return;
+  chosen = D.drops[+row.dataset.i].t; drawDrops(); drawDetail(); loadPackets().catch(() => {});
+});
+$('live').addEventListener('click', () => { chosen = null; drawDrops(); drawDetail(); loadPackets().catch(() => {}); });
+$('pause').addEventListener('click', () => { paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; });
+$('days').addEventListener('change', () => load());
+let busy = false;
+setInterval(async () => { if (paused || busy || signIn || document.hidden) return; busy = true; await load(true); busy = false; }, 5000);
+window.nvRefresh = () => load();
+try { const t = localStorage.getItem('theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+load();
+</script>
+</body>
+</html>

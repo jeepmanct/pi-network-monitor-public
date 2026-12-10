@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 import requests
 
+import beyond_modem
 import blipmon
 import config
 import events
@@ -118,7 +119,8 @@ def gather(incident_id):
     case = {"incident": inc, "location": get_label(nid), "network_id": nid, "provider": netsettings.get(nid)["provider"],
             "window": {"start": start, "end": inc["end"], "ongoing": inc["end"] is None, "padded": [a, b]},
             "during": during, "normal": normal, "outages": outages, "drops": drops, "segments": seg, "route": route, "speed": speed,
-            "equipment": equipment, "timeline": timeline, "generated": time.time()}
+            "equipment": equipment, "timeline": timeline, "generated": time.time(),
+            "beyond": beyond_modem.section(nid, [{"start": o["start"], "end": o["end"]} for o in outages], drops, _query)}
     case["findings"] = findings(case)
     return case
 
@@ -257,6 +259,18 @@ def build_pdf(path, c):
         story.append(table([["START", "END", "LENGTH", "LIKELY CAUSE"]] +
                            [[fmt(o["start"]), fmt(o["end"]), f"{o['seconds'] / 60:.1f} min", outage_diag.LABELS.get(o["cause"], "Not diagnosed")] for o in c["outages"]],
                           [1.6 * inch, 1.6 * inch, 1.0 * inch, 2.6 * inch]))
+    bm = c.get("beyond")
+    if bm and bm.get("headline"):
+        story.append(Paragraph("Beyond the modem", H2))
+        story.append(Paragraph(esc(bm["headline"]), B))
+        if bm["events"]:
+            story.append(table([["WHEN", "WHAT", "LENGTH", "MODEM"]] +
+                               [[datetime.fromtimestamp(e["t"]).astimezone().strftime("%Y-%m-%d %H:%M:%S"), "Outage" if e["kind"] == "outage" else "Short drop",
+                                 f"{e['seconds']:.0f} s", beyond_modem.LABELS[e["modem"]]] for e in beyond_modem.table_events(bm["events"])],
+                              [1.9 * inch, 1.0 * inch, 1.0 * inch, 2.9 * inch]))
+            if len(bm["events"]) > beyond_modem.TABLE_ROWS:
+                story.append(Paragraph(f"{beyond_modem.TABLE_ROWS} of {len(bm['events'])} events shown: every one where the modem was unreachable, then the most recent.", S))
+        story.append(Paragraph(beyond_modem.method_note(), S))
     if c["route"]:
         story.append(Paragraph("Route to the internet during the incident", H2))
         story.append(Paragraph("Rate-limited hops may show loss without affecting traffic; loss that continues to the destination does.", S))
@@ -276,8 +290,8 @@ def build_pdf(path, c):
         story.append(Paragraph("Notes", H2))
         for note in inc["notes"]:
             story.append(Paragraph(f"<b>{fmt(note['t'])}</b> &mdash; {esc(note['text'])}", B))
-    story += [Spacer(1, 10), Paragraph("Measured by a Raspberry Pi on the customer's network: a ping every second to the router, the provider's first hop and the "
-                                       "internet, a route trace every 10 minutes, speedtests, and checks of the Pi's own cable and power. "
+    story += [Spacer(1, 10), Paragraph("Measured by a Raspberry Pi on the customer's network: a ping every second to the modem, the provider's first hop and the "
+                                       "internet, a route trace every 10 minutes, speedtests, and checks of the monitor's own cable and power. "
                                        "All readings are timestamped and stored locally.", S)]
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     gen = datetime.fromtimestamp(c["generated"]).astimezone()

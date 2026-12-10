@@ -166,9 +166,54 @@ def list_networks():
     """All known networks (ever seen), sorted oldest-first."""
     registry = _load_registry()
     return [
-        {"id": nid, "label": info.get("label"), "first_seen": info.get("first_seen")}
+        {"id": nid, "label": info.get("label"), "first_seen": info.get("first_seen"), "same_location_as": info.get("same_location_as")}
         for nid, info in sorted(registry.items(), key=lambda kv: kv[1].get("first_seen", 0))
     ]
+
+
+# --- same place, different router -------------------------------------------------------------------------------------------
+# A new router has a new gateway MAC, so it gets a new network id even though the Pi has not moved. Linking the two ids marks them
+# as one PLACE for read-only views (graphs, Timeline). It never merges data: every point and event keeps its own network_id, and
+# everything built from that data as evidence (outage summary, SLA, reports, the evidence PDF) still uses one router at a time.
+_ID_RE = re.compile(r"^net-[0-9a-f]{8}$")
+
+
+def _root(registry, net_id):
+    seen = set()
+    while net_id in registry and registry[net_id].get("same_location_as") and net_id not in seen:
+        seen.add(net_id)
+        net_id = registry[net_id]["same_location_as"]
+    return net_id
+
+
+def same_location_ids(net_id):
+    """Every network id that is the same place as net_id (itself included), in a stable order."""
+    registry = _load_registry()
+    root = _root(registry, net_id)
+    group = {n for n in registry if _root(registry, n) == root}
+    group.add(net_id)
+    return sorted(group)
+
+
+def set_same_location(net_id, other_id):
+    """Say net_id and other_id are one place (a router swap). Both must already be known networks."""
+    registry = _load_registry()
+    for n in (net_id, other_id):
+        if not _ID_RE.match(n or "") or n not in registry:
+            raise ValueError(f"unknown network {n!r}")
+    root = _root(registry, other_id)
+    if root == net_id or _root(registry, net_id) == root:
+        return same_location_ids(net_id)
+    registry[net_id]["same_location_as"] = root
+    _save_registry(registry)
+    return same_location_ids(net_id)
+
+
+def clear_same_location(net_id):
+    """Undo set_same_location for net_id."""
+    registry = _load_registry()
+    if net_id in registry and registry[net_id].pop("same_location_as", None) is not None:
+        _save_registry(registry)
 
 
 if __name__ == "__main__":

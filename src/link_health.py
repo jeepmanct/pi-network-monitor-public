@@ -6,7 +6,8 @@ long before anything fails outright.
 
 Metrics: link_speed_mbps, link_duplex_full, link_downgraded (1 if slower than
 the best speed ever seen), link_carrier_changes_delta, link_errors_delta,
-link_drops_delta.      Events: link (speed/duplex change, flapping)
+link_drops_delta,
+tcp_retransmit_percent (share of this Pi's own TCP data that had to be sent again).      Events: link (speed/duplex change, flapping)
 Reads only /sys/class/net, no root needed.
 """
 import json
@@ -22,6 +23,7 @@ from network_id import get_network_id
 
 influx_url = config.INFLUX_WRITE_URL
 STATE = config.state_file("link_health.json")
+TCP_MIN_SEGMENTS = 200       # below this, one resend would look like a big percentage
 ERROR_COUNTERS = ("rx_errors", "tx_errors", "rx_crc_errors", "rx_length_errors", "rx_missed_errors")
 DROP_COUNTERS = ("rx_dropped", "tx_dropped")
 
@@ -46,6 +48,25 @@ def read_link(iface):
         v = _sys(iface, f"statistics/{c}")
         link["counters"][c] = int(v) if v and v.isdigit() else 0
     return link
+
+
+def read_tcp(path="/proc/net/snmp"):
+    """{"OutSegs", "RetransSegs"} counted by the kernel for all of this Pi's TCP traffic, or None."""
+    try:
+        with open(path) as f:
+            names, values = [line.split()[1:] for line in f if line.startswith("Tcp:")][:2]
+        found = dict(zip(names, values))
+        return {k: int(found[k]) for k in ("OutSegs", "RetransSegs")}
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def tcp_retransmit_percent(cur, prev):
+    """Share of TCP segments sent again since the last run; None with too little traffic to mean anything."""
+    if not cur or not prev:
+        return None
+    sent = delta(cur["OutSegs"], prev["OutSegs"])
+    return round(100 * delta(cur["RetransSegs"], prev["RetransSegs"]) / sent, 2) if sent >= TCP_MIN_SEGMENTS else None
 
 
 def delta(cur, prev):
@@ -81,6 +102,9 @@ def evaluate(link, state, now=None, net_id=None):
         metrics["link_errors_delta"] = sum(delta(c[k], p.get(k, 0)) for k in ERROR_COUNTERS)
         metrics["link_drops_delta"] = sum(delta(c[k], p.get(k, 0)) for k in DROP_COUNTERS)
         metrics["link_carrier_changes_delta"] = delta(link["carrier_changes"], prev["carrier_changes"])
+        resent = tcp_retransmit_percent(link.get("tcp"), prev.get("tcp"))
+        if resent is not None:
+            metrics["tcp_retransmit_percent"] = resent
         if link["speed"] and prev.get("speed") and link["speed"] != prev["speed"]:
             sev = "warning" if link["speed"] < prev["speed"] else "info"
             evs.append(("Ethernet speed changed", f"Link went from {prev['speed']} to {link['speed']} Mbps.", sev))
@@ -89,7 +113,7 @@ def evaluate(link, state, now=None, net_id=None):
         if metrics["link_carrier_changes_delta"] > 0:
             evs.append(("Ethernet link flapped", f"The link went up/down {metrics['link_carrier_changes_delta']} time(s) since the last check.", "warning"))
     new = {"prev": {"speed": link["speed"], "duplex": link["duplex"], "carrier_changes": link["carrier_changes"],
-                    "counters": link["counters"], "time": now, "net": net_id}, "best": bests}
+                    "counters": link["counters"], "tcp": link.get("tcp"), "time": now, "net": net_id}, "best": bests}
     return metrics, evs, new
 
 
@@ -121,6 +145,7 @@ def main():
     if link is None:
         print(f"Interface {iface} not found.")
         return
+    link["tcp"] = read_tcp()
     try:
         with open(STATE) as f:
             state = json.load(f)

@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timedelta, timezone
 import alerts
 import apiauth
+import baseline
 import blipmon
 import callmode
 import case
@@ -32,6 +33,7 @@ import path_monitor
 import recovery
 import trends
 import weather
+import wifilog
 import port_scan
 import quality
 import service_check
@@ -51,7 +53,8 @@ import mailer
 import monitor_health
 import notify
 import daily_summary
-from network_id import get_label, get_network_id, list_networks, set_label
+import degraded
+from network_id import get_label, get_network_id, list_networks, same_location_ids, set_label
 
 app = Flask(__name__)
 apiauth.init(app)
@@ -138,6 +141,7 @@ def restart_all_services():
         (False, "netmon-web.service"),
         (False, "netmon-blip.service"),
         (False, "netmon-routerlog.service"),
+        (False, "routerlog_watch.timer"),
         (False, "netmon-gateway.service"),
         (False, "netmon-api.service"),  # last: restarting ourselves ends this request
     ]
@@ -483,6 +487,7 @@ ALLOWED_METRICS = {
     "ping_gateway_ms", "ping_google_ms", "ping_cloudflare_ms",
     "speedtest_download_mbps", "speedtest_upload_mbps", "speedtest_ping_ms",
     "dns_resolution_ms", "gateway_reachable",
+    "modem_reachable", "modem_ping_ms", "modem_ping_loss_percent",
 }
 
 def influx_query(q):
@@ -516,7 +521,9 @@ def resolve_network_filter():
     if requested == "all":
         return None
     if requested == "current":
-        return f"(network_id = '{get_network_id()}' OR network_id = '')"
+        # this place: the current router plus any router linked as the same location (graphs only; evidence stays per router)
+        ids = " OR ".join(f"network_id = '{n}'" for n in same_location_ids(get_network_id()))
+        return f"({ids} OR network_id = '')"
     return f"network_id = '{requested}'"
 
 def days_clause(days, network_filter=True):
@@ -553,14 +560,29 @@ def report_connectivity():
     days = parse_days(1)
     where = days_clause(days)
     step = max(5, int(round(days * 1440 / 120)))
-    def series(measurement):
-        rows = influx_query(f"SELECT mean(value) AS v FROM {measurement} {where} GROUP BY time({step}m) fill(none)")
+    def series(measurement, extra=""):
+        rows = influx_query(f"SELECT mean(value) AS v FROM {measurement} {where}{extra} GROUP BY time({step}m) fill(none)")
         return {r["time"]: r["v"] for r in rows if r.get("v") is not None}
     up, loss, lat = series("network_up"), series("packet_loss_percent"), series("ping_latency_ms")
-    buckets = [{"t": t, "up": up.get(t), "loss": loss.get(t), "lat": lat.get(t)} for t in sorted(set(up) | set(loss) | set(lat))]
+    jitter, mos = series("ping_jitter_ms"), series("call_quality_mos")
+    dns, sites = series("dns_resolver_up", " AND \"resolver\" = 'system'"), series("service_up")
     since = time.time() - days * 86400
+    net_id = _network_param()
+    found = [b for b in blipmon.load_blips(net_id, since) if b.get("target") == "internet"]
+    bursts = degraded.burst_times([b["t"] for b in found if blipmon.trusted(b)])
+    bursts = {int(t // (step * 60)) for t in bursts}
+    usual = baseline.baseline_for("ping_latency_ms", net_id, influx_query) if net_id else None
+    limits = {r["id"]: r.get("threshold") for r in alerts.effective_rules()}
+    buckets = []
+    for t in sorted(set(up) | set(loss) | set(lat)):
+        values = {"t": t, "up": up.get(t), "loss": loss.get(t), "lat": lat.get(t)}
+        slot = int(datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp() // (step * 60))
+        values["why"] = degraded.reasons({**values, "jitter": jitter.get(t), "mos": mos.get(t), "dns": dns.get(t), "sites": sites.get(t),
+                                          "burst": slot in bursts}, usual, limits.get("high_jitter") or degraded.JITTER_MS,
+                                         limits.get("call_quality") or degraded.MOS_MIN)
+        buckets.append(values)
     blips = [{"t": b["t"], "s": b["seconds"], "c": b.get("confirmed"), "f": b.get("felt"), **({"e": True} if b.get("seconds_estimated") else {})}
-             for b in blipmon.load_blips(_network_param(), since) if b.get("target") == "internet"]
+             for b in found]
     return jsonify({"step_min": step, "buckets": buckets, "blips": blips[-300:]})
 
 # Units the monitor depends on: (system-wide?, name). Timers are checked together with the service they start.
@@ -883,11 +905,18 @@ def report_outages_csv():
         headers={"Content-Disposition": f"attachment; filename=outage_report_{days}d.csv"},
     )
 
+def _summary_range():
+    """(days, extra build() arguments, filename tag) for the outage summary: ?hours= for the short views, else ?days=."""
+    asked = request.args.get("hours", "")
+    hours = next((h for h in share.HOUR_CHOICES if str(h) == asked), None)
+    days = 1 if hours else int(parse_days(7))
+    return days, {"hours": hours} if hours else {}, f"{hours}h" if hours else f"{days}d"
+
 @app.route("/outage-summary")
 @require_auth
 def outage_summary_get():
-    days = int(parse_days(7))
-    summary = outage_summary.build(days, _network_param())
+    days, extra, _ = _summary_range()
+    summary = outage_summary.build(days, _network_param(), **extra)
     summary["ai"] = {"configured": outage_summary.ai_configured(), "analysis": outage_summary.cached_analysis(summary)}
     summary["charts"] = outage_charts.with_svg(summary.get("charts"))
     return jsonify(summary)
@@ -896,13 +925,13 @@ def outage_summary_get():
 @require_auth
 def outage_summary_pdf():
     """PDF of the outage summary for the chosen period, with owner-only details removed (safe to send to support)."""
-    days = int(parse_days(7))
+    days, extra, tag = _summary_range()
     try:
-        summary = outage_summary.build(days, _network_param())
+        summary = outage_summary.build(days, _network_param(), **extra)
         ai = outage_summary.cached_analysis(summary)
         payload = share.sanitize(summary, ai, None)
         pdf = outage_pdf.build(payload, summary.get("charts") if payload["charts"] else None)
-        return Response(pdf, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="outage-report-{days}d.pdf"'})
+        return Response(pdf, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="outage-report-{tag}.pdf"'})
     except Exception as e:
         logging.exception("outage pdf")
         return jsonify({"error": str(e)}), 500
@@ -1241,7 +1270,8 @@ def diagnostics_services_set():
 def events_list():
     kinds = set(filter(None, request.args.get("kinds", "").split(","))) or None
     days, net = parse_days(7), _network_param()
-    found = events.list_events(days, kinds, limit=1500, network_id=net)
+    place = same_location_ids(net) if net and request.args.get("network", "current") == "current" else net   # the Timeline shows the whole place
+    found = events.list_events(days, kinds, limit=1500, network_id=place)
     if request.args.get("router") != "1" or kinds and "router" not in kinds:
         return jsonify({"events": found, "current": get_network_id()})
     import router_analysis
@@ -1403,6 +1433,70 @@ def _private_json(payload):
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
+def _case(fn):
+    """Run a case-file action, turning its explanations into a 400 the page can show."""
+    try:
+        import casefile
+        return fn(casefile)
+    except ImportError:
+        return jsonify({"status": "error", "output": "PDF support (reportlab) is not installed; re-run ./install.sh --no-system"}), 501
+    except Exception as e:
+        known = type(e).__name__ == "CaseError"
+        if not known:
+            logging.exception("case file failed")
+        return jsonify({"status": "error", "output": str(e) if known else "The case file could not be made; see the API log."}), 400 if known else 500
+
+@app.route("/case-file", methods=["GET", "POST"])
+@require_auth
+def case_file():
+    if request.method == "POST":
+        body = request.get_json(silent=True)                  # JSON only: another website cannot send it without being allowed to
+        if not isinstance(body, dict):
+            return jsonify({"status": "error", "output": "Send the period as JSON."}), 400
+        return _case(lambda c: _private_json(c.draft(body)))
+    def info(c):
+        settings = netsettings.get(get_network_id())
+        return _private_json({"drafts": c.drafts(), "ai": bool(config.get("ANTHROPIC_API_KEY")),
+                              "provider": settings["provider"]["name"], "account": settings["provider"]["account"]})
+    return _case(info)
+
+@app.route("/case-file/<draft_id>")
+@require_auth
+def case_file_draft(draft_id):
+    return _case(lambda c: _private_json(c.load(draft_id)))
+
+@app.route("/case-file/<draft_id>/download", methods=["POST"])
+@require_auth
+def case_file_download(draft_id):
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"status": "error", "output": "Send the wording as JSON."}), 400
+    def make(c):
+        data, name = c.build(draft_id, body.get("sections"), as_zip=bool(body.get("zip")))
+        resp = send_file(io.BytesIO(data), mimetype="application/zip" if name.endswith(".zip") else "application/pdf",
+                         as_attachment=True, download_name=name)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    return _case(make)
+
+@app.route("/live-drops")
+@require_auth
+def live_drops_status():
+    import live_drops
+    return _private_json(live_drops.status(min(parse_days(1), 30), net_id=get_network_id()))
+
+@app.route("/live-drops/packets")
+@require_auth
+def live_drops_packets():
+    import live_drops
+    try:
+        at = float(request.args["at"]) if request.args.get("at") else None
+        if at is not None and not 0 < at < 1e11:
+            raise ValueError
+    except ValueError:
+        return jsonify({"error": "bad time"}), 400
+    return _private_json(live_drops.packets(at))
+
 @app.route("/router-log")
 @require_auth
 def router_log_report():
@@ -1494,6 +1588,7 @@ def insights_wifi():
 
 
 selfimprove_page.register(app, require_auth)
+wifilog.register(app, require_auth)
 
 
 def quiet_access_log():

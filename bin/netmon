@@ -21,7 +21,7 @@ Usage: netmon <command>
   status            what is running, and when each check last/next runs
   start|stop|restart   all monitor services and timers (InfluxDB untouched)
   logs [name]       follow logs; name = netcheck, netmon-api, ... (default: api)
-  run <check>       run one check right now: netcheck | net_advanced | speed_logger | multi_speed | modem_stats | sys_monitor | device_scan | weekly_report | monthly_report | dns_check | wifi_scan | pi_health | alerts | path_monitor | link_health | lan_speed | service_check | weather | daily_summary | selfcheck | review_digest | abuse_report
+  run <check>       run one check right now: netcheck | net_advanced | speed_logger | multi_speed | modem_stats | sys_monitor | device_scan | weekly_report | monthly_report | dns_check | wifi_scan | pi_health | alerts | path_monitor | hop_loss | daily_baseline | link_health | lan_speed | service_check | weather | daily_summary | selfcheck | review_digest | abuse_report
   change add|list   record a change and see whether it helped: netmon change add "title" false_alerts[,...] [date]
   share on|off|status  public read-only link to the Outage Summary via Tailscale Funnel (links are made on the Sharing page)
   passwd            change the control-panel login password
@@ -31,7 +31,7 @@ Usage: netmon <command>
   notify-setup [topic]  set up ntfy push alerts (makes a private topic name if you don't give one)
   notify-test       send a test push notification
   restore FILE      restore a backup into a new database (add --config to restore settings too)
-  evidence [days]   write an ISP evidence report (PDF) to data/evidence/
+  evidence [days]   write an ISP evidence report (PDF + CSVs) to data/evidence/
   weather-set LAT LON  set this location's exact coordinates for the weather log; also takes a pasted map link (default: found from the public IP; 'weather-set clear' undoes it)
   weather-report [days]  do outages line up with temperature, humidity or rain? (default: last 90 days)
   modem-test [FILE] show what was read from the cable modem page (or from a saved .html page)

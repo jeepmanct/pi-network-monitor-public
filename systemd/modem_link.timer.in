@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: cable modem reachability (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=30s
+OnUnitActiveSec=60s
+Unit=modem_link.service
+
+[Install]
+WantedBy=timers.target

@@ -44,3 +44,14 @@ def test_graphs_endpoint_ignores_an_unknown_location(influx):
     import monitor_api
     r = monitor_api.app.test_client().get("/graphs/data?days=1&network=x'%20OR%201=1")
     assert r.status_code == 200 and len(r.get_json()["panels"]) == len(graphs.wanted_panels("graphs"))
+
+
+def test_maintenance_restarts_are_returned_so_the_graphs_can_mark_them(influx):
+    import time
+    import events
+    now = int(time.time())
+    events.record("maintenance", "Monitor updated", ts=now - 3600, influx=False)
+    events.record("maintenance", "Long ago", ts=now - 10 * 86400, influx=False)
+    events.record("outage", "Not maintenance", ts=now - 1800, influx=False)
+    assert graphs.maintenance_times(now - 86400, now) == [now - 3600]
+    assert graphs.data(1, None, lambda q: [], [], now=now)["maintenance"] == [now - 3600]

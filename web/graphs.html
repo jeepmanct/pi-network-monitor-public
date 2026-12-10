@@ -77,11 +77,11 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
 <body>
 <div class="wrap">
   <header class="top">
-    <div><h1>Graphs</h1><div class="subtitle" id="sub">Drag across a graph to zoom, double-click to zoom out. The key under a graph shows the latest readings, or the values where you point. Red marks along the bottom of a graph are logged outages.</div></div>
+    <div><h1>Graphs</h1><div class="subtitle" id="sub">Drag across a graph to zoom, double-click to zoom out. The key under a graph shows the latest readings, or the values where you point. Red marks along the bottom of a graph are logged outages. A dashed grey line is the monitor updating itself (a restart), not a real drop.</div></div>
   </header>
   <nav class="tabs" aria-label="Graphs views"><a href="graphs.html" id="tabGraphs">Graphs</a><a href="graphs.html?view=tiles" id="tabNow">Current values</a></nav>
   <div class="toolbar">
-    <select id="days" aria-label="Time range"><option value="0.25">6 hours</option><option value="1" selected>24 hours</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
+    <select id="days" aria-label="Time range"><option value="0.041666666666666664">1 hour</option><option value="0.125">3 hours</option><option value="0.25">6 hours</option><option value="0.5">12 hours</option><option value="1" selected>24 hours</option><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
     <select id="where" aria-label="Location"><option value="current" selected>This location</option><option value="all">All locations</option></select>
     <button id="refresh">Refresh</button>
     <label><input type="checkbox" id="marks" checked> Mark outages</label>
@@ -117,6 +117,19 @@ function drawOutages(u) {
     if (to < u.scales.x.min || from > u.scales.x.max) continue;
     const a = Math.max(bbox.left, u.valToPos(from, 'x', true)), b = Math.min(bbox.left + bbox.width, u.valToPos(to, 'x', true));
     ctx.fillRect(a, bbox.top + bbox.height - h, Math.max(min, b - a), h);
+  }
+  ctx.restore();
+}
+
+// A dashed grey line where the monitor updated and restarted itself: a blip right there is the update, not a real drop.
+function drawMaintenance(u) {
+  if (!$('marks').checked) return;
+  const { ctx, bbox } = u;
+  ctx.save(); ctx.strokeStyle = css('--text-muted') || '#888'; ctx.lineWidth = devicePixelRatio; ctx.setLineDash([4 * devicePixelRatio, 4 * devicePixelRatio]);
+  for (const t of latest.maintenance || []) {
+    if (t < u.scales.x.min || t > u.scales.x.max) continue;
+    const x = Math.round(u.valToPos(t, 'x', true));
+    ctx.beginPath(); ctx.moveTo(x, bbox.top); ctx.lineTo(x, bbox.top + bbox.height); ctx.stroke();
   }
   ctx.restore();
 }
@@ -180,7 +193,7 @@ function options(p, width) {
     series: [{ label: 'Time', value: (u, t, i, idx) => idx == null || t == null ? 'latest readings' : stamp(new Date(t * 1000)) }, ...p.series.map((s, i) => ({ label: s.name, stroke: css(state ? '--text-muted' : `--s${i + 1}`), width: 2, paths,
       fill: p.kind === 'bars' ? css(`--s${i + 1}`) : undefined, points: state ? { show: false } : p.kind === 'bars' ? { show: false } : { size: 5 },
       value: legendValue(p, s) }))],
-    hooks: { draw: [state ? drawStates(p) : drawOutages], setSelect: [u => { if (u.select.width > 0) zoomed = true; }] },
+    hooks: { draw: [state ? drawStates(p) : drawOutages, drawMaintenance], setSelect: [u => { if (u.select.width > 0) zoomed = true; }] },
   };
 }
 

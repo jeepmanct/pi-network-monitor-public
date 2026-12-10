@@ -45,14 +45,15 @@ def drops(net_id, since):
                          "estimated": bool(b.get("seconds_estimated"))} for b in sorted(found, key=lambda b: -b["seconds"])[:LONGEST]]}
 
 
-def build(net_id, days, query=_query, now=None):
+def build(net_id, days, query=_query, now=None, hours=None):
     now = now or time.time()
-    since = now - days * 86400
-    step = max(15, int(days * 1440 / 240))                     # about 240 points however long the range
+    since = now - (hours * 3600 if hours else days * 86400)
+    # about 240 points however long the range; an hour view goes down to single minutes
+    step = max(1, int(hours * 60 / 240)) if hours else max(15, int(days * 1440 / 240))
     graphs = {}
     for key, measurement in GRAPHS:
         rows = query(f"SELECT mean(value) FROM {measurement} WHERE time >= {int(since)}s AND time <= {int(now)}s"
                      f"{outage_summary._scope(net_id)} GROUP BY time({step}m) fill(none)")
         graphs[key] = [[int(t), round(float(v), 2)] for t, v in rows if v is not None]
-    return share.guard({"days": days, "generated": int(now), "from": int(since), "step_s": step * 60,
+    return share.guard({**({"hours": hours} if hours else {}), "days": days, "generated": int(now), "from": int(since), "step_s": step * 60,
                         "drops": drops(net_id, since), "graphs": graphs})

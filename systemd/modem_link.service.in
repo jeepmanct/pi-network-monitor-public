@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: cable modem reachability
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/modem_link.py
+TimeoutStartSec=60

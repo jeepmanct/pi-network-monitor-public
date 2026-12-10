@@ -32,6 +32,7 @@ import notify
 import outage_diag
 import recovery
 import router_analysis
+import routerlog_watch
 import modem_stats
 import path_monitor
 import port_scan
@@ -138,6 +139,15 @@ DEFAULT_RULES = [
      "text": "The router logged {value} login line(s) from an internet address in the last {window} min that did not report a failure. "
              "See the Router Log page. If it was not you, change the router password and turn off access from the internet.",
      "resolved_text": "No further such router login line in the last hour. That does not undo an earlier one."},
+    {"id": "router_link", "name": "Router Wi-Fi link down", "type": "router_link", "measurement": "router_link", "agg": "last", "window_min": 5,
+     "op": ">", "threshold": 5, "unit": "min", "severity": "warning", "confirm": 1, "network": True, "renotify_hours": 24,
+     "text": "The Pi has been off the router's Wi-Fi for {value} (limit {threshold}) and reconnecting has not worked. Router log lines "
+             "are being lost. See the Router Wi-Fi page.",
+     "resolved_text": "The router Wi-Fi link is back."},
+    {"id": "router_silent", "name": "Router log gone quiet", "type": "router_silent", "measurement": "router_silent", "agg": "last", "window_min": 5,
+     "op": ">", "threshold": 60, "unit": "min", "severity": "warning", "confirm": 1, "network": True, "renotify_hours": 24,
+     "text": "The router has sent no log line for {value} (limit {threshold}). Check that its Remote Log Server still points at this Pi's address.",
+     "resolved_text": "No router log silence to report now."},
     {"id": "monitor_silent", "name": "Monitor stopped reporting", "measurement": "network_up", "agg": "count", "window_min": 6,
      "op": "<", "threshold": 1, "unit": "", "severity": "critical", "confirm": 1, "network": True,
      "text": "No connectivity checks were recorded in the last {window} min. The monitor's collectors may have stopped (try `netmon status`)."},
@@ -334,6 +344,10 @@ def measure(rule, net_id, query=influx_query, now=None):
         since = now - rule["window_min"] * 60
         return sum(1 for b in blipmon.load_blips(net_id, since)
                    if b.get("target") == "internet" and blipmon.trusted(b) and b["seconds"] >= LONG_DROP_S)
+    if rule.get("type") == "router_link":
+        return routerlog_watch.link_down_minutes(now)
+    if rule.get("type") == "router_silent":
+        return routerlog_watch.silent_minutes(net_id, now)
     if rule.get("type") == "router_login":
         return len(router_analysis.outside_logins(rule["window_min"] * 60, net_id, now))
     where = []

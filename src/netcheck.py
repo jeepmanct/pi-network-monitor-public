@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 import time, subprocess, requests, os, logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import config
+import drop_probe
 import mailer
+import modem_link
 import events
 import incidents
 import network_change
@@ -25,21 +28,52 @@ config.setup_logging("netcheck")
 PING_ATTEMPTS = max(1, config.get_int("PING_ATTEMPTS", 3))
 
 
-def ping(attempts=None, run=subprocess.check_output, sleep=time.sleep):
+def second_target():
+    """The other destination that must also be silent before the internet is called down (PING_TARGET_2; "off" disables)."""
+    second = (config.get("PING_TARGET_2", "1.1.1.1") or "").strip()
+    return None if second.lower() in ("", "off", ping_target) else second
+
+
+def ping(attempts=None, run=subprocess.check_output, sleep=time.sleep, second=None):
     """One reachability check: up if ANY of `attempts` pings (a second apart) gets an answer. A single lost ping is routine on a lossy
-    line, so it must not start an outage; only several in a row do. Returns (up, latency_ms of the answering ping)."""
+    line, so it must not start an outage; only several in a row do. With `second`, that destination is pinged at the same moment as the
+    main one and its answer counts too, so one server ignoring pings is not an outage while a real break still is. Returns
+    (up, latency_ms of the main target), latency None when only the second destination answered."""
     attempts = attempts or PING_ATTEMPTS
-    for n in range(1, attempts + 1):
+
+    def one(target):
         try:
-            output = run(["ping", "-c", "1", "-W", "2", ping_target], stderr=subprocess.STDOUT)
-            ms = float(output.decode().split("time=")[-1].split(" ms")[0])
-            if n > 1:
-                logging.info("ping answered on attempt %d of %d", n, attempts)
-            return True, ms
+            output = run(["ping", "-c", "1", "-W", "2", target], stderr=subprocess.STDOUT)
+            return float(output.decode().split("time=")[-1].split(" ms")[0])
         except (subprocess.CalledProcessError, ValueError, IndexError):
+            return None
+
+    targets = [ping_target] + ([second] if second else [])
+    with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+        for n in range(1, attempts + 1):
+            answers = list(pool.map(one, targets))
+            if any(ms is not None for ms in answers):
+                if n > 1:
+                    logging.info("ping answered on attempt %d of %d", n, attempts)
+                if answers[0] is None:
+                    logging.info("%s did not answer but %s did, so the connection is up", ping_target, second)
+                return True, answers[0]
             if n < attempts:
                 sleep(1)
     return False, 0
+
+
+def heartbeat(get=requests.get):
+    """Check in with an outside watcher (HEARTBEAT_URL, e.g. a Healthchecks.io ping address), which raises the alarm when the
+    check-ins stop. Off unless set. The address is a secret, so it is never logged."""
+    url = (config.get("HEARTBEAT_URL", "") or "").strip()
+    if not url:
+        return
+    try:
+        get(url, timeout=5).raise_for_status()
+    except Exception as e:
+        logging.warning("Outside check-in failed (%s)", type(e).__name__)
+
 
 def report(metric, value, ts=None):
     global _network_id
@@ -138,10 +172,12 @@ def main():
         network_change.check()
     except Exception as e:
         logging.error("Network change check failed: %s", e)
-    success, latency = ping()
+    success, latency = ping(second=second_target())
     if success:
-        report("ping_latency_ms", latency)
+        if latency is not None:
+            report("ping_latency_ms", latency)
         report("network_up", 1)
+        heartbeat()
         if os.path.exists(state_file):
             with open(state_file) as f:
                 start = f.read().strip()
@@ -188,9 +224,15 @@ def main():
         try:
             snap = outage_diag.diagnose()
             outage_diag.record_check(snap)
-            logging.info("Outage check: cause=%s gateway=%s reachable=%s", snap["cause"] or "route", snap.get("gateway"), snap.get("reachable"))
+            logging.info("Outage check: cause=%s gateway=%s reachable=%s", snap["cause"] or "brief", snap.get("gateway"), snap.get("reachable"))
         except Exception as e:
             logging.error("Outage diagnosis check failed: %s", e)
+        try:
+            ip, res = modem_link.probe(count=modem_link.DROP_SAMPLES)    # a modem reading from inside the drop
+            logging.info("Modem during outage: %s loss=%s%%", ip, res["loss"])
+        except Exception as e:
+            logging.error("Modem check during the outage failed: %s", e)
+        drop_probe.run_safely(source="check")        # a burst of fast pings: clean outage or partial loss (skipped if the drop monitor just took one)
         if not os.path.exists(state_file):
             with open(state_file, "w") as f:
                 f.write(datetime.utcnow().isoformat())

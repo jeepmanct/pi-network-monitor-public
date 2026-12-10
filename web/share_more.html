@@ -21,6 +21,7 @@
   <h1>Drops, speeds and graphs</h1>
   <p><a id="back">&larr; Outage report</a></p>
   <select id="days"></select>
+  <p id="stale" class="note" hidden>Could not update just now. These graphs are from the time shown at the bottom.</p>
   <div id="out"><p class="note">Loading…</p></div>
 </div>
 <script>
@@ -40,7 +41,7 @@ function graph(title, unit, points, d) {
   const top = Math.max(...points.map(p => p[1])) || 1, x = t => L + (W - L) * Math.max(0, t - d.from) / (d.generated - d.from), y = v => H - B - v / top * (H - B - 8);
   let path = '', last = null;
   for (const [t, v] of points) { path += `${last === null || t - last > d.step_s * 1.5 ? 'M' : 'L'}${x(t).toFixed(1)} ${y(v).toFixed(1)}h1`; last = t; }
-  return `<div class="card"><h2>${title}</h2>${frame(top, unit, `<path d="${path}" fill="none" stroke="var(--series)" stroke-width="1.6"/>`, when(d.from), when(d.generated))}</div>`;
+  return `<div class="card"><h2>${title}</h2>${frame(top, unit, `<path d="${path}" fill="none" stroke="var(--series)" stroke-width="1.6"/>${points.length > 30 ? '' : points.map(([t, v]) => `<circle cx="${x(t).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.5" fill="var(--series)"/>`).join('')}`, when(d.from), when(d.generated))}</div>`;
 }
 function dropDays(d) {
   const days = d.drops.daily;
@@ -53,19 +54,37 @@ function dropDays(d) {
     <div class="card"><h2>Longest drops</h2><table><tr><th>When</th><th>Length</th><th>Where the loss was seen</th></tr>${d.drops.longest.map(x =>
       `<tr><td>${esc(when(x.t))}</td><td>${x.estimated ? 'about ' : ''}${span(x.seconds)}</td><td>${esc(x.where)}</td></tr>`).join('')}</table></div>`;
 }
+// The picker's value is a number of days, or hours written "3h".
+const rangeQuery = () => { const v = document.getElementById('days').value || '7'; return v.endsWith('h') ? `hours=${parseInt(v, 10)}` : `days=${v}`; };
+let loadedAt = 0, loadSeq = 0, shown = false;
 async function load() {
-  const out = document.getElementById('out');
+  const out = document.getElementById('out'), seq = ++loadSeq;
+  loadedAt = Date.now();
+  let gone = false;
   try {
-    const r = await fetch(`${base}/data?days=${document.getElementById('days').value || 7}`, { cache: 'no-store' });
+    const r = await fetch(`${base}/data?${rangeQuery()}`, { cache: 'no-store' });
+    gone = r.status === 404 || r.status === 410;
     if (!r.ok) throw new Error(r.status === 410 ? 'This link has expired.' : 'This view is unavailable right now.');
     const d = await r.json(), sel = document.getElementById('days');
-    if (!sel.options.length) sel.innerHTML = d.choices.map(n => `<option value="${n}" ${n === d.days ? 'selected' : ''}>Last ${n} days</option>`).join('');
+    if (seq !== loadSeq) return;                // a newer request has taken over
+    if (!sel.options.length) sel.innerHTML = d.hour_choices.map(h => `<option value="${h}h">Last ${h === 1 ? 'hour' : h + ' hours'}</option>`).join('') + d.choices.map(n => `<option value="${n}" ${n === d.days ? 'selected' : ''}>Last ${n} days</option>`).join('');
     out.innerHTML = dropDays(d) + graph('Download speed', ' Mbps', d.graphs.download, d) + graph('Upload speed', ' Mbps', d.graphs.upload, d)
       + graph('Latency', ' ms', d.graphs.latency, d) + graph('Packet loss', ' %', d.graphs.loss, d) + graph('Jitter', ' ms', d.graphs.jitter, d)
       + `<p class="note">Read-only. Averages over ${Math.round(d.step_s / 60)}-minute steps. Made ${esc(when(d.generated))}.</p>`;
-  } catch (e) { out.innerHTML = `<p>${esc(e.message)}</p>`; }
+    shown = true;
+    document.getElementById('stale').hidden = true;
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    // A passing failure leaves the last graphs up and says so; an ended link takes them down.
+    if (shown && !gone) document.getElementById('stale').hidden = false;
+    else { out.innerHTML = `<p>${esc(e.message)}</p>`; document.getElementById('stale').hidden = true; shown = false; }
+  }
 }
-document.getElementById('days').addEventListener('change', load);
+document.getElementById('days').addEventListener('change', () => { shown = false; load(); });
+// Reloads every 5 minutes; a tab left in the background catches up when it is next looked at.
+const reloadIfOld = () => { if (!document.hidden && Date.now() - loadedAt >= 300000) load(); };
+setInterval(reloadIfOld, 30000);
+document.addEventListener('visibilitychange', reloadIfOld);
 load();
 </script>
 </body>

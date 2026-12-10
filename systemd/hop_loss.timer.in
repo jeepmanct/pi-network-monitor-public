@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: per-hop loss and multi-destination pings (timer)
+
+[Timer]
+AccuracySec=1s
+OnBootSec=3min
+OnUnitActiveSec=300s
+Unit=hop_loss.service
+
+[Install]
+WantedBy=timers.target

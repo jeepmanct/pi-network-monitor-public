@@ -18,6 +18,11 @@ PING_TARGET=8.8.8.8
 # interface that carries the default route (eth0, wlan0, ...).
 NET_IFACE=
 
+# Cable modem's LAN address, pinged every minute to tell a problem between
+# here and the modem apart from one beyond it (the line/provider). Used only
+# when no modem status-page URL is saved on the Locations page.
+# MODEM_IP=192.168.100.1
+
 # DNS servers to compare (router and system = whatever you are using now).
 DNS_RESOLVERS=router,system,1.1.1.1,8.8.8.8,9.9.9.9
 
@@ -116,10 +121,26 @@ BACKUP_TARGET=
 # fault is on the main connection.
 #BACKUP_IFACE=
 
-# Second ping destination used to confirm short drops (a drop only one destination saw is treated as that server rate-limiting ping).
+# Second ping destination. It confirms short drops (a drop only one destination saw is treated as that server rate-limiting ping), and
+# the once-a-minute check calls the internet down only when this and PING_TARGET are both silent.
 # Default 1.1.1.1; set to off to disable.
 #PING_TARGET_2=1.1.1.1
+
+# Independent destinations pinged together with each hop measurement (comma separated, up to 6 with PING_TARGET) so the evidence can
+# show "every destination dropped at once" versus one server. Default 8.8.8.8,1.1.1.1,9.9.9.9,208.67.222.222.
+#LOSS_DESTS=8.8.8.8,1.1.1.1,9.9.9.9,208.67.222.222
+
+# Pings per target in the once-a-day fixed-time wired baseline test (03:30). Default 100 (about 20 seconds).
+#BASELINE_PINGS=100
+
+# Only if you moved the monitor from behind your router to the modem: when you did (local time). The evidence report then keeps
+# readings before and after that moment apart. Write it with a T and no spaces. Default: unset.
+#MODEM_MOVE_AT=YYYY-MM-DDTHH:MM
 
 # How many pings (a second apart) the once-a-minute check tries before calling the internet down. Default 3: one lost ping is routine
 # on a lossy line and no longer starts an outage.
 #PING_ATTEMPTS=3
+
+# Outside watcher: an address the once-a-minute check visits while the internet is up, such as a Healthchecks.io ping URL. The service
+# alerts you when the visits stop (an outage, or the Pi losing power). Treat the address as a password. Off when unset.
+#HEARTBEAT_URL=

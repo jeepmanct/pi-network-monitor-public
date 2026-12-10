@@ -16,7 +16,7 @@
 #   NETMON_PLAN_DOWN_MBPS  NETMON_PLAN_UP_MBPS  NETMON_DNS_RESOLVERS  NETMON_BACKUP_TARGET  NETMON_LAN_IPERF_HOST
 # Choices (yes/no):
 #   NETMON_INSTALL_NTFY (push alerts)  NETMON_INSTALL_ROUTERLOG  NETMON_INSTALL_TAILSCALE (sharing + remote sign-in)
-#   NETMON_INSTALL_SUDOERS (restart/reboot buttons)  NETMON_INSTALL_SPEEDTEST  NETMON_INSTALL_TZ (a timezone name, e.g. Europe/Paris)
+#   NETMON_INSTALL_CAPTURE (packet headers around drops)  NETMON_INSTALL_SUDOERS (restart/reboot buttons)  NETMON_INSTALL_SPEEDTEST  NETMON_INSTALL_TZ (a timezone name, e.g. Europe/Paris)
 #   NETMON_UNIT_DIR (where systemd user units are written; default ~/.config/systemd/user)
 set -euo pipefail
 
@@ -199,6 +199,7 @@ if [ "$ASK" -eq 1 ]; then
   echo; note "OPTIONAL FEATURES (each is off unless you say yes; you can enable any of them later; see docs/FEATURES.md)"
   confirm NETMON_INSTALL_ROUTERLOG "Router log: will you point your router's 'Remote Log Server' at this machine?" n
   confirm NETMON_INSTALL_TAILSCALE "Remote access and read-only share links via Tailscale (needs a Tailscale account)?" n
+  confirm NETMON_INSTALL_CAPTURE "Packet capture around drops: keep packet headers (ping, ARP, DNS, port 443) from the minutes around each drop? Needs sudo once" n
   ask NETMON_LAN_IPERF_HOST "LAN speed test: address of another machine running 'iperf3 -s' (blank = skip)" ""
   ask NETMON_BACKUP_TARGET "Copy nightly backups to another machine over SSH, as user@host:/path (blank = keep them on this machine only)" ""
   note "Not offered here, by design: automatic abuse reports, the self-improving loop, and cable-modem readings stay off. See docs/FEATURES.md if you want them."
@@ -212,7 +213,7 @@ if [ "$ASK" -eq 1 ]; then
 fi
 : "${NETMON_INSTALL_SUDOERS:=no}"
 [ "$ASK" -eq 0 ] && NETMON_INSTALL_SUDOERS=$([ -f /etc/sudoers.d/pi-network-monitor ] && echo yes || echo no)
-: "${NETMON_INSTALL_ROUTERLOG:=}" "${NETMON_INSTALL_TAILSCALE:=}" "${NETMON_INSTALL_NTFY:=}"
+: "${NETMON_INSTALL_ROUTERLOG:=}" "${NETMON_INSTALL_TAILSCALE:=}" "${NETMON_INSTALL_NTFY:=}" "${NETMON_INSTALL_CAPTURE:=}"
 
 if [ "$ASK" -eq 1 ] && [ "$INTERACTIVE" -eq 1 ]; then
   echo; confirm GO "Go ahead and install with these answers?" y
@@ -273,6 +274,12 @@ if [ "$SKIP_SYSTEM" -eq 0 ]; then
     curl -fsS -XPOST "$INFLUX_URL/query" --data-urlencode "q=CREATE DATABASE $INFLUX_DB WITH DURATION INF REPLICATION 1 NAME autogen" >/dev/null || die "could not create database $INFLUX_DB at $INFLUX_URL"
     curl -fsS -XPOST "$INFLUX_URL/query" --data-urlencode "q=ALTER RETENTION POLICY autogen ON $INFLUX_DB DURATION INF REPLICATION 1 DEFAULT" >/dev/null
     ok "database '$INFLUX_DB' ready, keeping data forever"
+  fi
+  if [ "${NETMON_INSTALL_CAPTURE:-no}" = yes ]; then
+    # only this user may run tcpdump, and it may only capture; a tcpdump package upgrade resets this
+    doit sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tcpdump libcap2-bin
+    if doit sudo chgrp "$(id -gn)" /usr/bin/tcpdump && doit sudo chmod 750 /usr/bin/tcpdump && doit sudo setcap cap_net_raw=eip /usr/bin/tcpdump; then ok "tcpdump may capture for $USER_NAME"
+    else warn "could not give tcpdump capture permission; see 'Packet capture' in docs/FEATURES.md"; fi
   fi
   if [ "$NETMON_INSTALL_SUDOERS" = yes ]; then
     SUDOERS_TMP="$(mktemp)"
@@ -347,6 +354,7 @@ DISABLED="$APP_DIR/data/disabled_units"
 if [ "$ASK" -eq 1 ] && [ "$DRY" -eq 0 ]; then
   : > "$DISABLED"
   [ "${NETMON_INSTALL_ROUTERLOG:-no}" = yes ] || echo "netmon-routerlog.service" >> "$DISABLED"
+  [ "${NETMON_INSTALL_CAPTURE:-no}" = yes ] || echo "netmon-capture.service" >> "$DISABLED"
   if [ "${NETMON_INSTALL_TAILSCALE:-no}" != yes ]; then printf 'netmon-share.service\nnetmon-gateway.service\n' >> "$DISABLED"; fi
   printf 'selfimprove.timer\nabuse_report.timer\n' >> "$DISABLED"           # always opt-in, by hand
 elif [ ! -f "$DISABLED" ] && [ "$DRY" -eq 0 ]; then

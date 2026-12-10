@@ -84,6 +84,10 @@ def check_data(query, nf, now):
             out.append(_problem(f"stale_{measurement}", f"{name}: {when} (expected within {limit} minutes)."))
     rows = query(f"SELECT count(value) AS n FROM network_up WHERE time > now() - 24h AND {nf} GROUP BY time({GAP_BUCKET_MIN}m) fill(0)")
     inner = rows[1:-1]                              # the first and last buckets are only partly inside the day
+    # A new network id (the Pi moved) has no history: time before its first reading is not a gap in the checks.
+    first = query(f"SELECT first(value) AS v FROM network_up WHERE time > now() - 24h AND {nf}")
+    if first and first[0].get("time") is not None:
+        inner = [r for r in inner if r.get("time") is None or r["time"] > first[0]["time"]]
     empty = sum(1 for r in inner if not r.get("n"))
     if empty >= MAX_GAPS:
         out.append(_problem("data_gaps", f"Connection checks are missing for about {empty * GAP_BUCKET_MIN} minutes of the last day "

@@ -62,7 +62,7 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
   </header>
   <div class="toolbar">
     <select id="where"><option value="current" selected>This location</option><option value="all">All locations</option></select>
-    <select id="days"><option value="1">24 hours</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
+    <select id="days"><option value="0.041666666666666664">1 hour</option><option value="0.125">3 hours</option><option value="0.25">6 hours</option><option value="0.5">12 hours</option><option value="1">24 hours</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
     <input type="search" id="q" placeholder="Search events">
     <div class="chips" id="chips"></div>
   </div>
@@ -75,7 +75,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const KINDS = {
   outage: ['plug', 'Outages'], alert: ['bell', 'Alerts'], resolved: ['ok', 'Resolved'], new_device: ['monitor', 'New devices'],
   ip_change: ['globe', 'IP changes'], route_change: ['route', 'Route changes'], link: ['link', 'Link'], reboot: ['refresh', 'Reboots'], power: ['battery', 'Power loss'],
-  wifi_change: ['signal', 'Wi-Fi'], backup: ['database', 'Backups'], snooze: ['moon', 'Snooze'], network_change: ['pin', 'Moves'], blip: ['zap', 'Short drops'], followup: ['call', 'Follow-ups'], change: ['refresh', 'Change scores'], selfcheck: ['shield', 'Self-check'],router: ['route', 'Router lines'], arp: ['shield', 'Network security'], ports: ['unlock', 'Open ports'],
+  wifi_change: ['signal', 'Wi-Fi'], backup: ['database', 'Backups'], snooze: ['moon', 'Snooze'], network_change: ['pin', 'Moves'], maintenance: ['refresh', 'Monitor updates'], blip: ['zap', 'Short drops'], followup: ['call', 'Follow-ups'], change: ['refresh', 'Change scores'], selfcheck: ['shield', 'Self-check'],router: ['route', 'Router lines'], arp: ['shield', 'Network security'], ports: ['unlock', 'Open ports'],
 };
 let events = [], active = new Set();
 

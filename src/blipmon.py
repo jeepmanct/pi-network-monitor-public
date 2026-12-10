@@ -19,6 +19,8 @@ port 443 is also tried: "felt" means that failed too, so ordinary traffic would 
 Per minute it writes blip_loss_percent / blip_rtt_ms / blip_jitter_ms /
 blip_count / blip_seconds / blip_longest_s{target}; every drop goes to
 data/blips.json, and drops of 10 s or more also go to the Timeline.
+
+If the provider's hop alone stops answering, a burst is taken too, so the packets from that minute are kept.
 """
 import json
 import logging
@@ -36,6 +38,7 @@ from collections import deque
 import requests
 
 import config
+import drop_probe
 import events
 from network_id import get_network_id
 
@@ -44,6 +47,7 @@ BLIPS_MAX = 60000                 # months of history even on a bad line (about 
 HOP_RECHECK_S = 600               # how often the provider's first hop is re-tested
 MIN_BLIP = 2                      # consecutive lost packets (seconds) that count as a drop
 LOSSES_KEPT = 3600                # lost-ping times remembered per target, for attribution
+HOP_WAIT_S = 1.5                   # time for the internet ping to report its own loss before a drop is called hop-only
 SEQS_KEPT = 100                   # recently lost packet numbers remembered per ping process, so none is counted twice
 BLAME_SHARE = 0.5                 # share of a drop a nearer point must also miss before the drop is put down to it
 TIMELINE_MIN_SECONDS = 10
@@ -173,10 +177,11 @@ WHERE_TEXT = {"gateway": "your router also stopped answering (local problem)",
 class Stream(threading.Thread):
     """One long-running `ping -i 1`, parsed line by line into a Tracker."""
 
-    def __init__(self, name, ip, tracker, lock, probe_ips=None, tcp=tcp_ok):
+    def __init__(self, name, ip, tracker, lock, probe_ips=None, tcp=tcp_ok, internet=None):
         super().__init__(daemon=True)
         self.name, self.ip, self.tracker, self.lock = name, ip, tracker, lock
         self.probe_ips, self.tcp = probe_ips or [], tcp
+        self.internet = internet                      # given to the provider's hop stream only: the internet Tracker
         self.proc = None
         self.stopping = False
         self.lost_seqs = deque(maxlen=SEQS_KEPT)
@@ -218,8 +223,19 @@ class Stream(threading.Thread):
 
     def _maybe_probe(self):
         """The moment a loss run becomes a drop, try a real connection in the background (lock is held by the caller)."""
-        if self.probe_ips and self.tracker.run_len == MIN_BLIP:
+        if self.tracker.run_len != MIN_BLIP:
+            return
+        if self.probe_ips:
             threading.Thread(target=self._probe, args=(self.tracker.run_start,), daemon=True).start()
+        elif self.internet:
+            threading.Thread(target=self._probe_hop, args=(self.tracker.run_start,), daemon=True).start()
+
+    def _probe_hop(self, start, wait=HOP_WAIT_S):
+        time.sleep(wait)
+        with self.lock:
+            if self.internet.losses_between(start, time.time()) >= MIN_BLIP:
+                return                                    # the internet dropped too: its own burst covers it
+        drop_probe.run_safely(start, "hop")
 
     def _probe(self, start):
         failed = not any(self.tcp(ip) for ip in self.probe_ips)
@@ -227,6 +243,7 @@ class Stream(threading.Thread):
             self.tracker.tcp[start] = failed
             for k in sorted(self.tracker.tcp)[:-50]:
                 del self.tracker.tcp[k]
+        drop_probe.run_safely(start)                  # still on the background thread: a fast burst to the modem, hops and destinations
 
     def stop(self):
         self.stopping = True
@@ -362,7 +379,8 @@ def main():
             if name not in streams:
                 trackers.setdefault(name, Tracker(name))
                 probes = [want["internet"], want["internet2"]] if name == "internet" and "internet2" in want else ([ip] if name == "internet" else [])
-                s = Stream(name, ip, trackers[name], lock, probe_ips=probes)
+                s = Stream(name, ip, trackers[name], lock, probe_ips=probes,
+                           internet=trackers.setdefault("internet", Tracker("internet")) if name == "isp" else None)
                 streams[name] = s
                 s.start()
                 logging.info("watching %s at %s", name, ip)

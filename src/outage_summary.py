@@ -179,7 +179,7 @@ def _evidence(o, m, all_events, day_blips):
     if thr and not under:
         lines.append(("own", "The Pi was throttled (heat or power) at the time."))
     if has_local and not (flap or under or thr):
-        lines.append(("own", "The Pi's own cable and power were fine, which points away from this equipment."))
+        lines.append(("own", "The NetMonitor Tool's own cable and power were fine, which points away from this equipment."))
 
     # alerts and events nearby
     near = [ev for ev in all_events if ev["kind"] in NEARBY_KINDS and s - EVENT_BEFORE <= ev["t"] <= e + EVENT_AFTER]
@@ -217,11 +217,23 @@ def _episodes(outages):
     return eps
 
 
-def build(days=7, net_id=None, now=None):
+def path_findings(days, net_id, now):
+    """Plain-English lines on where loss first appears along the path (from the per-hop and burst measurements), [] if none yet."""
+    try:
+        import drop_probe
+        import hop_loss
+        since = now - days * 86400
+        return (hop_loss.where_loss_starts(drop_probe.load(net_id, since)) or hop_loss.where_loss_starts(hop_loss.load_log(net_id, since)))[:3]
+    except Exception:                                  # supporting detail: never break the page
+        return []
+
+
+def build(days=7, net_id=None, now=None, hours=None):
     """The whole page's data: per-day summaries (newest first), totals, episodes, and the rule-based causes."""
     now = now or time.time()
-    days = max(1, min(int(days), MAX_DAYS))
-    outages = load_outages(days, net_id, now)
+    days = 1 if hours else max(1, min(int(days), MAX_DAYS))
+    window = hours / 24 if hours else days                      # how far back the outages and charts go, in days
+    outages = load_outages(window, net_id, now)
     metrics = _metrics(days, outages, net_id, now)
     try:
         evs = events_mod.list_events(days + 1, network_id=net_id, limit=5000)
@@ -248,11 +260,11 @@ def build(days=7, net_id=None, now=None):
     for d in sorted(by_day, reverse=True):
         items = by_day[d]
         secs = [i["seconds"] for i in items]
-        hours = [0] * 24
+        per_hour = [0] * 24
         for i in items:
-            hours[datetime.fromtimestamp(i["start_ts"]).hour] += 1
+            per_hour[datetime.fromtimestamp(i["start_ts"]).hour] += 1
         day_list.append({"date": d, "count": len(items), "total_seconds": sum(secs), "longest_seconds": max(secs),
-                         "causes": dict(Counter(i["cause"] for i in items)), "by_hour": hours, "outages": items})
+                         "causes": dict(Counter(i["cause"] for i in items)), "by_hour": per_hour, "outages": items})
 
     eps = [{"start": _iso(g[0]["_start"]), "end": _iso(g[-1]["_end"]), "count": len(g), "total_seconds": round(sum(o.get("seconds", 0) for o in g))}
            for g in _episodes(outages) if len(g) >= 3]
@@ -263,10 +275,13 @@ def build(days=7, net_id=None, now=None):
     result = {"days": days, "generated": _iso(now), "count": len(outages), "total_seconds": round(sum(secs_all)),
               "longest_seconds": max(secs_all) if secs_all else 0, "episodes": eps, "day_list": day_list,
               "quiet_days": max(monitored_days - len(day_list), 0)}
+    if hours:
+        result.update(hours=hours, quiet_days=0)
     result["causes"] = analyze(outages, day_list, eps)
+    result["path_findings"] = path_findings(window, net_id, now)
     result["troubleshoot"] = outage_insights.collect(result, outages, net_id, now, data_since)
     try:
-        result["charts"] = outage_charts.specs(days, outages, day_list, net_id, now)
+        result["charts"] = outage_charts.specs(window, outages, day_list, net_id, now)
     except Exception:                                  # a chart problem must never take the page down
         import logging
         logging.exception("outage charts failed")
@@ -295,9 +310,9 @@ def analyze(outages, day_list, episodes):
 
     # 1. provider line / modem vs. local equipment
     if share("provider") >= 0.4:
-        why = [f"{causes['provider']} of {n} outages ({share('provider'):.0%}) happened with your router still answering but nothing beyond it - the break is between your router and the wider internet (modem, cable/fibre line, or the provider)."]
+        why = [f"{causes['provider']} of {n} outages ({share('provider'):.0%}) happened with your modem still answering but nothing beyond it - the break is between your modem and the wider internet (the cable/fibre line, or the provider)."]
         if local_clean:
-            why.append("The Pi's own cable and power were clean during these, so this is not this Pi's equipment.")
+            why.append("The NetMonitor Tool's own cable and power were clean during these, so this is not the NetMonitor Tool's equipment.")
         score = share("provider") * (1.0 if local_clean else 0.7)
         out.append({"id": "provider", "title": "Provider's line or the modem", "confidence": _confidence(score), "score": score, "why": why,
                     "try": ["Power-cycle the modem (not just the router) and note whether outages stop for a day or more.",
@@ -438,7 +453,7 @@ def digest(summary):
 
 PROMPT = """You analyse home internet outage data for a non-expert homeowner. The data comes from a Raspberry Pi that pings the internet every minute and, when a check fails, probes its own link, the router and several public addresses.
 
-Diagnosis meanings: "provider" = router still answered but nothing beyond it (modem, line or provider); "route" = other internet addresses answered, only the main ping target failed (minor, often not a real outage); "router" = the router stopped answering; "no_link" = the Pi's own cable/link failed. Outages are measured at one-minute resolution, so most last about 1-4 minutes by construction.
+Diagnosis meanings: "provider" = the modem still answered but nothing beyond it (line or provider); "route" = other internet addresses answered, only the main ping target failed (minor, often not a real outage); "brief" = it was back before the cause could be checked; "router" = the modem (the monitor's gateway) stopped answering; "no_link" = the monitor's own cable/link failed. Outages are measured at one-minute resolution, so most last about 1-4 minutes by construction.
 
 Write a short report with these sections, in plain English, no jargon without explanation:
 1. What happened - the story in 2-4 sentences, including any change over time.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: fixed-time wired baseline test (timer)
+
+[Timer]
+AccuracySec=1s
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+Unit=daily_baseline.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Pi Network Monitor: rolling packet capture, kept around drops
+After=network-online.target
+
+[Service]
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/capture.py
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

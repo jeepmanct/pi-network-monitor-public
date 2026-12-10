@@ -27,6 +27,7 @@ import re
 import sys
 import time
 from html.parser import HTMLParser
+from urllib.parse import urlparse
 
 import requests
 
@@ -37,6 +38,21 @@ from network_id import get_network_id
 SNAPSHOT = config.DATA_DIR / "modem_snapshot.json"
 STATE = config.state_file("modem_stats.json")
 LIMITS = {"ds_power": (-8.0, 8.0), "ds_snr_min": 30.0, "us_power": (35.0, 51.0)}
+
+
+def modem_host(net_id):
+    """The modem's LAN address to ping: the host of the status-page URL saved for this location
+    (Locations page), or the address almost every cable modem answers on if none was saved.
+    Used for a plain reachability ping, which needs no login, unlike the signal-level page above."""
+    cfg = netsettings.get(net_id).get("modem") or {}
+    if cfg.get("url"):
+        try:
+            host = urlparse(cfg["url"]).hostname
+            if host:
+                return host
+        except ValueError:
+            pass
+    return config.get("MODEM_IP", "192.168.100.1")
 
 
 # ---------------------------------------------------------------------- parsing

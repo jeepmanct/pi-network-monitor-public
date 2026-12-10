@@ -20,7 +20,7 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
 (function () {
   var now = Date.now() / 1000, iso = function (t) { return new Date(t * 1000).toISOString(); };
   var u = function (t) { return iso(t).replace('T', ' ').slice(0, 19) + ' UTC'; };
-  var bucket = function (k) { return {t: iso(Math.floor((now - k * 600) / 300) * 300), up: 1, loss: k === 3 ? 9 : 0, lat: 20}; };
+  var bucket = function (k) { return {t: iso(Math.floor((now - k * 600) / 300) * 300), up: 1, loss: k === 3 ? 9 : 0, lat: 20, why: k === 3 ? ["packet loss"] : []}; };
   var API = {
     '/report/status': {up: false, latency_ms: null, down_since: iso(now - 900), diagnosis: {cause: 'provider', label: 'Provider connection', summary: 'Nothing beyond the router answered.'}},
     '/insights/blips': {count: 3, segment_loss: {internet: 4.2}, findings: [], by_hour: [3], worst: [], burst_count: 1, burst_gap_s: 120,
@@ -45,6 +45,8 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
                 can_report: true, why_not: null, attempts: [{t: now - 60, via: '<b>https</b>', outcome: 'failed'}]}],
         history: [{t: now - 86400, ip: '198.51.100.4', to: 'abuse@example-net.test', subject: 'Made-up subject', body: '<img src=y>', how: 'by hand', result: 'sent', error: null}]},
     '/router-log/outside/draft': {ip: '203.0.113.7', to: 'abuse@example-net.test', from: 'owner@example.test', subject: 'Reviewed subject', body: 'Reviewed body <img src=z>', review: 'r1', attempts: 6},
+    '/router-wifi': {device: 'wlan0', wired_interface: 'eth0', internet_on_wifi: false, ssid: 'ExampleNet', connected: true, other_connection: '', address: '192.168.88.20', gateway: '192.168.88.1', router: '192.168.88.1', port: 5514, last_line: iso(now - 60)},
+    '/router-wifi/networks': {networks: [{ssid: 'ExampleNet', signal: 90, security: 'WPA2'}, {ssid: '<img src=w>', signal: 40, security: ''}]},
     '/network/list': {networks: [{id: 'n1', label: 'Home', is_current: true}]},
     '/insights/isp': {findings: [], isp: {org: 'Example Cable', ip_changes: 0}, outages: {count: 2, total_seconds: 300, by_hour: [2], by_weekday: [2, 0, 0, 0, 0, 0, 0], weekday_labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']},
                       speed: {tests: 0, plan: {down: 300, up: 20}, down_by_hour: [], latency_by_hour: [], median_down: null, median_up: null, plan_pct_down: null, congestion: null}},
@@ -83,7 +85,7 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
 """
 
 PAGES = ["index.html", "alerts.html", "devices.html", "timeline.html", "call.html", "glance.html", "diagnostics.html",
-         "insights.html", "locations.html", "incidents.html", "outage_summary.html", "status.html", "health.html", "selfimprove.html", "graphs.html", "tiles.html", "patterns.html", "router_log.html", "widget.html",
+         "insights.html", "locations.html", "incidents.html", "outage_summary.html", "status.html", "health.html", "selfimprove.html", "graphs.html", "tiles.html", "patterns.html", "router_log.html", "live_drops.html", "case_file.html", "router_wifi.html", "widget.html",
          "settings.html", "sharing.html", "report.html", "outside_logins.html", "about.html", "reference.html"]
 
 
@@ -180,6 +182,13 @@ def test_outside_logins_page_shows_the_email_before_any_send_and_escapes_everyth
     assert "brute force likely" in dom and "forge" in dom and "Made-up subject" in dom
     assert "Reviewed subject" in dom and "Reviewed body &lt;img src=z&gt;" in dom and "Send this email" in dom
     assert "<img" not in dom and "<b>https" not in dom
+
+
+def test_router_wifi_page_shows_the_setup_and_escapes_network_names(site):
+    dom, err = load(site, "router_wifi.html")
+    assert not js_errors(err), "\n".join(js_errors(err))
+    assert "ExampleNet" in dom and "192.168.88.20" in dom and "Remote Log Server" in dom and "leave blank to keep" in dom
+    assert "<img src=w" not in dom.split("<body")[1].replace('value="<img src=w>"', "")
 
 
 def test_the_menu_lists_every_page_once_and_every_link_in_it_exists(site):
