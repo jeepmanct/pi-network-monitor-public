@@ -6,10 +6,13 @@ entries, so they stay quick to read. Entries pushed out are appended to data/arc
 by the month of the entry's own time), so a dispute that runs for many months still has every record. read() gives them back; the
 loaders use it when asked for a period that starts before their oldest live entry.
 """
+import fcntl
 import json
 import logging
 import os
+import tempfile
 import time
+from contextlib import contextmanager, suppress
 from datetime import datetime
 
 import config
@@ -59,6 +62,31 @@ def read(name, since=0, until=None):
         except OSError as e:
             logging.error("could not read %s: %s", path, e)
     return sorted(out, key=lambda e: e.get("t", 0))
+
+
+@contextmanager
+def locked(path):
+    """Hold an exclusive lock on `path` (via `path`.lock) for a read-change-write. Works across threads and processes: each
+    drop starts its own probe thread, and two drops close together used to write the same file at once and damage it."""
+    with open(f"{path}.lock", "a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def write_log(path, entries):
+    """Write the JSON list `entries` to `path` whole or not at all: through a temporary file of its own, then a rename."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.fspath(path)) or ".", prefix=f"{os.path.basename(os.fspath(path))}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(entries, f)
+        os.replace(tmp, path)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 def read_log(path):

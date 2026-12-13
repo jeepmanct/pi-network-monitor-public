@@ -769,11 +769,16 @@ if (window.location.protocol === 'https:') {
       }
 
       try {
-        let response = await fetch(url);
-        if (response.status === 401) response = await authedFetch(url);     // on the LAN these need the login (not over Tailscale)
+        const opts = { method: 'POST' };                                    // the API only runs tests on POST, so other sites can't start them
+        let response = await fetch(url, opts);
+        if (response.status === 401) response = await authedFetch(url, opts); // on the LAN these need the login (not over Tailscale)
         if (!response) return;                                              // login prompt cancelled
         if (response.status === 401) {
           showModal(action, 'Authentication failed.', true);
+          return;
+        }
+        if (!response.ok) {
+          showModal(action, `The monitor answered ${response.status} ${response.statusText}.`, true);
           return;
         }
         const result = await response.json();

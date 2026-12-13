@@ -18,7 +18,6 @@ Never run on the one-second ping loop's own thread. Metric: drop_probe_loss_perc
 """
 import json
 import logging
-import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -74,16 +73,14 @@ def load(net_id=None, since=0, hops=False):
 
 
 def _save(entry):
-    log = archive.read_log(LOG_FILE)
-    log.append(entry)
-    extra = {id(r) for r in [r for r in log if r.get("source") == "hop"][:-HOP_MAX]}
-    archive.spill("drop_probes", [r for r in log if id(r) in extra])
-    log = [r for r in log if id(r) not in extra]
-    archive.spill("drop_probes", log[:-LOG_MAX])
-    tmp = f"{LOG_FILE}.tmp"
-    with open(tmp, "w") as f:
-        json.dump(log[-LOG_MAX:], f)
-    os.replace(tmp, LOG_FILE)
+    with archive.locked(LOG_FILE):
+        log = archive.read_log(LOG_FILE)
+        log.append(entry)
+        extra = {id(r) for r in [r for r in log if r.get("source") == "hop"][:-HOP_MAX]}
+        archive.spill("drop_probes", [r for r in log if id(r) in extra])
+        log = [r for r in log if id(r) not in extra]
+        archive.spill("drop_probes", log[:-LOG_MAX])
+        archive.write_log(LOG_FILE, log[-LOG_MAX:])
 
 
 def influx_lines(entry, base):

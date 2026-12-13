@@ -18,7 +18,6 @@ clock_synchronized.    Log: data/hop_log.json
 """
 import json
 import logging
-import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -213,13 +212,11 @@ def load_log(net_id=None, since=0):
 
 def save(entry):
     try:
-        log = archive.read_log(LOG_FILE)
-        log.append(entry)
-        archive.spill("hop_log", log[:-LOG_MAX])
-        tmp = f"{LOG_FILE}.tmp"
-        with open(tmp, "w") as f:
-            json.dump(log[-LOG_MAX:], f)
-        os.replace(tmp, LOG_FILE)
+        with archive.locked(LOG_FILE):
+            log = archive.read_log(LOG_FILE)
+            log.append(entry)
+            archive.spill("hop_log", log[:-LOG_MAX])
+            archive.write_log(LOG_FILE, log[-LOG_MAX:])
     except OSError as e:
         logging.error("could not save hop log: %s", e)
 
