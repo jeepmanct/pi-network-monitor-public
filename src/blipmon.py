@@ -450,13 +450,27 @@ def _domain(name):
     return ".".join(parts[-2:]) if len(parts) >= 3 else None
 
 
-def _public(ip):
+PRIVATE_NETS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "127.0.0.0/8")
+
+
+def private_ip(ip):
+    """Home, provider-internal (RFC 1918, carrier NAT), link-local and loopback IPv4 addresses. Not Python's is_private, which
+    also counts the documentation ranges and other reserved blocks."""
+    import ipaddress
     try:
-        import ipaddress
         a = ipaddress.ip_address(ip)
-        return not (a.is_private or a.is_loopback or a.is_link_local or a in ipaddress.ip_network("100.64.0.0/10"))
     except ValueError:
         return False
+    return a.version == 4 and any(a in ipaddress.ip_network(n) for n in PRIVATE_NETS)
+
+
+def _public(ip):
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return not (private_ip(ip) or a.is_loopback or a.is_link_local or a.is_multicast or a.is_unspecified)
 
 
 def provider_domain(snap):

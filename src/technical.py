@@ -15,7 +15,6 @@ Addresses inside the customer's home (other than the gateway the monitor is plug
 do: they are the point of the report.
 """
 import hashlib
-import ipaddress
 import logging
 import statistics
 import subprocess
@@ -47,11 +46,7 @@ def provider_asn(org):
 
 
 def private(ip):
-    try:
-        a = ipaddress.ip_address(ip)
-        return a.is_private or a in ipaddress.ip_network("100.64.0.0/10")
-    except ValueError:
-        return False
+    return blipmon.private_ip(ip)
 
 
 def _median(xs):
