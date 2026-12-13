@@ -155,3 +155,18 @@ def test_period_is_limited_to_30_days_and_earlier_outages_are_stated():
     rows = lambda sql: [{"n": 12}] if "count" in sql else [{"time": datetime(2026, 11, 13, 23).timestamp()}]
     assert "12 outage(s) between 2026-11-13" in casefile.earlier(d, rows)
     assert casefile.earlier(d, lambda sql: []) is None
+
+
+def test_earlier_outages_say_where_they_were_measured(monkeypatch):
+    move = datetime(2026, 12, 8, 16, 6)
+    after_move = int(move.timestamp())
+    rows = lambda sql: ([{"n": 3}] if f"time > {after_move}s" in sql else [{"n": 789}]) if "count" in sql \
+        else [{"time": datetime(2026, 11, 13, 23).timestamp()}]
+    monkeypatch.setattr(casefile.netsetup, "move_for", lambda nid=None: move)
+    none_after = lambda sql: [] if f"time > {after_move}s" in sql else rows(sql)
+    at_move = casefile.earlier({"since_ts": datetime(2026, 12, 8, 16, 10).timestamp(), "network_id": "net-aaaaaaaa"}, none_after)
+    assert at_move.endswith("start of this report (measured behind the customer's router, before the monitor was moved onto the gateway).")
+    later = casefile.earlier({"since_ts": datetime(2026, 12, 20).timestamp(), "network_id": "net-aaaaaaaa"}, rows)
+    assert "(those before 2026-12-08 16:06 were measured behind the customer's router" in later
+    monkeypatch.setattr(casefile.netsetup, "move_for", lambda nid=None: None)
+    assert casefile.earlier({"since_ts": datetime(2026, 12, 20).timestamp(), "network_id": "net-aaaaaaaa"}, rows).endswith("this report.")

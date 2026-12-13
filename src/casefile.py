@@ -366,8 +366,19 @@ def earlier(d, query=None):
     except Exception as e:                      # a missing sentence must not stop the document
         logging.warning("case file: earlier outages unavailable: %s", e)
         return None
+    move = netsetup.move_for(d["network_id"])
+    note = ""
+    if move and first < move.timestamp():          # say where they were measured, so the earlier figures cannot be called misleading
+        try:
+            after = [] if d["since_ts"] <= move.timestamp() else run(
+                f"SELECT count(value) AS n FROM network_outage_duration WHERE {where} AND time > {int(move.timestamp())}s")
+        except Exception as e:
+            logging.warning("case file: outages after the move unavailable: %s", e)
+            after = [{"n": 1}]                     # unknown: use the wording that is true either way
+        note = (" (measured behind the customer's router, before the monitor was moved onto the gateway)" if not (after and after[0].get("n"))
+                else f" (those before {move:%Y-%m-%d %H:%M} were measured behind the customer's router, before the monitor was moved onto the gateway)")
     return (f"This was already happening before the period covered here: the monitor recorded {count[0]['n']} outage(s) "
-            f"between {datetime.fromtimestamp(first):%Y-%m-%d} and the start of this report.")
+            f"between {datetime.fromtimestamp(first):%Y-%m-%d} and the start of this report{note}.")
 
 
 def draft(form, net_id=None, ai=ask_ai):
