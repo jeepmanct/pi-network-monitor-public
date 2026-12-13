@@ -229,3 +229,99 @@ def test_split_leaves_out_what_falls_in_a_period():
     assert not keep({"time": base + 300, "value": 240}) and keep({"time": base + 3660, "value": 60})
     from datetime import timezone
     assert not keep({"time": datetime.fromtimestamp(base + 300, timezone.utc).isoformat().replace("+00:00", "Z"), "value": 240})
+
+
+# ------------------------------------------------------------------ case file layout
+def _texts(story):
+    from reportlab.platypus import PageBreak, Paragraph
+    out = []
+    for f in story:
+        if isinstance(f, PageBreak):
+            out.append("<page>")
+        elif isinstance(f, Paragraph):
+            out.append(f.getPlainText())
+    return out
+
+
+def test_the_case_file_reads_cover_then_four_parts_in_order():
+    from pdfutil import Kit
+    from reportlab.platypus import PageBreak, Paragraph
+    kit = Kit()
+    h = lambda text: [Paragraph(text, kit.H2)]
+    chunks = {"header": h("TITLE"), "summary": h("Connection quality"), "outages": h("Outages"), "pack_path": h("Where loss starts along the path"),
+              "method": h("How this was measured"), "left_out": h("Left out"), "mystery": [PageBreak()] + h("Something new")}
+    appendix = lambda kit: {"Short drops: examples": h("Ten examples"), "Short drops: totals by length": h("Totals by length")}
+    tech = lambda kit: {"intro": [PageBreak()] + h("Technical evidence"), "path": h("The network path"), "setup": h("Test setup"),
+                        "outages": h("Every outage"), "drops": h("The 40 longest"), "files": h("Files and checksums")}
+    checks = {"timing": {}, "per_server": [], "web": [], "other_checks": [], "equipment": [{"item": "Ethernet errors", "result": "0", "readings": 5}],
+              "link_changes": []}
+    cover = lambda kit: h("At a glance")
+    text = _texts(casefile._assemble(cover, checks, appendix, tech)(kit, chunks))
+    order = ["TITLE", "At a glance", "1. Where the fault is", "The network path", "Where loss starts along the path",
+             "2. How often and when", "Outages", "Totals by length", "3. Ruling out the customer's side", "Test setup",
+             "The customer's own equipment", "Left out", "Connection quality", "4. Technical appendix", "Every outage", "The 40 longest",
+             "How this was measured", "Glossary", "Files and checksums", "Something new"]
+    assert [text.index(x) for x in order] == sorted(text.index(x) for x in order)
+    assert "Ten examples" not in text and "Technical evidence" not in text        # replaced by the 40 longest; the old intro page is gone
+    assert text.count("<page>") == 4 and all(text[text.index(t) - 1] == "<page>" for _, t, _ in casefile.PARTS)
+
+
+def test_without_technical_pages_the_examples_stay():
+    from pdfutil import Kit
+    from reportlab.platypus import Paragraph
+    kit = Kit()
+    appendix = lambda kit: {"Short drops: examples": [Paragraph("Ten examples", kit.H2)]}
+    checks = {"timing": {}, "per_server": [], "web": [], "other_checks": [], "equipment": [], "link_changes": []}
+    text = _texts(casefile._assemble(lambda kit: [], checks, appendix, None)(kit, {"header": []}))
+    assert "Ten examples" in text and "4. Technical appendix" in text
+
+
+def test_plain_cover_wording_leads_with_where_loss_starts():
+    data = {"period": {"from": "a", "to": "b"}, "outages": {"count": 3, "total_downtime": "5m"}, "short_drops": {"count": 9}, "provider": "GammaNet",
+            "findings": ["Fast bursts taken at the start of 9 drops: jargon.", "Since the move to the modem: in 3 of 3 outages the modem kept answering.",
+                         "Fixed-time wired baseline: jargon."],
+            "technical": {"drop_bursts": 10, "gateway_loss_percent_during_drops": 0.4,
+                          "monitor_cabled_directly_to_provider_gateway_since": "2026-12-08 16:06",
+                          "provider_routers_measured": [
+                              {"hop": 2, "address": "[address]", "drops_where_loss_started_here": 0, "ignores_direct_pings": True},
+                              {"hop": 3, "address": "198.51.100.3", "drops_where_loss_started_here": 7, "average_loss_percent_quiet": 0.0}]}}
+    d = casefile.plain_draft(data)
+    assert d["key_evidence"][0].startswith("Loss starts inside GammaNet's network: in 7 of 10 drop bursts, packets stopped at hop 3 (198.51.100.3)")
+    assert "gateway lost only 0.4%" in d["key_evidence"][0] and "cabled straight into the GammaNet gateway" in d["key_evidence"][1]
+    assert not any(x.startswith(("Fast bursts", "Fixed-time")) for x in d["key_evidence"])
+    assert "hop 3 (198.51.100.3) and hop 2, the internal router before it" in d["requests"][0] and "[address]" not in d["requests"][0]
+    assert "at hop 3 (198.51.100.3), not in the home" in d["summary"]
+    plain = casefile.plain_draft({**data, "technical": {}})
+    assert plain["key_evidence"] == ["Since the move to the modem: in 3 of 3 outages the modem kept answering."]
+
+
+def test_shared_hops_become_one_row_and_the_diagram_marks_where_loss_began():
+    rows, starts = path()
+    many = [dict(rows[2], ip=f"198.51.100.{50 + i}", ttl=5, first_loss=1, quiet_runs=10, quiet_loss=0.0, drop_runs=2, drop_loss=50.0) for i in range(5)]
+    shown = technical.display_rows(rows[:4] + many + rows[4:])
+    merged = [r for r in shown if r.get("group")]
+    assert len(merged) == 1 and merged[0]["group"] == 5 and merged[0]["first_loss"] == 5 and merged[0]["quiet_runs"] == 50
+    assert merged[0]["drop_loss"] == 50.0 and len(shown) == len(rows) + 1
+    t = {"path": rows, "starts": starts}
+    kh = technical.key_hop(t)
+    assert (kh["ttl"], kh["ip"], kh["began"], kh["bursts"]) == (3, "198.51.100.3", 2, 3) and [r["ttl"] for r in kh["silent_before"]] == [2]
+    nodes = technical.path_nodes(t, "8.8.8.8")
+    assert [(n["title"], n["mark"]) for n in nodes] == [("NetMonitor", ""), ("Gateway", ""), ("Hop 2", "silent"), ("Hop 3", "loss"),
+                                                         ("Hop 4", ""), ("Internet", "")]
+    from pdfutil import Kit
+    assert technical.diagram(Kit(), nodes, "Loss began here").width == 470
+    assert technical.path_nodes({"path": [r for r in rows if not r["provider"]]}) is None
+
+
+def test_glance_states_the_key_figures():
+    rows, starts = path()
+    o = [{"seconds": 60}, {"seconds": 240}]
+    d = {"outages": o, "drop_list": [{"seconds": 3}, {"seconds": 5}], "plan": {"down": 500}, "down": {"median": 529},
+         "report": {"speed": {"plan_pct_down": 106}}, "pack": {"periods": {"since": {"diagnosed": 2, "answered": 2}}},
+         "left_out": [{"outages": [1], "drops": [1, 2]}]}
+    tech = {"path": rows, "starts": starts, "provider": "GammaNet", "direct_since": datetime(2026, 12, 8)}
+    got = dict(casefile._glance(d, tech, {"web": [{"failed": 3, "tried": 10}]}))
+    assert got["Outages"].startswith("2, 5m") and got["Short drops"].startswith("2, ")
+    assert got["Where loss starts"].startswith("Hop 3, 198.51.100.3 (GammaNet): in 2 of 3 drop bursts")
+    assert got["Gateway during outages"].startswith("Answered in 2 of the 2") and got["Ordinary connections during drops"].startswith("3 of 10")
+    assert "2026-12-08" in got["How it is connected"] and "106%" in got["Speed"] and got["Left out"].startswith("1 outage(s) and 2 drop(s)")

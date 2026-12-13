@@ -18,7 +18,8 @@ class Kit:
         self.good, self.bad = colors.HexColor("#0ca30c"), colors.HexColor("#d03b3b")
         ss = getSampleStyleSheet()
         self.H1 = ParagraphStyle("H1", parent=ss["Title"], fontSize=20, leading=24, textColor=self.ink, alignment=0, spaceAfter=2)
-        self.H2 = ParagraphStyle("H2", parent=ss["Heading2"], fontSize=13, textColor=self.ink, spaceBefore=14, spaceAfter=4)
+        self.H2 = ParagraphStyle("H2", parent=ss["Heading2"], fontSize=13, textColor=self.ink, spaceBefore=14, spaceAfter=4,
+                                 keepWithNext=1)              # a heading never sits alone at the foot of a page
         self.B = ParagraphStyle("B", parent=ss["BodyText"], fontSize=9.5, leading=13, textColor=self.ink)
         self.S = ParagraphStyle("S", parent=self.B, fontSize=8.5, leading=11, textColor=self.muted)
 

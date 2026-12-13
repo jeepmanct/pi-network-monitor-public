@@ -339,6 +339,58 @@ def gather(d, query=None, owner=None, list_events=None, capture_dir=None):
             "route_hops": len([r for r in path if r["kind"] == "hop"])}
 
 
+def key_hop(t):
+    """The provider router where loss most often began, with what the case file says about it; None when loss never began at one.
+    {"ttl", "ip", "began", "bursts", "quiet_loss", "quiet_runs", "drop_loss", "gateway_drop_loss", "silent_before": [rows]}"""
+    path = t.get("path") or []
+    pr = [r for r in path if r["provider"] and r["kind"] == "hop"]
+    if not pr:
+        return None
+    worst = max(pr, key=lambda r: (r["first_loss"], r["drop_loss"] or 0))
+    if not worst["first_loss"]:
+        return None
+    gw = next((r for r in path if r["kind"] == "gw"), None)
+    before = [r for r in pr if r["ttl"] is not None and r["ttl"] < worst["ttl"]]
+    return {"ttl": worst["ttl"], "ip": worst["ip"], "began": worst["first_loss"], "bursts": (t.get("starts") or {}).get("bursts", 0),
+            "quiet_loss": worst["quiet_loss"], "quiet_runs": worst["quiet_runs"], "drop_loss": worst["drop_loss"],
+            "gateway_drop_loss": gw["drop_loss"] if gw else None, "silent_before": before if before and all(r["silent"] for r in before) else []}
+
+
+def display_rows(path, most=3):
+    """The path table for the PDF: hops where traffic is shared across more than `most` routers become one row (the spreadsheet
+    keeps every address). Rows are the path rows, plus {"group": n, "ips": [...]} for a merged hop."""
+    out, i = [], 0
+    while i < len(path):
+        r = path[i]
+        same = [x for x in path[i:] if x["kind"] == r["kind"] == "hop" and x["ttl"] == r["ttl"]]
+        if len(same) > most:
+            mean = lambda key, runs: (round(sum(x[key] * x[runs] for x in same if x[key] is not None) / sum(x[runs] for x in same if x[key] is not None), 1)
+                                      if any(x[key] is not None and x[runs] for x in same) else None)
+            rtts = [x["rtt"] for x in same if x["rtt"] is not None]
+            out.append({**r, "group": len(same), "ips": [x["ip"] for x in same], "name": "",
+                        "quiet_runs": sum(x["quiet_runs"] for x in same), "quiet_loss": mean("quiet_loss", "quiet_runs"),
+                        "drop_runs": sum(x["drop_runs"] for x in same), "drop_loss": mean("drop_loss", "drop_runs"),
+                        "rtt": _median(rtts), "first_loss": sum(x["first_loss"] for x in same), "silent": False})
+            i += len(same)
+        else:
+            out.append(r)
+            i += 1
+    return out
+
+
+def finding_lines(kh, prov):
+    """The plain sentences about where loss began, shared by the cover and the path page."""
+    pct = lambda v: "-" if v is None else f"{v:g}%"
+    lines = [f"Loss most often began at hop {kh['ttl']}, {kh['ip']}, on {prov}'s network: in {kh['began']} of {kh['bursts']} drop bursts"
+             + (f", while the gateway lost {pct(kh['gateway_drop_loss'])} of its pings in the same bursts" if kh["gateway_drop_loss"] is not None else "")
+             + (f". At quiet times the same router lost {pct(kh['quiet_loss'])} over {kh['quiet_runs']} runs" if kh["quiet_runs"] else "") + "."]
+    if kh["silent_before"]:
+        lines.append(f"The {prov} hop(s) before it (" + ", ".join(f"hop {r['ttl']} {r['ip']}" for r in kh["silent_before"]) + ") do not answer pings "
+                     f"sent to them, so the loss begins somewhere between the gateway and hop {kh['ttl']}: on the cable line or "
+                     f"{prov}'s first routers, not inside the home.")
+    return lines
+
+
 def provider_addresses(t):
     """The provider router addresses measured: they may be named to the AI and in the report."""
     return {r["ip"] for r in t.get("path", []) if r["provider"] and r["kind"] == "hop" and not private(r["ip"])} | {p for row in t.get("points", []) if row["target"].startswith("isp")
@@ -348,7 +400,7 @@ def provider_addresses(t):
 def facts(t):
     """Compact technical facts for the written summary."""
     prov = [r for r in t.get("path", []) if r["provider"] and r["kind"] == "hop"]
-    return {"provider_network_asn": t.get("asn"),
+    return {"provider_network_asn": t.get("asn"), "drop_bursts": (t.get("starts") or {}).get("bursts", 0),
             "monitor_cabled_directly_to_provider_gateway_since": f"{t['direct_since']:%Y-%m-%d %H:%M}" if t.get("direct_since") else None,
             "provider_routers_measured": [{"hop": r["ttl"], "address": r["ip"], "name": r["name"] or None, "operator": r["operator"],
                                            "average_loss_percent_quiet": r["quiet_loss"], "average_loss_percent_during_drops": r["drop_loss"],
@@ -402,6 +454,12 @@ def manifest(paths, t, report_id=None):
 # --------------------------------------------------------------------- PDF
 def story(t, voice=str):
     """The technical pages, as a function of the PDF kit."""
+    built = parts(t, voice)
+    return lambda kit: [f for part in built(kit).values() for f in part]
+
+
+def parts(t, voice=str):
+    """A function of the PDF kit giving {name: flowables}: intro, setup, path, routes, points, changes, outages, drops, captures, files."""
     def build(kit):
         from reportlab.lib.units import inch
         from reportlab.platypus import PageBreak, Paragraph, Spacer
@@ -409,22 +467,29 @@ def story(t, voice=str):
         when = lambda ts: datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
         pct = lambda v: "-" if v is None else f"{v:g}%"
         prov = t["provider"]
-        out = [PageBreak(), Paragraph("Technical evidence", kit.H1),
-               P("The detail behind the figures above, for the provider's network engineers. Every address below was measured by the monitor "
-                 "during this period. Times are local.", kit.S)]
+        sections = {}
+
+        def new(name):
+            sections[name] = []
+            return sections[name]
+        out = new("intro")
+        out += [PageBreak(), Paragraph("Technical evidence", kit.H1),
+                P("The detail behind the figures above, for the provider's network engineers. Every address below was measured by the "
+                  "NetMonitor Tool during this period. Times are local.", kit.S)]
 
         # test setup
+        out = new("setup")
         setup = [["Monitor", f"Raspberry Pi running Pi Network Monitor {t['software'] or ''}".strip()],
                  ["Connection", f"Wired Ethernet ({t['iface']})" + (f", {t['link']['speed']:g} Mbps" if t["link"].get("speed") else "")
                   + (", full duplex" if t["link"].get("duplex") else "")]]
         if t.get("direct_since"):
             setup.append(["Where it is plugged in", f"Directly into the {prov} gateway since {t['direct_since']:%Y-%m-%d %H:%M}: no customer router or "
-                          "other equipment between the monitor and the provider's equipment"])
+                          "other equipment between the NetMonitor Tool and the provider's equipment"])
         if t.get("gateway"):
             setup.append(["Gateway", t["gateway"] + (f" ({t['gateway_name']})" if t.get("gateway_name") else "")])
         ro = t.get("route_out")
         if ro:
-            setup.append(["Test traffic", f"Every test leaves by {ro['dev']}" + (f" to {ro['via']}" if ro.get("via") else "") + " (the monitor's only route to the internet)"])
+            setup.append(["Test traffic", f"Every test leaves by {ro['dev']}" + (f" to {ro['via']}" if ro.get("via") else "") + " (the NetMonitor Tool's only route to the internet)"])
             for dev, addr, default in ro["others"]:
                 kind = "Wi-Fi" if dev.startswith("wl") else "Connection"
                 setup.append([f"Other link ({dev})", f"{kind} on a separate local network ({addr})" + (
@@ -437,11 +502,12 @@ def story(t, voice=str):
         out += [Paragraph("Test setup", kit.H2), kit.table([[P(a), P(b)] for a, b in setup], [1.6 * inch, 5.2 * inch], header=False)]
 
         # path
+        out = new("path")
         path = t["path"]
         if path:
             st = t["starts"]
             out += [Paragraph("The network path, hop by hop", kit.H2),
-                    P(f"Each address the monitor measured on the way to the internet. Loss is the share of direct pings to that address that went "
+                    P(f"Each address the NetMonitor Tool measured on the way to the internet. Loss is the share of direct pings to that address that went "
                       f"unanswered: at quiet times (scheduled runs every 5 minutes, not near a drop) and during drops (fast bursts as each drop began). "
                       f"'Loss began here' counts the drop bursts in which this was the nearest address from which every later hop also lost packets "
                       f"({st['bursts']} bursts; in {st['beyond']} the hops were clean and only the far servers lost packets). Operators come from who "
@@ -449,33 +515,27 @@ def story(t, voice=str):
                       f"straight to it, so its loss cannot be measured that way.", kit.S),
                     kit.table([["HOP", "ADDRESS", "OPERATOR", "QUIET LOSS", "DROP LOSS", "DELAY", "LOSS BEGAN"]] +
                               [[P(r["ttl"] if r["ttl"] is not None else "dest", kit.S),
-                                P(r["ip"] + ("*" if r["silent"] else "") + (f"\n{r['name']}" if r["name"] else ""), kit.S),
+                                P(f"{r['group']} routers sharing traffic\n{r['ips'][0]} and others (all in the path spreadsheet)" if r.get("group") else
+                                  r["ip"] + ("*" if r["silent"] else "") + (f"\n{r['name']}" if r["name"] else ""), kit.S),
                                 P(r["operator"], kit.S),
                                 P(f"{pct(r['quiet_loss'])} ({r['quiet_runs']})" if r["quiet_runs"] else "-", kit.S),
                                 P(f"{pct(r['drop_loss'])} ({r['drop_runs']})" if r["drop_runs"] else "-", kit.S),
                                 P(f"{r['rtt']:g} ms" if r["rtt"] is not None else "-", kit.S), P(r["first_loss"] or "-", kit.S)]
-                               for r in path], [0.4 * inch, 1.45 * inch, 1.9 * inch, 0.8 * inch, 0.85 * inch, 0.6 * inch, 0.8 * inch])]
+                               for r in display_rows(path)], [0.4 * inch, 1.45 * inch, 1.9 * inch, 0.8 * inch, 0.85 * inch, 0.6 * inch, 0.8 * inch])]
             pr = [r for r in path if r["provider"] and r["kind"] == "hop"]
             if pr:
-                worst = max(pr, key=lambda r: (r["first_loss"], r["drop_loss"] or 0))
-                gw = next((r for r in path if r["kind"] == "gw"), None)
+                kh = key_hop(t)
                 by_hop = Counter(r["ttl"] for r in pr)
                 lines = [f"{len(pr)} {prov} router address(es) were measured, at hops {min(by_hop)} to {max(by_hop)}: "
                          + "; ".join(f"hop {h}: " + (next(r["ip"] for r in pr if r["ttl"] == h) if n == 1 else f"{n} addresses (traffic is shared across several routers)")
                                      for h, n in sorted(by_hop.items()))
                          + ". Every one is listed in the table above and in the path spreadsheet."]
-                if worst["first_loss"]:
-                    lines.append(f"Loss most often began at hop {worst['ttl']}, {worst['ip']}, on {prov}'s network: in {worst['first_loss']} of "
-                                 f"{st['bursts']} drop bursts" + (f", while the gateway lost {pct(gw['drop_loss'])} of its pings in the same bursts" if gw else "")
-                                 + (f". At quiet times the same router lost {pct(worst['quiet_loss'])} over {worst['quiet_runs']} runs" if worst["quiet_runs"] else "") + ".")
-                    before = [r for r in pr if r["ttl"] is not None and r["ttl"] < worst["ttl"]]
-                    if before and all(r["silent"] for r in before):
-                        lines.append(f"The {prov} hop(s) before it (" + ", ".join(f"hop {r['ttl']} {r['ip']}" for r in before) + ") do not answer pings "
-                                     f"sent to them, so the loss begins somewhere between the gateway and hop {worst['ttl']}: on the cable line or "
-                                     f"{prov}'s first routers, not inside the home.")
+                if kh:
+                    lines += finding_lines(kh, prov)
                 out += [Spacer(1, 4)] + [P("• " + x) for x in lines]
 
         # route scans
+        out = new("routes")
         rt = t.get("route")
         if rt:
             op = {r["ip"]: r["operator"] for r in path}
@@ -495,6 +555,7 @@ def story(t, voice=str):
                                   [0.6 * inch, 1.4 * inch, 1.4 * inch, 3.4 * inch])]
 
         # once a second
+        out = new("points")
         if t["points"]:
             out += [Paragraph("Points measured once a second", kit.H2),
                     P("Average share of the once-a-second tests that failed over the whole period, quiet times included. The web connection and "
@@ -504,12 +565,14 @@ def story(t, voice=str):
                               [2.5 * inch, 1.9 * inch, 0.9 * inch, 0.8 * inch, 0.7 * inch])]
 
         # changes
+        out = new("changes")
         if t["changes"]:
             out += [Paragraph("Route, address and cable link changes", kit.H2),
                     kit.table([["TIME", "WHAT", "DETAIL"]] + [[when(c["t"]), P(c["kind"], kit.S), P(c["text"], kit.S)] for c in t["changes"][:60]],
                               [1.5 * inch, 1.4 * inch, 3.9 * inch])]
 
         # outages
+        out = new("outages")
         if t["outages"]:
             out += [Paragraph("Every outage, with the measurements taken during it", kit.H2),
                     P("Modem: whether the gateway still answered. Burst: the fast pings taken at the time. Internet loss: their average loss to the "
@@ -521,6 +584,7 @@ def story(t, voice=str):
                               [1.35 * inch, 0.7 * inch, 0.6 * inch, 0.7 * inch, 0.95 * inch, 0.8 * inch, 1.7 * inch])]
 
         # drops in detail
+        out = new("drops")
         if t["drops"]:
             name = drop_points.where_label(t["drops"], prov)
             where = {"gateway": "the gateway too", "isp": name or f"{prov} router too", "beyond": f"only beyond the {prov} router",
@@ -536,6 +600,7 @@ def story(t, voice=str):
                               [1.4 * inch, 0.6 * inch, 2.4 * inch, 0.8 * inch, 1.0 * inch, 0.5 * inch])]
 
         # captures
+        out = new("captures")
         caps = t["captures"]
         if caps:
             total = sum(c["bytes"] for c in caps)
@@ -548,8 +613,62 @@ def story(t, voice=str):
                               [[c["file"], when(c["start"]), f"{c['bytes'] / 1000:.0f} kB", c["sha256"][:16]] for c in caps[:CAPTURE_ROWS]],
                               [1.7 * inch, 1.6 * inch, 0.8 * inch, 2.7 * inch])]
 
+        out = new("files")
         out += [Paragraph("Files and checksums", kit.H2),
                 P("The zip version of this case file holds the spreadsheets (every outage and drop, every hop reading, the path table above, "
                   "the once-a-second points and the capture list) and manifest.txt, which gives each file's SHA-256 checksum.", kit.S)]
-        return out
+        return {k: v for k, v in sections.items() if v}
     return build
+
+
+# ----------------------------------------------------------------- diagram
+def path_nodes(t, target="the internet"):
+    """Boxes for the cover's path diagram: [{"title", "detail", "mark"}], mark being "loss" (where loss began), "silent" (ignores
+    pings) or ""; None when there is no provider hop to show."""
+    path = t.get("path") or []
+    hops = [r for r in path if r["kind"] == "hop" and r["provider"]]
+    if not hops:
+        return None
+    kh = key_hop(t) or {}
+    nodes = [{"title": "NetMonitor", "detail": "Tool (the Pi)", "mark": ""}]
+    gw = next((r for r in path if r["kind"] == "gw"), None)
+    if gw:
+        nodes.append({"title": "Gateway", "detail": gw["ip"], "mark": ""})
+    for ttl in sorted({r["ttl"] for r in hops}):
+        rows = [r for r in hops if r["ttl"] == ttl]
+        mark = "loss" if ttl == kh.get("ttl") else "silent" if all(r["silent"] for r in rows) else ""
+        detail = rows[0]["ip"] if len(rows) == 1 else (kh["ip"] if mark == "loss" else f"{len(rows)} routers")
+        nodes.append({"title": f"Hop {ttl}", "detail": detail, "mark": mark})
+    nodes.append({"title": "Internet", "detail": target, "mark": ""})
+    return nodes
+
+
+def diagram(kit, nodes, caption, width=470):
+    """A row of boxes joined by arrows, the hop where loss began in red, with `caption` under it."""
+    from reportlab.graphics.shapes import Drawing, Line, Polygon, Rect, String
+    from reportlab.lib import colors
+    n = len(nodes)
+    gap = 12
+    box = (width - gap * (n - 1)) / n
+    h, top = 34, 34
+    d = Drawing(width, top + h + 6)
+    red, grey = kit.bad, colors.HexColor("#9a9993")
+    for i, node in enumerate(nodes):
+        x = i * (box + gap)
+        mark = node["mark"]
+        d.add(Rect(x, top, box, h, rx=4, ry=4, strokeWidth=1.6 if mark == "loss" else 0.8,
+                   strokeColor=red if mark == "loss" else grey, fillColor=colors.HexColor("#fdecea") if mark == "loss" else colors.white))
+        size = 6.5 if box < 60 else 7.5
+        d.add(String(x + box / 2, top + h - 12, node["title"], fontName="Helvetica-Bold", fontSize=size, textAnchor="middle",
+                     fillColor=red if mark == "loss" else kit.ink))
+        d.add(String(x + box / 2, top + 9, node["detail"], fontSize=size - 0.5, textAnchor="middle", fillColor=grey if mark == "silent" else kit.ink))
+        if mark == "silent":
+            d.add(String(x + box / 2, top - 9, "no ping replies", fontSize=6, textAnchor="middle", fillColor=grey))
+        if mark == "loss":
+            d.add(String(x + box / 2, top - 24, caption, fontName="Helvetica-Bold", fontSize=7, textAnchor="middle", fillColor=red))
+            d.add(Line(x + box / 2, top - 2, x + box / 2, top - 16, strokeColor=red, strokeWidth=0.8))
+        if i < n - 1:
+            y = top + h / 2
+            d.add(Line(x + box + 1, y, x + box + gap - 3, y, strokeColor=grey, strokeWidth=0.8))
+            d.add(Polygon([x + box + gap - 1, y, x + box + gap - 4, y + 2, x + box + gap - 4, y - 2], fillColor=grey, strokeColor=grey))
+    return d

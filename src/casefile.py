@@ -278,14 +278,37 @@ def clean(sections):
     return out
 
 
+PLAIN_SKIP = ("Fast bursts", "Fixed-time", "The daily fixed-time", "Incidents page", "Loss appeared in", "The modem answered every packet")
+
+
 def plain_draft(data):
-    """Used when the AI cannot be: the measured findings, ready to edit by hand."""
+    """Used when the AI cannot be: the measured findings, strongest first, ready to edit by hand."""
     o = data["outages"]
+    prov = data.get("provider") or "the provider"
+    tech = data.get("technical") or {}
+    routers = [r for r in tech.get("provider_routers_measured") or [] if r.get("drops_where_loss_started_here")]
+    key = max(routers, key=lambda r: r["drops_where_loss_started_here"]) if routers else None
+    where, evidence_lines, requests = "", [], []
+    if key:
+        where = (f" Loss starts inside {prov}'s network, at hop {key['hop']} ({key['address']}), not in the home.")
+        quiet = key.get("average_loss_percent_quiet")
+        evidence_lines.append(f"Loss starts inside {prov}'s network: in {key['drops_where_loss_started_here']} of {tech.get('drop_bursts')} drop bursts, "
+                              f"packets stopped at hop {key['hop']} ({key['address']}) and every hop after it"
+                              + (f", while the gateway lost only {tech['gateway_loss_percent_during_drops']:g}%" if tech.get("gateway_loss_percent_during_drops") is not None else "")
+                              + (f". At quiet times the same router lost {quiet:g}%." if quiet is not None else "."))
+        silent = [r for r in tech.get("provider_routers_measured") or [] if r.get("ignores_direct_pings") and r["hop"] < key["hop"]]
+        requests.append(f"Examine the {prov} equipment and links where loss begins: hop {key['hop']} ({key['address']})"
+                        + "".join(f" and hop {r['hop']}" + (f" ({r['address']})" if r["address"] != "[address]" else ", the internal router before it")
+                                  for r in silent) + ".")
+    if tech.get("monitor_cabled_directly_to_provider_gateway_since"):
+        evidence_lines.append(f"The NetMonitor Tool has been cabled straight into the {prov} gateway since "
+                              f"{tech['monitor_cabled_directly_to_provider_gateway_since']}, so the customer's router is not in the measured path.")
+    evidence_lines += [f for f in data["findings"] if not f.startswith(PLAIN_SKIP)]
     summary = (f"Between {data['period']['from']} and {data['period']['to']} there were {o['count']} outages ({o['total_downtime']} down in total) "
-               f"and {data['short_drops']['count']} short drops.")
+               f"and {data['short_drops']['count']} short drops.{where}")
+    requests.append("Check the line, the signal levels and the node serving this address at the times listed.")
     return clean({"subject": "Internet connection dropouts: evidence attached", "email_body": summary + " The full evidence is attached.",
-                  "summary": summary, "what_happened": "", "key_evidence": data["findings"][:8],
-                  "requests": ["Check the line, the signal levels and the provider equipment serving this address for the times listed."]})
+                  "summary": summary, "what_happened": "", "key_evidence": evidence_lines[:7], "requests": requests})
 
 
 def _path(draft_id):
@@ -375,17 +398,92 @@ def draft(form, net_id=None, ai=ask_ai):
 
 
 # --------------------------------------------------------------------- the PDF
-def _cover(sections, given, checks, before=None):
+PARTS = (("where", "1. Where the fault is", "Which point on the path loses packets, and what else fails at the same moment."),
+         ("when", "2. How often and when", "Every outage and short drop in the period, by day, hour and length."),
+         ("ours", "3. Ruling out the customer's side", "How the NetMonitor Tool is connected, the customer's own equipment, periods left out, "
+                                                    "speed and other conditions."),
+         ("appendix", "4. Technical appendix", "Full lists, route traces, packet captures, how the measurements were taken, and a glossary."))
+
+# (part, section name) in reading order. Names come from evidence.build_pdf ("pdf:"), casechecks.sections ("check:"),
+# _appendix_parts ("drops:") and technical.parts ("tech:"). A section that is empty for a period is skipped.
+LAYOUT = (("where", "tech:path"), ("where", "pdf:pack_path"), ("where", "drops:Short drops: where packets were lost"),
+          ("where", "drops:Short drops: what else failed at the same moment"), ("where", "check:Web connections during drops"),
+          ("where", "check:Loss to each server during drops"), ("where", "check:Other checks at the same moments"),
+          ("where", "drops:Measurements taken during drops: totals"), ("where", "pdf:beyond"),
+          ("when", "pdf:pack_summary"), ("when", "pdf:outages"), ("when", "pdf:drops"), ("when", "drops:Short drops: totals by length"),
+          ("when", "check:How long they last"), ("when", "check:By hour of day"), ("when", "check:Day by day"), ("when", "check:By day of the week"),
+          ("when", "check:Bursts of drops"),
+          ("ours", "tech:setup"), ("ours", "check:The customer's own equipment"), ("ours", "check:Cable link changes"), ("ours", "pdf:left_out"),
+          ("ours", "pdf:modem"), ("ours", "pdf:summary"), ("ours", "pdf:speed"), ("ours", "pdf:servers"),
+          ("ours", "check:Weather during outages and drops"), ("ours", "check:Weather day by day"), ("ours", "drops:Router internet-link log"),
+          ("appendix", "tech:routes"), ("appendix", "tech:points"), ("appendix", "tech:changes"), ("appendix", "tech:outages"),
+          ("appendix", "tech:drops"), ("appendix", "drops:Short drops: examples"), ("appendix", "drops:Measurements taken during drops: examples"),
+          ("appendix", "tech:captures"), ("appendix", "pdf:pack_incidents"), ("appendix", "pdf:method"), ("appendix", "glossary"),
+          ("appendix", "tech:files"))
+# shown elsewhere when the technical pages are there: the 40 longest drops in detail replace the ten examples
+REPLACED_BY_TECH = {"drops:Short drops: examples"}
+
+GLOSSARY = (("Outage", "The NetMonitor Tool could not reach the internet on consecutive once-a-minute checks."),
+            ("Short drop", "Two or more once-a-second pings in a row without a reply, confirmed by a second internet server."),
+            ("Gateway", "The provider's cable gateway (modem) that the NetMonitor Tool is plugged into."),
+            ("Hop", "One router on the way to the internet, numbered from the gateway (hop 1) outwards."),
+            ("Loss began here", "The nearest point from which every later point also lost packets during a drop: where the fault starts."),
+            ("Quiet times", "Scheduled measurements taken at least five minutes away from any drop."),
+            ("Drop burst", "Eight fast pings to every point on the path, sent as a drop begins."),
+            ("Late reply", "A reply that came back after more than a second, counted as lost."),
+            ("Known cause", "A period the customer marked as caused by something other than a fault, such as moving equipment; left out of every count."))
+
+
+def _glance(d, tech, checks):
+    """Rows for the cover's at-a-glance table."""
+    rows = []
+    o = d.get("outages") or []
+    rows.append(["Outages", f"{len(o)}, {evidence.fmt_dur(sum(x['seconds'] for x in o))} in all, longest {evidence.fmt_dur(max(x['seconds'] for x in o))}"
+                 if o else "none"])
+    drops = d.get("drop_list") or []
+    rows.append(["Short drops", f"{len(drops)}, {evidence.fmt_dur(sum(b['seconds'] for b in drops))} in all" if drops else "none"])
+    kh = technical.key_hop(tech) if tech else None
+    if kh:
+        rows.append(["Where loss starts", f"Hop {kh['ttl']}, {kh['ip']} ({tech['provider']}): in {kh['began']} of {kh['bursts']} drop bursts"
+                     + (f"; the gateway lost {kh['gateway_drop_loss']:g}%" if kh["gateway_drop_loss"] is not None else "")])
+    p = ((d.get("pack") or {}).get("periods") or {}).get("since") or {}
+    if p.get("diagnosed"):
+        rows.append(["Gateway during outages", f"Answered in {p['answered']} of the {p['diagnosed']} outages that could be judged; nothing beyond it did"])
+    web = [r for r in checks.get("web") or [] if r["tried"]]
+    if web:
+        failed, tried = sum(r["failed"] for r in web), sum(r["tried"] for r in web)
+        rows.append(["Ordinary connections during drops", f"{failed} of {tried} web and TCP connections tried as drops began failed (not ping)"])
+    if tech and tech.get("direct_since"):
+        rows.append(["How it is connected", f"Cabled straight into the {tech['provider']} gateway since {tech['direct_since']:%Y-%m-%d}; "
+                     "the customer's router is not in the path"])
+    if d.get("down") and d["plan"].get("down"):
+        rows.append(["Speed", f"Median download {d['down']['median']:.0f} Mbps, {d['report']['speed']['plan_pct_down']}% of the "
+                     f"{d['plan']['down']} Mbps plan: the complaint is dropouts, not speed"])
+    lo = d.get("left_out") or []
+    if lo:
+        rows.append(["Left out", f"{sum(len(x['outages']) for x in lo)} outage(s) and {sum(len(x['drops']) for x in lo)} drop(s) with a known cause "
+                     "(listed in part 3)"])
+    return rows
+
+
+def _cover(sections, given, d, tech, checks, before=None):
     def story(kit):
         from reportlab.lib.units import inch
-        from reportlab.platypus import PageBreak, Paragraph, Spacer
+        from reportlab.platypus import KeepTogether, Paragraph, Spacer
         para = lambda text, style=kit.B: Paragraph(escape(text).replace("\n", "<br/>"), style)
         out = []
         ref = [[label, escape(given.get(k, ""))] for k, label in (("account", "Account number"), ("ticket", "Ticket number"), ("contact", "Contact")) if given.get(k)]
         if ref:
             out += [kit.table([[a, para(b)] for a, b in ref], [1.4 * inch, 5.4 * inch], header=False, zebra=False)]
+        out += [Paragraph("At a glance", kit.H2),
+                kit.table([[para(a), para(b)] for a, b in _glance(d, tech, checks)], [1.9 * inch, 4.9 * inch], header=False)]
+        nodes = technical.path_nodes(tech, d.get("ping_target") or "the internet") if tech else None
+        kh = technical.key_hop(tech) if tech else None
+        if nodes and kh:
+            out += [Spacer(1, 10), Paragraph("Where loss starts on the way to the internet", kit.S),
+                    technical.diagram(kit, nodes, f"Loss began here in {kh['began']} of {kh['bursts']} drop bursts")]
         if before:
-            out += [Spacer(1, 6), para(before)]
+            out += [Spacer(1, 6), para(before, kit.S)]
         for key, heading in HEADINGS.items():
             value = sections.get(key)
             if not value:
@@ -396,14 +494,44 @@ def _cover(sections, given, checks, before=None):
             else:
                 for block in re.split(r"\n\s*\n", value):
                     out += [para(block), Spacer(1, 5)]
-        out.append(Paragraph(evidence.FCC_RULES_HEADING, kit.H2))
-        out += [Paragraph("&bull; " + escape(v), kit.B) for v in evidence.FCC_RULES]
-        out += [Spacer(1, 6), para(evidence.FCC_NOTICE), Spacer(1, 8), para("The pages that follow hold the measurements behind this summary.", kit.S), PageBreak()]
-        cross = casechecks.story(kit, checks)
-        if cross:
-            out += cross + [PageBreak()]
+        out.append(KeepTogether([Paragraph(evidence.FCC_RULES_HEADING, kit.H2)] + [Paragraph("&bull; " + escape(v), kit.B) for v in evidence.FCC_RULES]
+                                + [Spacer(1, 6), para(evidence.FCC_NOTICE)]))
+        out.append(KeepTogether([Paragraph("What is in this file", kit.H2)]
+                                + [Paragraph(f"<b>{escape(title)}</b>: {escape(note)}", kit.S) for _, title, note in PARTS]
+                                + [para("The zip version adds spreadsheets of every reading and a checksum for every file.", kit.S)]))
         return out
     return story
+
+
+def _assemble(cover, checks, appendix, tech_parts):
+    """The case file in reading order: the cover, then the four parts of LAYOUT. `appendix` and `tech_parts` are functions of the kit."""
+    def build(kit, chunks):
+        from reportlab.platypus import PageBreak, Paragraph
+        found = {f"pdf:{k}": v for k, v in chunks.items()}
+        found.update({f"check:{k}": v for k, v in casechecks.sections(kit, checks).items()})
+        found.update({f"drops:{k}": v for k, v in appendix(kit).items()})
+        if tech_parts:
+            found.update({f"tech:{k}": v for k, v in tech_parts(kit).items()})
+            for name in REPLACED_BY_TECH:
+                found.pop(name, None)
+        found["glossary"] = [Paragraph("Glossary", kit.H2),
+                             kit.table([[Paragraph(f"<b>{escape(a)}</b>", kit.S), Paragraph(escape(b), kit.S)] for a, b in GLOSSARY],
+                                       [1.5 * 72, 5.3 * 72], header=False)]
+        story = chunks.get("header", []) + cover(kit)
+        placed = set()
+        for key, title, note in PARTS:
+            body = []
+            for part, name in LAYOUT:
+                if part == key and found.get(name):
+                    body += [f for f in found[name] if not isinstance(f, PageBreak)]
+                    placed.add(name)
+            if key == "appendix":                          # anything not in LAYOUT still goes in, at the end
+                body += [f for name, flow in found.items() if name not in placed and name not in ("pdf:header", "tech:intro") for f in flow
+                         if not isinstance(f, PageBreak)]
+            if body:
+                story += [PageBreak(), Paragraph(title, kit.H1), Paragraph(note, kit.S)] + body
+        return story
+    return build
 
 
 def drop_totals(drops):
@@ -420,17 +548,23 @@ def drop_totals(drops):
 
 
 def _appendix(d):
+    parts = _appendix_parts(d)
+    return lambda kit: [f for part in parts(kit).values() for f in part]
+
+
+def _appendix_parts(d):
+    """A function of the PDF kit giving {title: flowables} for the drop and burst tables."""
     def story(kit):
         from reportlab.lib.units import inch
         from reportlab.platypus import Paragraph
-        out = []
+        out = {}
         when = lambda t: datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S")
         w = d.get("words") or netsetup.UNSET
 
         def section(title, note, head, rows, widths):
             if rows:
-                out.extend([Paragraph(title, kit.H2), Paragraph(note, kit.S),
-                            kit.table([head] + [[Paragraph(str(x), kit.B) for x in r] for r in rows], [w * inch for w in widths])])
+                out[title] = [Paragraph(title, kit.H2), Paragraph(note, kit.S),
+                              kit.table([head] + [[Paragraph(str(x), kit.B) for x in r] for r in rows], [w * inch for w in widths])]
 
         drops = d.get("drop_list") or []
         if drops:
@@ -512,10 +646,10 @@ def build(draft_id, sections=None, as_zip=False):
     except Exception as e:
         logging.warning("case file: technical pages unavailable: %s", e)
         tech = None
-    base = _appendix(d)
-    appendix = (lambda kit: base(kit) + technical.story(tech, voice)(kit)) if tech else base
-    d["case"] = {"period": period_text(saved["since"], saved["end"]), "cover": _cover(saved["sections"], given, casechecks.gather(d), earlier(d)),
-                 "appendix": appendix, "voice": voice, "method": casechecks.method_text(d.get("words") or netsetup.UNSET)}
+    checks = casechecks.gather(d)
+    cover = _cover(saved["sections"], given, d, tech, checks, earlier(d))
+    d["case"] = {"period": period_text(saved["since"], saved["end"]), "voice": voice, "method": casechecks.method_text(d.get("words") or netsetup.UNSET),
+                 "assemble": _assemble(cover, checks, _appendix_parts(d), technical.parts(tech, voice) if tech else None)}
     d["report_id"] = ledger.next_id()
     name = f"case-file-{datetime.fromtimestamp(saved['since']):%Y%m%d-%H%M}-to-{datetime.fromtimestamp(saved['end']):%Y%m%d-%H%M}"
     with tempfile.TemporaryDirectory() as tmp:

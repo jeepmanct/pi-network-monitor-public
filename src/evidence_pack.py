@@ -189,7 +189,9 @@ def findings(pack):
         # "since the move" counts only readings taken since it, so it names today's device even when the whole period spans the move
         now_w = netsetup.words(pack.get("network_id")) if pack.get("move") else w
         lead, box = ("Since the move to the modem: in", now_w.hop1) if pack.get("move") else ("In", w.either)
-        out.append(f"{lead} {p['answered']} of {p['diagnosed']} outages ({p['share']}%) the {box} kept answering but nothing beyond it did.")
+        out.append(f"{lead} {p['answered']} of {p['diagnosed']} outages ({p['share']}%) the {box} kept answering but nothing beyond it did."
+                   + (f" The other {p['outages'] - p['diagnosed']} were too brief, or had no reading of the {box} during them, to judge either way."
+                      if p["outages"] > p["diagnosed"] else ""))
     b = pack["bursts"]
     if b["n"]:
         k = b["kinds"]
@@ -305,13 +307,14 @@ def write_csvs(stem, d):
 
 
 # ------------------------------------------------------------------ PDF pieces
-def summary_story(kit, d):
-    """Flowables for the one-page summary (page 1), ending with a page break."""
+def summary_story(kit, d, bullets=True, page_break=True):
+    """Flowables for the one-page summary (page 1), ending with a page break. A case file leaves out the bullets (its cover states
+    the findings) and the page break."""
     from reportlab.lib.units import inch
-    from reportlab.platypus import PageBreak, Paragraph, Spacer
+    from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
     from xml.sax.saxutils import escape
     pack, B, S = d["pack"], kit.B, kit.S
-    story = [Paragraph("One-page summary", kit.H2)]
+    story = [Paragraph("One-page summary" if bullets else "Over the whole period", kit.H2)]
     w = pack.get("words") or netsetup.UNSET
     now_w = netsetup.words(pack.get("network_id")) if pack["move"] else w
     rows = [["", "OUTAGES", "DOWNTIME", f"{now_w.hop1.upper()} OK, NOTHING BEYOND", "SHORT DROPS"]]
@@ -329,21 +332,23 @@ def summary_story(kit, d):
     days = pack["daily"]
     if days:
         worst = max((x for x in days if x["loss"] is not None), key=lambda x: x["loss"], default=None)
-        story += [Spacer(1, 4), Paragraph("Packet loss per day (% of the once-a-second internet pings lost)", S),
-                  kit.bars([x["loss"] for x in days[-31:]], [x["date"][5:] for x in days[-31:]], color=kit.orange, w=470, h=105)]
+        story += [Spacer(1, 4), KeepTogether([Paragraph("Packet loss per day (% of the once-a-second internet pings lost)", S),
+                  kit.bars([x["loss"] for x in days[-31:]], [x["date"][5:] for x in days[-31:]], color=kit.orange, w=470, h=105)])]
         total = sum(x["down"] for x in days)
         story.append(Paragraph(f"Total outage downtime {duration(total)}, {sum(x['outages'] for x in days)} outage(s)." +
                                (f" Worst day for loss: {worst['date']} at {worst['loss']:.2f}%" + (f" ({ {'before': 'behind the router', 'since': 'at the modem'}.get(worst['period'], 'the day of the move: part behind the router') })" if pack["move"] else "") + "." if worst else ""), B))
     else:
         story.append(Paragraph("No per-day loss data in this period.", B))
-    for line in findings(pack):
-        story.append(Paragraph("&bull; " + escape(line), S))
-    story.append(PageBreak())
+    if bullets:
+        for line in findings(pack):
+            story.append(Paragraph("&bull; " + escape(line), S))
+    if page_break:
+        story.append(PageBreak())
     return story
 
 
-def detail_story(kit, d):
-    """Flowables for the later page(s): path findings and the incidents timeline."""
+def detail_story(kit, d, parts=False):
+    """Flowables for the later page(s): path findings and the incidents timeline; with `parts`, {"path": ..., "incidents": ...}."""
     from reportlab.lib.units import inch
     from reportlab.platypus import Paragraph, Spacer
     from xml.sax.saxutils import escape
@@ -359,9 +364,10 @@ def detail_story(kit, d):
                 story.append(Paragraph(heading, S))
                 story += [Paragraph("&bull; " + escape(line), B) for line in lines]
         story.append(Paragraph("The CSV files saved beside this report list every drop window and the hop-by-hop readings taken during drops.", S))
+    path, story = story, []
     if pack["incidents"]:
         story += [Spacer(1, 6), Paragraph("Incidents and provider tickets (timeline)", kit.H2),
                   kit.table([["DATE", "INCIDENT", "STATUS", "TICKETS"]] +
                             [[f"{i['start']:%Y-%m-%d %H:%M}", Paragraph(escape(i["title"]), S), i["status"], ", ".join(i["tickets"]) or "-"] for i in pack["incidents"][:25]],
                            [1.3 * inch, 3.3 * inch, 0.8 * inch, 1.4 * inch])]
-    return story
+    return {"path": path, "incidents": story} if parts else path + story

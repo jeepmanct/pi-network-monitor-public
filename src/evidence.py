@@ -277,19 +277,23 @@ def build_pdf(path, d):
     title = "Internet Service Case File" if case else "Internet Service Report"
     period = f"Period: {case['period']}. " if case else f"Period: last {d['days']:g} {days_label(d['days'])}, ending {end:%B %d, %Y}. "
     story = [Paragraph(title, H1),
-             Paragraph((f"Location: {where}. " if where else "") +
+             Paragraph((f"Location: {where}. " if where and not case else "") +
                        period +
                        f"Provider: {provider}"
                        f"{', account ' + prov['account'] if prov.get('account') else ''}. Public IP: {isp['current_ip'] or 'n/a'}"
                        f"{' (changed %d times)' % isp['ip_changes'] if isp['ip_changes'] else ''}.", B), Spacer(1, 8)]
 
-    if case:
-        story += case["cover"](kit)
+    chunks = {"header": story}
+
+    def part(name):
+        chunks[name] = []
+        return chunks[name]
 
     if d.get("pack"):
-        story += evidence_pack.summary_story(kit, d)
+        part("pack_summary").extend(evidence_pack.summary_story(kit, d, bullets=not case, page_break=not case))
 
     # --- summary
+    story = part("summary")
     delivered = f"{sp['plan_pct_down']}% of {plan['down']} Mbps" if sp["plan_pct_down"] is not None else "plan speed not set"
     rows = [["MEASURE", "RESULT"],
             ["Availability (ping to " + d["ping_target"] + ")", f"{d['uptime_pct']}%" if d["uptime_pct"] is not None else "n/a"],
@@ -300,11 +304,12 @@ def build_pdf(path, d):
             ["Latency (avg / 95th pct / max)", f"{d['latency'].get('m', 0):.0f} / {d['latency'].get('p95', 0):.0f} / {d['latency'].get('mx', 0):.0f} ms" if d["latency"].get("m") is not None else "n/a"],
             ["Jitter / packet loss (avg)", f"{(d['jitter'] or 0):.1f} ms / {(d['loss'] or 0):.2f}%"],
             ["Added delay under load (bufferbloat)", f"{d['bloat']:.0f} ms" if d["bloat"] is not None else "n/a"]]
-    story += [Paragraph("Summary", H2), table(rows, [2.9 * inch, 3.9 * inch]), Spacer(1, 6)]
-    for f in r["findings"]:
+    story += [Paragraph("Connection quality" if case else "Summary", H2), table(rows, [2.9 * inch, 3.9 * inch]), Spacer(1, 6)]
+    for f in ([] if case else r["findings"]):                    # a case file states its findings once, on the cover
         story.append(Paragraph("&bull; " + voice(f).replace("&", "&amp;"), B))
 
     # --- speed
+    story = part("speed")
     story.append(Paragraph(voice("Speed against your plan"), H2))
     if d["down"]:
         story.append(Paragraph("Average download per hour of day, from scheduled speedtests (local time). The dashed line is the plan speed.", S))
@@ -324,7 +329,7 @@ def build_pdf(path, d):
         story.append(Paragraph("No speedtests were recorded in this period.", B))
 
     # --- outages
-    story.append(Paragraph("Outage log", H2))
+    story = part("left_out")
     if d.get("left_out"):
         lo = d["left_out"]
         n_o, n_d = sum(len(x["outages"]) for x in lo), sum(len(x["drops"]) for x in lo)
@@ -340,6 +345,8 @@ def build_pdf(path, d):
                                        f"{len(x['drops'])} drop(s), {sum(b['seconds'] for b in x['drops'])} s", S)] for x in lo],
                            [1.3 * inch, 0.6 * inch, 3.0 * inch, 1.9 * inch]))
 
+    story = part("outages")
+    story.append(Paragraph("Outages" if case else "Outage log", H2))
     if d["outages"]:
         shown = sorted(d["outages"], key=lambda o: o["start"])
         cap = CASE_EXAMPLES if case else 60
@@ -350,7 +357,7 @@ def build_pdf(path, d):
         if case:
             story += [table([["LIKELY CAUSE", "OUTAGES", "DOWNTIME", "TYPICAL LENGTH"]] +
                             [[cause, n, fmt_dur(total), fmt_dur(typical)] for cause, n, total, typical in outage_totals(shown, d.get("network_id"))],
-                            [2.9 * inch, 1.0 * inch, 1.5 * inch, 1.4 * inch]), Spacer(1, 8), Paragraph("Examples", S)]
+                            [2.9 * inch, 1.0 * inch, 1.5 * inch, 1.4 * inch]), Spacer(1, 8), Paragraph("The longest", S)]
         listed = sorted(sorted(shown, key=lambda o: -o["seconds"])[:cap], key=lambda o: o["start"]) if case else shown[-cap:]
         with_router = any(o.get("router") for o in listed)
         head = ["START", "END", "DURATION", "LIKELY CAUSE"] + (["ROUTER LOGGED"] if with_router else [])
@@ -379,11 +386,12 @@ def build_pdf(path, d):
                       f"addresses. <b>Provider connection</b> means the {w.gw} still answered but nothing beyond it did; "
                       f"<b>{outage_diag.labels(w)['router']}</b> means the {w.gw} itself stopped answering."), S)]
         if any(r["outages"]["by_hour"]):
-            story += [Spacer(1, 6), Paragraph("Outage starts by hour of day", S), bars(r["outages"]["by_hour"], [str(h) for h in range(24)], color=orange, h=110)]
+            story += [Spacer(1, 6), KeepTogether([Paragraph("Outage starts by hour of day", S), bars(r["outages"]["by_hour"], [str(h) for h in range(24)], color=orange, h=110)])]
     else:
         story.append(Paragraph("No outages were recorded in this period.", B))
 
     # --- cable modem
+    story = part("modem")
     mo = d.get("modem")
     if mo:
         s = mo["summary"]
@@ -405,6 +413,7 @@ def build_pdf(path, d):
             story.append(Paragraph("&bull; Out of range: " + p.replace("&", "&amp;"), B))
 
     # --- speed by server
+    story = part("servers")
     sv = d.get("servers") or {}
     if sv.get("servers"):
         story.append(Paragraph("Speed by test server", H2))
@@ -416,6 +425,7 @@ def build_pdf(path, d):
                              f"{s['ping']:.0f} ms", s["tests"]] for s in sv["servers"]], [2.5 * inch, 1.1 * inch, 0.9 * inch, 0.8 * inch, 0.7 * inch, 0.6 * inch]))
 
     # --- short drops
+    story = part("drops")
     dr = d.get("drops") or {}
     if dr.get("count") or dr.get("segment_loss"):
         story.append(Paragraph("Short drops (under a minute)", H2))
@@ -425,7 +435,7 @@ def build_pdf(path, d):
                                + (f" The provider router watched: {escape(hop_name)}." if hop_name else ""), S))
         for line in dr["findings"]:
             story.append(Paragraph("&bull; " + voice(line).replace("&", "&amp;"), B))
-        if dr["worst"]:
+        if dr["worst"] and not case:                                # a case file lists the longest drops in detail in its appendix
             story += [Spacer(1, 6), Paragraph("Longest short drops", S),
                       table([["WHEN", "LENGTH", "ALSO LOST PACKETS AT"]] +
                             [[datetime.fromtimestamp(x["t"]).astimezone().strftime("%Y-%m-%d %H:%M:%S"), ("about " if x.get("estimated") else "") + f"{x['seconds']} s",
@@ -435,12 +445,14 @@ def build_pdf(path, d):
                                     "upstream": voice(f"Not your {at(x['t']).gw} (first hop not measured)")}.get(x["where"], "-")]
                              for x in dr["worst"]], [2.0 * inch, 1.0 * inch, 3.8 * inch])]
         if any(dr["by_hour"]):
-            story += [Spacer(1, 6), Paragraph("Short drops by hour of day", S), bars(dr["by_hour"], [str(h) for h in range(24)], color=orange, h=100)]
+            story += [Spacer(1, 6), KeepTogether([Paragraph("Short drops by hour of day", S), bars(dr["by_hour"], [str(h) for h in range(24)], color=orange, h=100)])]
 
     if d.get("pack"):
-        story += evidence_pack.detail_story(kit, d)
+        for name, flow in evidence_pack.detail_story(kit, d, parts=True).items():
+            part("pack_" + name).extend(flow)
 
     # --- beyond the modem
+    story = part("beyond")
     bm = d.get("beyond")
     if bm and bm.get("headline"):
         story.append(Paragraph("Beyond the modem", H2))
@@ -458,10 +470,8 @@ def build_pdf(path, d):
                 story.append(Paragraph(f"{limit} of {len(bm['events'])} events shown: those where the modem was unreachable first, then the most recent.", S))
         story += [Spacer(1, 4), Paragraph(beyond_modem.method_note(bm.get("modem_ip")), S)]
 
-    if case:
-        story += case["appendix"](kit)
-
     # --- method
+    story = part("method")
     signoff = [] if case else [Spacer(1, 14), table([["Prepared for:", "", "Account / ticket #:", ""], ["Date:", "", "Contact:", ""]],
                                                     [1.1 * inch, 2.3 * inch, 1.3 * inch, 2.1 * inch], header=False, zebra=False)]
     story.append(KeepTogether([
@@ -477,6 +487,13 @@ def build_pdf(path, d):
                   "so rule those out (reboot, test with a second device) before attributing it to the provider."
                   + (f" Since {d['pack']['move']:%Y-%m-%d %H:%M} the monitor has been cabled directly into the provider's gateway, so no customer "
                      "router is in the path for readings taken after that." if (d.get("pack") or {}).get("move") else ""), S)] + ([Spacer(1, 4), Paragraph(case["method"], B)] if case else []) + signoff))
+
+    if case:
+        story = case["assemble"](kit, chunks)
+    else:
+        order = ("header", "pack_summary", "summary", "speed", "left_out", "outages", "modem", "servers", "drops", "pack_path", "pack_incidents",
+                 "beyond", "method")
+        story = [f for name in order for f in chunks.get(name, [])]
 
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     SimpleDocTemplate(str(path), pagesize=LETTER, leftMargin=0.75 * inch, rightMargin=0.75 * inch, topMargin=0.7 * inch,

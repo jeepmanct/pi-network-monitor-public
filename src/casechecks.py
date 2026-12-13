@@ -9,6 +9,7 @@ from datetime import datetime
 import config
 import evidence
 import hop_loss
+import known_causes
 import insights
 import web_check
 import netsetup
@@ -188,7 +189,9 @@ def gather(d, query=None):
     for t, v in samples("link_carrier_changes_delta"):
         if v > 0:
             near = within(outages, LINK_NEAR_S)(t)
-            links.append({"time": f"{datetime.fromtimestamp(t):%Y-%m-%d %H:%M}", "changes": int(v), "near_an_outage": "yes" if near else "no"})
+            known = known_causes.match(d.get("known_periods") or [], t - LINK_NEAR_S, t)
+            links.append({"time": f"{datetime.fromtimestamp(t):%Y-%m-%d %H:%M}", "changes": int(v),
+                          "near_an_outage": f"in a period left out: {known['reason']}" if known else "yes" if near else "no"})
 
     try:
         readings = query(f"SELECT temp_c, humidity_pct, precip_mm, wind_kmh FROM weather WHERE {where}")
@@ -201,14 +204,19 @@ def gather(d, query=None):
 
 
 def story(kit, c):
+    return [f for part in sections(kit, c).values() for f in part]
+
+
+def sections(kit, c):
+    """{title: flowables} for each cross-check that has rows, in the usual order."""
     from reportlab.lib.units import inch
     from reportlab.platypus import Paragraph
-    out = []
+    out = {}
 
     def section(title, note, head, rows, widths):
         if rows:
-            out.extend([Paragraph(title, kit.H2), Paragraph(note, kit.S),
-                        kit.table([head] + [[Paragraph(str(x), kit.B) for x in r] for r in rows], [w * inch for w in widths])])
+            out[title] = [Paragraph(title, kit.H2), Paragraph(note, kit.S),
+                          kit.table([head] + [[Paragraph(str(x), kit.B) for x in r] for r in rows], [w * inch for w in widths])]
 
     t = c.get("timing") or {}
     cols = ["OUTAGES", "DOWNTIME", "SHORT DROPS", "TIME LOST IN DROPS"]
