@@ -38,6 +38,10 @@ NTFY_TOPIC=
 # Events to push: outage, new_device
 NTFY_EVENTS=outage,new_device
 
+# Hourly: tell you (through the alert channels) when GitHub's automatic tests fail on this folder's branch,
+# and when they pass again. Needs the gh command signed in. on/off.
+CI_WATCH=off
+
 # --- Router log (optional) --------------------------------------------------
 # Set the router's "Remote Log Server" to this Pi's address, port 5514. Only lines from the router are kept,
 # in data/router_log. See them with:  netmon router-log

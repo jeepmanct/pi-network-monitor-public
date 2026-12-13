@@ -291,8 +291,10 @@ def test_plain_cover_wording_leads_with_where_loss_starts():
     assert not any(x.startswith(("Fast bursts", "Fixed-time")) for x in d["key_evidence"])
     assert "hop 3 (198.51.100.3) and hop 2, the internal router before it" in d["requests"][0] and "[address]" not in d["requests"][0]
     assert "at hop 3 (198.51.100.3), not in the home" in d["summary"]
+    assert "network operations or engineering team, not a home visit" in d["requests"][1] and "signal" in d["requests"][1]
     plain = casefile.plain_draft({**data, "technical": {}})
     assert plain["key_evidence"] == ["Since the move to the modem: in 3 of 3 outages the modem kept answering."]
+    assert plain["requests"] == ["Check the line, the signal levels and the node serving this address at the times listed."]
 
 
 def test_shared_hops_become_one_row_and_the_diagram_marks_where_loss_began():

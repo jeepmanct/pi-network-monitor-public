@@ -236,3 +236,20 @@ def test_monitor_units_keep_all_when_systemd_knows_none_of_them():
     assert "weather.timer" in every and len(every) > 3
     some = monitor_api.monitor_units(run(lambda units: ["disabled" if u == "weather.timer" else "enabled" for u in units]))
     assert "weather.timer" not in some and len(some) == len(every) - 1
+
+
+def test_known_causes_can_be_marked_listed_and_removed_from_the_page(client):
+    import known_causes
+    assert client.get("/known-causes").status_code == 401
+    assert client.get("/known-causes", headers=AUTH).get_json() == {"periods": []}
+    r = client.post("/known-causes", headers=AUTH, json={"from": "2026-12-12T08:55", "to": "2026-12-12T09:04", "reason": "Moved the modem"})
+    rows = r.get_json()["periods"]
+    assert r.status_code == 200 and [p["reason"] for p in rows] == ["Moved the modem"] and rows[0]["end"] - rows[0]["start"] == 540
+    bad = client.post("/known-causes", headers=AUTH, json={"from": "2026-12-12T09:04", "to": "2026-12-12T08:55", "reason": "x"})
+    assert bad.status_code == 400 and "after the start" in bad.get_json()["output"]
+    assert client.post("/known-causes", headers=AUTH, data="x").status_code == 400
+    assert client.post("/known-causes/zzz/remove", headers=AUTH).status_code == 404
+    assert client.post("/known-causes/abcdef/remove", headers=AUTH).status_code == 404
+    assert client.get(f"/known-causes/{rows[0]['id']}/remove", headers=AUTH).status_code == 405
+    assert client.post(f"/known-causes/{rows[0]['id']}/remove", headers=AUTH).get_json() == {"periods": []}
+    assert known_causes.load() == []

@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: check GitHub's tests hourly (timer)
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+RandomizedDelaySec=120
+Unit=ci_watch.service
+
+[Install]
+WantedBy=timers.target

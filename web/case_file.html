@@ -108,6 +108,16 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
     <div class="row"><button id="make">Write it up</button><span class="sub" id="aiNote"></span></div>
     <div class="row"><select id="saved" aria-label="Earlier drafts" hidden></select></div>
   </section>
+  <section class="chart" id="known">
+    <h2>Periods with a known cause</h2>
+    <p class="sub">Did you cause an outage yourself, for example by moving the modem, or did your provider's support restart your equipment?
+      Mark the time here. Case files and reports leave those outages and drops out of every count, and list them in a <i>Left out</i>
+      table with your reason, so nothing is hidden.</p>
+    <div class="row"><label>From <input id="kcFrom" type="datetime-local"></label> <label>to <input id="kcTo" type="datetime-local"></label></div>
+    <label class="f">Reason <input id="kcReason" maxlength="200" placeholder="e.g. Moved the modem to a new power strip"></label>
+    <div class="row"><button id="kcAdd">Mark this period</button></div>
+    <table id="kcList" hidden><thead><tr><th>From</th><th>To</th><th>Reason</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
   <div id="msg" role="status"></div>
   <section class="chart" id="review" hidden>
     <h2>2. Check the wording</h2>
@@ -201,12 +211,29 @@ function download(button, zip, view) {
     setTimeout(() => URL.revokeObjectURL(url), view ? 3600000 : 60000);       // an open tab may reload it
   }).then(() => { if (tab && !tab.closed && $('msg').textContent) tab.close(); });     // a message left behind means it failed
 }
+function showKnown(d) {
+  const rows = d.periods || [];
+  $('kcList').hidden = !rows.length;
+  $('kcList').querySelector('tbody').innerHTML = rows.map(p =>
+    `<tr><td>${esc(when(p.start))}</td><td>${esc(when(p.end))}</td><td>${esc(p.reason)}</td>` +
+    `<td><button data-id="${esc(p.id)}" class="kcRemove">Remove</button></td></tr>`).join('');
+}
+const loadKnown = () => call('/known-causes').then(r => r.json()).then(showKnown);
+$('kcAdd').addEventListener('click', () => busy($('kcAdd'), 'Saving…', async () => {
+  if (!$('kcFrom').value || !$('kcTo').value) throw new Error('Choose when the period started and ended.');
+  showKnown(await (await call('/known-causes', { from: $('kcFrom').value, to: $('kcTo').value, reason: $('kcReason').value })).json());
+  $('kcReason').value = '';
+}));
+$('kcList').addEventListener('click', e => {
+  const b = e.target.closest('.kcRemove'); if (!b || !confirm('Count this period in reports again?')) return;
+  busy(b, 'Removing…', async () => showKnown(await (await call(`/known-causes/${b.dataset.id}/remove`, {})).json()));
+});
 $('view').addEventListener('click', () => download($('view'), false, true));
 $('pdf').addEventListener('click', () => download($('pdf'), false));
 $('zip').addEventListener('click', () => download($('zip'), true));
 $('copy').addEventListener('click', () => { $('email_body').select(); document.execCommand('copy'); say('Copied.'); });
 try { const t = localStorage.getItem('theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
-refresh().catch(e => say(e.message, true));
+refresh().then(loadKnown).catch(e => say(e.message, true));
 </script>
 </body>
 </html>

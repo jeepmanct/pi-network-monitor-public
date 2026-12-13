@@ -314,6 +314,11 @@ def main():
         json.dump(state, f)
     if change:
         events.record("route_change", "Route to the internet changed", change, "info")
+    try:
+        import path_watch
+        path_watch.check(net_id=nid)
+    except Exception as e:
+        logging.error("path watch failed: %s", e)
     print(f"{len(summary)} hops, reached={reached}, final loss={final_loss}, culprit={culprit['ttl'] if culprit else None}, cgnat={cgnat}")
     for h in summary:
         print(f"  {h['ttl']:>2} {h['ip'] or '*':<16} loss {h['loss']}%  avg {h['avg']} ms  {h['label']}  {h['name']}")

@@ -1,0 +1,9 @@
+[Unit]
+Description=Pi Network Monitor: tell the owner when GitHub's tests fail
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/ci_watch.py
+TimeoutStartSec=120

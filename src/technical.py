@@ -29,7 +29,7 @@ import drop_probe
 import evidence_pack
 import hop_loss
 
-CHANGE_KINDS = {"route_change": "Route changed", "ip_change": "Public address changed", "network_change": "Network changed",
+CHANGE_KINDS = {"route_change": "Route changed", "path_change": "Where loss begins changed", "ip_change": "Public address changed", "network_change": "Network changed",
                 "link": "Cable link change", "reboot": "Monitor restarted", "power": "Monitor power event"}
 OUTAGE_ROWS = 200            # outages listed one by one (the spreadsheets hold every one)
 DROP_ROWS = 40               # longest short drops listed in detail

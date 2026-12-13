@@ -87,7 +87,9 @@ Fields:
 
 The "technical" facts name the provider's own routers by hop and address, with their loss at quiet times and during drops and how
 often loss began at each. Use them: name the specific router(s) where loss began, with hop number and address, in key_evidence and
-in requests (ask the provider to examine those devices and the links into them, and the node and line serving this address).
+in requests (ask the provider to examine those devices and the links into them, and the node serving this address). When loss
+begins past the gateway, ask for it to go to the provider's network operations or engineering team rather than a home visit, and
+say plainly that the cable signal at the home can read fine while this happens, so a signal check is not an answer to it.
 Say whether the monitor is cabled straight into the provider's gateway. Periods in "left_out_known_causes" were caused by the customer or by the
 provider's own support staff (for example moving equipment); they are already excluded from every figure: mention them briefly
 as excluded, and never count them as faults. Never invent an address that is not in the facts."""
@@ -306,7 +308,12 @@ def plain_draft(data):
     evidence_lines += [f for f in data["findings"] if not f.startswith(PLAIN_SKIP)]
     summary = (f"Between {data['period']['from']} and {data['period']['to']} there were {o['count']} outages ({o['total_downtime']} down in total) "
                f"and {data['short_drops']['count']} short drops.{where}")
-    requests.append("Check the line, the signal levels and the node serving this address at the times listed.")
+    if key:            # the loss begins past the gateway: a signal check at the home cannot find it
+        requests.append(f"Refer this to {prov}'s network operations or engineering team, not a home visit: the loss begins past the "
+                        "gateway, so the cable signal at the home can read fine while it happens. Examine the node and the upstream "
+                        "links serving this address at the times listed.")
+    else:
+        requests.append("Check the line, the signal levels and the node serving this address at the times listed.")
     return clean({"subject": "Internet connection dropouts: evidence attached", "email_body": summary + " The full evidence is attached.",
                   "summary": summary, "what_happened": "", "key_evidence": evidence_lines[:7], "requests": requests})
 

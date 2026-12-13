@@ -1492,6 +1492,33 @@ def case_file_download(draft_id):
         return resp
     return _case(make)
 
+# Periods with a known cause (moving equipment, a support restart): reports leave them out and list them. See known_causes.py.
+def _known_list():
+    import known_causes
+    return _private_json({"periods": [{k: p[k] for k in ("id", "start", "end", "reason")} for p in reversed(known_causes.load())]})
+
+@app.route("/known-causes", methods=["GET", "POST"])
+@require_auth
+def known_causes_list():
+    import known_causes
+    if request.method == "POST":
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"status": "error", "output": "Send the period as JSON."}), 400
+        try:
+            known_causes.add(str(body.get("from") or ""), str(body.get("to") or ""), str(body.get("reason") or ""))
+        except ValueError as e:
+            return jsonify({"status": "error", "output": str(e)}), 400
+    return _known_list()
+
+@app.route("/known-causes/<pid>/remove", methods=["POST"])
+@require_auth
+def known_causes_remove(pid):
+    import known_causes
+    if not re.fullmatch(r"[0-9a-f]{6}", pid) or not known_causes.remove(pid):
+        return jsonify({"status": "error", "output": "No such period."}), 404
+    return _known_list()
+
 @app.route("/live-drops")
 @require_auth
 def live_drops_status():
