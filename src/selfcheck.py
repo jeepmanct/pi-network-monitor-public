@@ -20,6 +20,7 @@ import blipmon
 import changescore
 import config
 import events
+import netsetup
 from network_id import get_network_id
 
 RESULT_FILE = config.DATA_DIR / "selfcheck.json"
@@ -56,7 +57,7 @@ def check_targets(query, nf):
     rows = {t: query(f"SELECT mean(value) AS v FROM blip_loss_percent WHERE time > now() - 24h AND target = '{t}' AND {nf}{blipmon.segment_clause(t)}")
             for t in ("gateway", "isp", "internet", "internet2")}
     loss = {t: r[0]["v"] for t, r in rows.items() if r and r[0].get("v") is not None}
-    names = {"gateway": "your router", "isp": "your provider's first hop", "internet": "the main ping target", "internet2": "the second ping target"}
+    names = {"gateway": f"your {netsetup.words().gw}", "isp": "your provider's first hop", "internet": "the main ping target", "internet2": "the second ping target"}
     working = [v for v in loss.values() if v < 50]
     return [_problem(f"dead_target_{t}", f"{names[t].capitalize()} lost {v:.0f}% of pings in the last day while other targets answered, "
                                          "so it is probably ignoring pings and its figures cannot be trusted.")

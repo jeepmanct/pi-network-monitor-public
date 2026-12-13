@@ -31,6 +31,32 @@
   function load(src, done) {
     var el = document.createElement('script'); el.src = src; el.onload = done || null; document.head.appendChild(el);
   }
+  // What this network's gateway is called (Settings > Your network setup). Elements marked data-term="gw", "Gw", "hop1" or
+  // "Hop1" take that word, including ones a page draws later. With no setup chosen the page's own words stay.
+  var words = null;
+  window.netWord = function (key, fallback) { return (words && words.setup && words[key]) || fallback; };
+  function fill(root) {
+    var found = Array.prototype.slice.call(root.querySelectorAll('[data-term]'));
+    if (root.getAttribute && root.getAttribute('data-term')) found.push(root);
+    found.forEach(function (el) { var w = words[el.getAttribute('data-term')]; if (w && el.textContent !== w) el.textContent = w; });
+  }
+  function named(w) {
+    words = w;
+    if (!w.setup) return;
+    var go = function () {
+      fill(document.documentElement);
+      new MutationObserver(function (changes) {
+        changes.forEach(function (c) { Array.prototype.forEach.call(c.addedNodes, function (n) { if (n.nodeType === 1) fill(n); }); });
+      }).observe(document.documentElement, { childList: true, subtree: true });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+  }
+  try {
+    var ports = window.NETMON || {};
+    var port = location.protocol === 'https:' ? (ports.httpsApiPort || 8443) : (ports.apiPort || 5050);
+    fetch(location.protocol + '//' + location.hostname + ':' + port + '/network/setup')
+      .then(function (r) { return r.ok ? r.json() : null; }).then(function (w) { if (w) named(w); }).catch(function () {});
+  } catch (e) {}
   var loadNav = function () { if (!window.NAV && !/(glance|status)\.html$/.test(location.pathname)) load('nav.js'); };
   if (window.icon) loadNav(); else load('icons.js', loadNav);
   function banner(show) {

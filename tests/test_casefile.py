@@ -63,10 +63,14 @@ def test_a_draft_is_kept_and_becomes_a_pdf_or_a_zip():
     casefile.evidence.blipmon.log_blips([{"t": now - 600, "seconds": 9, "target": "internet", "where": "beyond", "network_id": None, "confirmed": True}])
     d = casefile.draft({"amount": 1, "unit": "days", "provider": "Acme", "account": "SECRET-1"}, ai=no_ai)
     assert d["problem"] == "no key" and d["form"]["provider"] == "Acme" and casefile.drafts()[0]["id"] == d["id"]
+    assert d["sections"]["email_body"].endswith(casefile.evidence.FCC_NOTICE)
     pdf, name = casefile.build(d["id"], {"summary": "Edited <summary> & more"})
     assert pdf.startswith(b"%PDF-") and name.endswith(".pdf") and casefile.load(d["id"])["sections"]["summary"].startswith("Edited")
     data, name = casefile.build(d["id"], as_zip=True)
-    assert name.endswith(".zip") and {n.split(".")[-1] for n in zipfile.ZipFile(io.BytesIO(data)).namelist()} == {"pdf", "csv"}
+    z = zipfile.ZipFile(io.BytesIO(data))
+    assert name.endswith(".zip") and {n.split(".")[-1] for n in z.namelist()} == {"pdf", "csv", "txt"}
+    manifest = z.read("manifest.txt").decode()
+    assert all(n in manifest for n in z.namelist() if n != "manifest.txt") and "SECRET-1" not in manifest
     with pytest.raises(casefile.CaseError):
         casefile.load("../../etc/passwd")
 

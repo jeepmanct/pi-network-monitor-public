@@ -30,13 +30,18 @@ from datetime import datetime, timezone
 import requests
 
 import config
+import netsetup
 import events as events_mod
+import gateway_check
 import outage_charts
 import outage_diag
 import outage_insights
 import weather
 from network_id import get_network_id
 
+SHORT_MIN_SECONDS = 5            # a drop this long that has no outage entry is listed as a "short drop"
+SHORT_SINCE = config.get("SHORT_DROPS_SINCE", "2026-12-08")         # drops recorded before this local day are not listed
+PAST_GATEWAY = ("isp", "beyond", "upstream")                        # blipmon's "where" values that mean the gateway kept answering
 EPISODE_GAP = 30 * 60            # outages closer together than this belong to one unstable period
 PRE_WINDOW = 10 * 60             # quality is compared over the 10 minutes before an outage
 EVENT_BEFORE, EVENT_AFTER = 15 * 60, 5 * 60
@@ -135,6 +140,69 @@ def _metrics(days, outages, net_id, now):
     data = {k: _series(m, agg, a, b, bucket, net_id) for k, (m, agg) in spec.items()}
     data["_bucket"] = bucket
     return data
+
+
+def _short_floor():
+    """The time from which short drops can be listed. The outage log keeps only its newest entries, so once it is full a drop
+    older than the oldest one cannot be told apart from part of a forgotten outage and is left out."""
+    try:
+        floor = datetime.strptime(SHORT_SINCE, "%Y-%m-%d").timestamp()
+    except ValueError:
+        floor = 0
+    log = outage_diag.load_log()
+    if len(log) >= outage_diag.LOG_MAX:
+        try:
+            floor = max(floor, _ts(log[0]["start"]))
+        except (KeyError, ValueError):
+            pass
+    return floor
+
+
+def _outage_spans(now):
+    """(from, to) of every logged outage at any location, plus the one in progress. Each starts one check interval early,
+    the same reach outage_diag.offline() gives an outage when it adds up its drops."""
+    spans = []
+    for e in outage_diag.load_log():
+        try:
+            spans.append((_ts(e["start"]) - outage_diag.CHECK_EVERY_S, _ts(e["end"])))
+        except (KeyError, ValueError):
+            continue
+    cur = outage_diag.current_outage()
+    if cur:
+        spans.append((cur["since"] - outage_diag.CHECK_EVERY_S, now))
+    return spans
+
+
+def _where_text(where, t):
+    """(short label, one sentence) for where a drop broke, naming the gateway as router or modem for that time."""
+    gw = gateway_check.blip_wording("your router", t).removeprefix("your ")
+    sentence = {"isp": f"Your provider's first hop stopped answering too, while your {gw} kept answering.",
+                "beyond": f"Your {gw} and your provider's first hop kept answering; the loss was further upstream.",
+                "upstream": f"Your {gw} kept answering; your provider's first hop could not be measured."}[where]
+    return f"past the {gw}", sentence
+
+
+def short_drops(blips, since, now):
+    """Drops of SHORT_MIN_SECONDS or more, seen past the gateway, that no logged outage covers (newest first). They are
+    a list of their own: nothing here is part of any outage count or total. "confirmed" or "felt" False (a second destination
+    did not agree, or a real connection kept working) excludes a drop; absent or None means that was not tested."""
+    since = max(since, _short_floor())
+    spans = _outage_spans(now)
+    out = []
+    for b in blips:
+        t, seconds, where = b.get("t"), b.get("seconds", 0), b.get("where")
+        if (b.get("target") != "internet" or where not in PAST_GATEWAY or seconds < SHORT_MIN_SECONDS
+                or b.get("confirmed") is False or b.get("felt") is False or t + seconds < since or t > now):
+            continue
+        if any(t < end and t + seconds > start for start, end in spans):
+            continue
+        label, text = _where_text(where, t)
+        if b.get("confirmed"):
+            text += " A second destination confirmed it."
+        text += " A real connection failed too." if b.get("felt") else " Whether a real connection failed was not tested."
+        out.append({"start": _iso(t), "start_ts": t, "date": _day(t), "seconds": seconds,
+                    "estimated": bool(b.get("seconds_estimated")), "where": where, "where_label": label, "detail": text})
+    return sorted(out, key=lambda d: -d["start_ts"])
 
 
 def _evidence(o, m, all_events, day_blips):
@@ -277,7 +345,10 @@ def build(days=7, net_id=None, now=None, hours=None):
               "quiet_days": max(monitored_days - len(day_list), 0)}
     if hours:
         result.update(hours=hours, quiet_days=0)
-    result["causes"] = analyze(outages, day_list, eps)
+    words = netsetup.words(net_id, now, now - window * 86400)
+    if words.setup:
+        result["setup"] = words.setup
+    result["causes"] = analyze(outages, day_list, eps, words)
     result["path_findings"] = path_findings(window, net_id, now)
     result["troubleshoot"] = outage_insights.collect(result, outages, net_id, now, data_since)
     try:
@@ -286,6 +357,12 @@ def build(days=7, net_id=None, now=None, hours=None):
         import logging
         logging.exception("outage charts failed")
         result["charts"] = []
+    try:
+        found = short_drops(blips, now - window * 86400, now)
+        result["short_drops"] = {"count": len(found), "total_seconds": sum(d["seconds"] for d in found), "drops": found}
+    except Exception:                                  # an extra list: never break the page
+        import logging
+        logging.exception("short drops failed")
     return result
 
 
@@ -294,7 +371,7 @@ def _confidence(score):
     return "high" if score >= 0.75 else "medium" if score >= 0.4 else "low"
 
 
-def analyze(outages, day_list, episodes):
+def analyze(outages, day_list, episodes, w=netsetup.UNSET):
     """Patterns across the outages -> ranked, plain-English probable causes. Association, never proof."""
     n = len(outages)
     if n < 3:
@@ -310,12 +387,12 @@ def analyze(outages, day_list, episodes):
 
     # 1. provider line / modem vs. local equipment
     if share("provider") >= 0.4:
-        why = [f"{causes['provider']} of {n} outages ({share('provider'):.0%}) happened with your modem still answering but nothing beyond it - the break is between your modem and the wider internet (the cable/fibre line, or the provider)."]
+        why = [f"{causes['provider']} of {n} outages ({share('provider'):.0%}) happened with your {w.hop1} still answering but nothing beyond it - the break is between your {w.hop1} and the wider internet ({'the modem, ' if w.setup == 'router' else ''}the cable/fibre line, or the provider)."]
         if local_clean:
             why.append("The NetMonitor Tool's own cable and power were clean during these, so this is not the NetMonitor Tool's equipment.")
         score = share("provider") * (1.0 if local_clean else 0.7)
         out.append({"id": "provider", "title": "Provider's line or the modem", "confidence": _confidence(score), "score": score, "why": why,
-                    "try": ["Power-cycle the modem (not just the router) and note whether outages stop for a day or more.",
+                    "try": ["Power-cycle the modem" + ("" if w.at_modem else " (not just the router)") + " and note whether outages stop for a day or more.",
                             "Open your modem's status page: check downstream/upstream power and signal-to-noise, and the uncorrected-error counts.",
                             "Check the coax/fibre connectors at the modem and wall for looseness, kinks or corrosion.",
                             "Use the Incidents page to log a ticket and attach the case file - this is the evidence a provider technician needs."]})
@@ -323,14 +400,16 @@ def analyze(outages, day_list, episodes):
     if local >= 0.2 or (local_known and local_hits / local_known >= 0.2):
         why = []
         if local >= 0.2:
-            why.append(f"{causes.get('router', 0) + causes.get('no_link', 0)} outage(s) were diagnosed as your router or the Pi's own link failing.")
+            why.append(f"{causes.get('router', 0) + causes.get('no_link', 0)} outage(s) were diagnosed as your {w.gw} or the Pi's own link failing.")
         if local_known and local_hits:
             why.append(f"{local_hits} outage(s) coincided with the Pi's Ethernet link changing, under-voltage or throttling.")
         score = max(local, local_hits / local_known if local_known else 0)
-        out.append({"id": "local", "title": "Your own equipment (router, cable or power)", "confidence": _confidence(score), "score": score, "why": why,
-                    "try": ["Replace the Ethernet cable between the Pi and the router; try a different router port.",
+        title = "The modem, the Pi's cable or its power" if w.at_modem else "Your own equipment (router, cable or power)"
+        out.append({"id": "local", "title": title, "confidence": _confidence(score), "score": score, "why": why,
+                    "try": [f"Replace the Ethernet cable between the Pi and the {w.gw}; try a different {w.gw} port.",
                             "Use the official Pi power supply; under-voltage can make the network chip misbehave.",
-                            "Check the router for overheating or a pending restart/firmware schedule."]})
+                            "Check the modem's lights and temperature and any pending restart; if your provider supplied it, ask them to test or replace it."
+                            if w.at_modem else "Check the router for overheating or a pending restart/firmware schedule."]})
 
     # 2. one target only
     if share("route") >= 0.3:
@@ -367,7 +446,7 @@ def analyze(outages, day_list, episodes):
         if med >= 3 and mad / med < 0.2:
             out.append({"id": "periodic", "title": "Something happening on a timer", "confidence": "medium", "score": 0.6,
                         "why": [f"Outages recur about every {med:.0f} minutes, much more regularly than chance would give."],
-                        "try": ["Look for a scheduled task: router/modem auto-reboot or firmware check, DHCP lease renewal, a backup or sync job, a cron job on any device."]})
+                        "try": [f"Look for a scheduled task: {'modem' if w.at_modem else 'router/modem'} auto-reboot or firmware check, DHCP lease renewal, a backup or sync job, a cron job on any device."]})
 
     # 5. time of day
     hours = Counter(datetime.fromtimestamp(o["_start"]).hour for o in outages)
@@ -439,7 +518,8 @@ def digest(summary):
                             "own_equipment_fault": i["flags"].get("own_equipment_fault"),
                             "short_drops_before": i["flags"].get("short_drops_before"), "temp_f": i["temp_f"]})
     outages = outages[:150]
-    return {"days_covered": summary["days"], "total_outages": summary["count"], "total_down_seconds": summary["total_seconds"],
+    layout = netsetup.describe(netsetup.for_setup(summary.get("setup")))
+    return {**({"network_layout": layout} if layout else {}), "days_covered": summary["days"], "total_outages": summary["count"], "total_down_seconds": summary["total_seconds"],
             "quiet_days": summary["quiet_days"],
             "per_day": [{"date": d["date"], "count": d["count"], "down_seconds": d["total_seconds"], "longest_seconds": d["longest_seconds"],
                          "diagnoses": d["causes"]} for d in summary["day_list"]],
@@ -462,6 +542,14 @@ Write a short report with these sections, in plain English, no jargon without ex
 4. What to tell the provider - 2-3 factual sentences they could read to support.
 
 Be honest about uncertainty: this is correlation from limited data, not proof. Do not invent measurements that are not in the data. If the data is too thin for a conclusion, say so."""
+
+
+def prompt(d):
+    """PROMPT, plus how this network is wired when that is known."""
+    layout = d.get("network_layout")
+    if not layout:
+        return PROMPT
+    return PROMPT + "\n\n" + layout + ' Where the text above says "router" or "modem" for the monitor\'s gateway, use the names given in this layout.'
 
 
 def _cache():
@@ -490,7 +578,7 @@ def ask_ai(summary, refresh=False):
     model = config.get("AI_MODEL", "claude-sonnet-5-5")
     try:
         r = requests.post(AI_URL, timeout=90, headers={"x-api-key": key_api, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-                          json={"model": model, "max_tokens": 8000, "system": PROMPT,
+                          json={"model": model, "max_tokens": 8000, "system": prompt(d),
                                 "messages": [{"role": "user", "content": "Outage data (JSON):\n" + json.dumps(d, indent=1)}]})
     except requests.RequestException as e:
         raise AIError(f"Could not reach the AI service ({type(e).__name__}).")

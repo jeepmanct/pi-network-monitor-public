@@ -12,11 +12,13 @@ import threading
 import time
 
 import config
+import gateway_check
 import link_health
 import netsettings
 import path_monitor
 import pingutil
 import service_check
+import netsetup
 from network_id import get_network_id
 
 _JOB = {"lock": threading.Lock(), "current": None}
@@ -55,7 +57,7 @@ def step_link(ctx):
 
 def step_router(ctx):
     gw = ctx["gateway"]
-    return _ping_step(gw, "Your router") if gw else {"ok": False, "summary": "No default gateway found: the Pi has no route out.", "data": {}}
+    return _ping_step(gw, f"Your {netsetup.words().gw}") if gw else {"ok": False, "summary": "No default gateway found: the Pi has no route out.", "data": {}}
 
 
 def step_provider(ctx):
@@ -74,20 +76,26 @@ def step_internet(ctx):
 
 
 def step_route(ctx):
-    summary = path_monitor.summarise(path_monitor.trace(config.PING_TARGET))
+    hops, gw_ping = path_monitor.trace_checked(ctx.get("gateway"), config.PING_TARGET)
+    summary = path_monitor.summarise(hops)
     culprit, reached, final = path_monitor.find_culprit(summary, config.PING_TARGET)
+    snap = gateway_check.review({"time": time.time(), "target": config.PING_TARGET, "hops": summary, "culprit": culprit,
+                                 "gateway": ctx.get("gateway"), "gateway_ping": gw_ping, "network_id": get_network_id()})
+    culprit, cleared = snap["culprit"], snap.get("gateway_cleared")
     ctx["route"] = {"culprit": culprit, "reached": reached}
-    if culprit:
+    if cleared and not (culprit and culprit.get("ip")):
+        txt = "Route: there is loss, but where it starts could not be pinned down (direct pings to hop 1 show none)."
+    elif culprit:
         txt = f"Route: loss starts at hop {culprit['ttl']} ({culprit['ip']}) and continues to the destination ({culprit['loss']:.0f}%)."
     elif reached:
         txt = f"Route: {len(summary)} hops, the destination was reached with no end-to-end loss."
     else:
         txt = "Route: the destination was not reached."
-    return {"ok": culprit is None and reached, "summary": txt, "data": {"hops": [{k: h[k] for k in ("ttl", "ip", "loss", "avg")} for h in summary]}}
+    return {"ok": culprit is None and reached and not cleared, "summary": txt, "data": {"hops": [{k: h[k] for k in ("ttl", "ip", "loss", "avg")} for h in summary]}}
 
 
 def step_dns(ctx):
-    names = [("your router", ctx["gateway"]), ("1.1.1.1", "1.1.1.1"), ("8.8.8.8", "8.8.8.8")]
+    names = [(f"your {netsetup.words().gw}", ctx["gateway"]), ("1.1.1.1", "1.1.1.1"), ("8.8.8.8", "8.8.8.8")]
     res = {}
     for label, ip in names:
         if not ip:
@@ -138,15 +146,17 @@ RUNNERS = {"link": step_link, "router": step_router, "provider": step_provider, 
 def verdict(steps):
     """Plain-language conclusion from the step results (a dict key -> result)."""
     g = lambda k: (steps.get(k) or {})
+    w = netsetup.words()
     lines = []
     if g("link") and not g("link").get("ok", True):
         lines.append("Fix this first: the Pi's own cable or power shows a problem, so measurements from here may be unreliable.")
     if g("router") and not g("router").get("ok", True):
-        lines.append("The problem is between the Pi and your router (loss or no answer from the router). Check the cable, the switch and the router itself before calling the provider.")
+        check = "Check the cable and the modem port, and restart the modem" if w.at_modem else "Check the cable, the switch and the router itself"
+        lines.append(f"The problem is between the Pi and your {w.gw} (loss or no answer from the {w.gw}). {check} before calling the provider.")
     elif g("provider") and not g("provider").get("ok", True):
-        lines.append("Your router is fine, but packets are being lost at your provider's first hop. That is the provider's equipment or line.")
+        lines.append(f"Your {w.gw} is fine, but packets are being lost at your provider's first hop. That is the provider's equipment or line.")
     elif g("internet") and not g("internet").get("ok", True):
-        lines.append("Your router and your provider's first hop are fine, but packets to the internet are being lost further upstream.")
+        lines.append(f"Your {w.gw} and your provider's first hop are fine, but packets to the internet are being lost further upstream.")
     elif g("route") and (g("route").get("data") or {}).get("hops") and not g("route").get("ok", True):
         lines.append("The route trace found loss continuing to the destination. See the hop named in the route result.")
     if g("speed") and not g("speed").get("ok", True):
@@ -166,7 +176,7 @@ def script(steps, v):
     for key in ("router", "provider", "internet", "route", "speed"):
         r = steps.get(key)
         if r and r.get("summary"):
-            out.append("- " + r["summary"].replace("Your router", "My router").replace("Your provider's first hop", "Your first hop on my line"))
+            out.append("- " + r["summary"].replace(f"Your {netsetup.words().gw}", f"My {netsetup.words().gw}").replace("Your provider's first hop", "Your first hop on my line"))
     out.append("My conclusion: " + v[0])
     return out
 
@@ -178,7 +188,7 @@ def start():
         if cur and not cur["done"]:
             raise RuntimeError("a diagnostic is already running")
         job = {"id": secrets.token_hex(4), "started": time.time(), "done": False, "finished": None, "network_id": get_network_id(),
-               "steps": [{"key": k, "label": label, "status": "pending"} for k, label in STEPS], "verdict": [], "script": []}
+               "steps": [{"key": k, "label": f"Pinging your {netsetup.words().gw}" if k == "router" else label, "status": "pending"} for k, label in STEPS], "verdict": [], "script": []}
         _JOB["current"] = job
     threading.Thread(target=_run, args=(job,), daemon=True).start()
     return job["id"]

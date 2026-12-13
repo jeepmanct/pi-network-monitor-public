@@ -37,9 +37,12 @@ cp -p "$HOME"/.config/systemd/user/*.timer "$WORK/config/systemd-user/" 2>/dev/n
 # copied too (otherwise they exist nowhere but this SD card). Restore: copy back from data/ in the tarball by hand.
 mkdir -p "$WORK/data"
 for f in outage_log.json events.json blips.json alert_history.json alert_settings.json incidents.json network_settings.json \
-         report_ledger.json abuse_sent.json abuse_reports.json multispeed.json ports.json; do
+         report_ledger.json abuse_sent.json abuse_reports.json multispeed.json ports.json \
+         drop_probes.json hop_log.json watched_points.json path_log.json; do
   [ -f "$APP_DIR/data/$f" ] && cp -p "$APP_DIR/data/$f" "$WORK/data/"
 done
+# monthly archives of old drop, burst and hop records (src/archive.py)
+[ -d "$APP_DIR/data/archive" ] && cp -rp "$APP_DIR/data/archive" "$WORK/data/"
 
 if [ "${BACKUP_KIND:-}" = update ]; then PREFIX=netmon-update- KEEP="$BACKUP_KEEP_UPDATE"; else PREFIX=netmon- KEEP="$BACKUP_KEEP"; fi
 OUT="$BACKUP_DIR/$PREFIX$STAMP.tar.gz"

@@ -11,6 +11,7 @@ import evidence
 import hop_loss
 import insights
 import web_check
+import netsetup
 from network_id import influx_scope, same_location_ids
 from spans import within
 
@@ -23,12 +24,20 @@ LINK_NOTE = ("A link change means the Ethernet connection between the monitor an
              "came back. A modem restarting would do that, but so would a cable being moved: the data cannot tell which.")
 
 
-def method_text():
+def method_text(w=netsetup.UNSET):
     second = config.get("PING_TARGET_2", "1.1.1.1")
-    return (f"No single server decides a result. Outages are detected by pinging {config.PING_TARGET}; while one is in progress the router and "
-            f"several public addresses are pinged too. A short drop counts only when {second} lost packets at the same moment. A burst taken "
-            f"as a drop begins pings {', '.join(hop_loss.destinations())}, makes TCP connections to {', '.join(web_check.TCP_TARGETS)} and "
-            f"requests web pages from {', '.join(h for h, _ in web_check.HTTPS_TARGETS)}.")
+    traffic = (config.get("TRAFFIC_PROBES", "on") or "").strip().lower() != "off"
+    return (f"No single server decides a result. Outages are detected by pinging {config.PING_TARGET} and {second} every minute; while one is "
+            f"in progress the {w.gw} and several public addresses are pinged too. Once a second the monitor pings the {w.gw}, the provider's "
+            f"router nearest to it that answers pings, a router deeper in the provider's network, the provider's own DNS server, "
+            f"{config.PING_TARGET} and {second}"
+            + (f", and opens an ordinary TCP connection to {config.PING_TARGET} port 443 and makes an ordinary DNS lookup at {second}" if traffic else "")
+            + f". A short drop is two or more pings in a row to {config.PING_TARGET} without a reply within one second, and counts only when "
+            f"{second} also lost packets for at least half of it. Every 5 minutes the {w.gw}, the provider's first routers and the servers "
+            f"{', '.join(hop_loss.destinations())} are pinged 20 times each at the same moment, and every 10 minutes the route is traced with "
+            f"10 probes per hop. A burst taken as a drop begins pings the same addresses 8 times in 2 seconds, makes TCP connections to "
+            f"{', '.join(web_check.TCP_TARGETS)} and requests web pages from {', '.join(h for h, _ in web_check.HTTPS_TARGETS)}. "
+            f"Packet headers from the minutes around each drop are captured and kept.")
 
 
 def per_server(probes):

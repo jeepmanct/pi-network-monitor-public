@@ -55,6 +55,12 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
     '/report/timeseries': {points: [{time: iso(now - 600), value: 3}, {time: iso(now - 300), value: 4}]},
     '/settings/intervals': {ping: {label: 'Ping Check', seconds: 60, min_seconds: 10}},
     '/mail/settings': {smtp_host: 'smtp.example.com', smtp_port: 587, to_address: 'someone@example.com'},
+    '/outage-summary': {days: 7, generated: iso(now), count: 1, total_seconds: 60, longest_seconds: 60, quiet_days: 6, episodes: [], causes: [], charts: [], troubleshoot: {}, ai: {},
+        day_list: [{date: '2026-12-10', count: 1, total_seconds: 60, longest_seconds: 60, causes: {provider: 1}, by_hour: [1],
+                    outages: [{start: '2026-12-10T15:00:00Z', start_ts: 1796914800, seconds: 60, cause: 'provider', cause_label: 'Provider connection', evidence: [], flags: {}}]}],
+        short_drops: {count: 2, total_seconds: 21, drops: [
+          {start: '2026-12-11T14:22:05Z', start_ts: 1796998925, date: '2026-12-11', seconds: 9, estimated: false, where_label: 'past the modem', detail: '<img src=q>'},
+          {start: '2026-12-10T16:00:00Z', start_ts: 1796918400, date: '2026-12-10', seconds: 12, estimated: true, where_label: 'past the modem', detail: 'x'}]}},
     '/outage-summary/shares': {public: false, base_url: 'https://pi.example.ts.net', port: 10000, links: [{id: 'a1', name: 'Example Person', token: 't', created: now - 86400, expires: 0, max_days: 30, sections: [], visits: 2, week: 1, last: now - 60, idle_days: 0}],
                                access: {recent: [], failed_24h: 0, failed_ips: []}, expiry_choices: [0, 30], day_choices: [7, 30], sections: []},
     '/insights/outage-patterns': {days: [{date: '2026-11-26', outages: Array(24).fill(0).map(function (v, i) { return i === 11 ? 6 : 0; }), total: 6, downtime_s: 300, complete: true, sun_kwh: 2.5, temp_f: 48}]},
@@ -62,7 +68,7 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
                         sun_temp: {temps: ['Under 40°F'], hours: 20, rows: [{sun: 'Strong', cells: [{hours: 20, outages: 30, per_hour: 1.5, thin: false}]}]},
                         daily: [{date: '2026-11-26', temp_f: Array(24).fill(41.5), sun_wm2: Array(24).fill(210), outages: Array(24).fill(0).map(function (v, i) { return i === 14 ? 3 : 0; })}]},
     '/graphs/data': {from: now - 3600, to: now, outages: [[now - 600, now - 500]], tiles: [{group: 'Now', label: 'Latency', value: '250 ms', state: 'bad', note: '2 min 0 s ago'}], panels: [
-      {id: 'status', section: 'Connection quality', kind: 'state', how: 'worst result', note: '', title: 'Connectivity status', unit: '', step: 300, t: [now - 3600, now - 1800], series: [{name: 'Internet (ping)', v: [1, 0]}]},
+      {id: 'status', section: 'Connection quality', kind: 'state', how: 'worst result', note: '', title: 'Connectivity status', unit: '', step: 300, t: [now - 3600, now - 1800], series: [{name: 'Internet (ping)', v: [1, 0]}, {name: 'Router (ping)', v: [null, 1], bridged: [0]}]},
       {id: 'speed', section: 'Speed and bandwidth', kind: 'bars', how: 'averages', note: 'A note', title: 'Speedtest throughput', unit: 'Mbps', step: 1800, t: [now - 3600, now - 1800], series: [{name: 'Download', v: [300, null]}, {name: 'Upload', v: [20, 21]}]},
       {id: 'loss', section: 'Speed and bandwidth', kind: 'line', how: 'averages', note: '', title: 'Packet loss', unit: '%', step: 300, t: [], series: [{name: 'Loss', v: []}]}]},
     '/selfimprove/status': {enabled: true, kill_switch: false, halted: null, auto_deploy_allowed: false, auto_deploy_problem: 'the gate changed', deploys_today: 0, deploys_max: 2,
@@ -167,6 +173,15 @@ def test_sharing_and_report_pages_hold_what_moved_to_them(site):
     dom, err = load(site, "report.html")
     assert not js_errors(err), "\n".join(js_errors(err))
     assert 'id="evidenceBtn"' in dom and "Email me the last 24 hours" in dom and "20 min of downtime" in dom
+
+
+def test_outage_list_labels_short_drops_and_keeps_them_out_of_the_outage_count(site):
+    dom, err = load(site, "outage_summary.html")
+    assert not js_errors(err), "\n".join(js_errors(err))
+    body = dom.split('id="out"')[1].split("<script>")[0]
+    assert body.count(">Short drop</span>") == 2 and "past the modem" in body and "about 12 sec" in body
+    assert "<b>1</b> outage ·" in body and "plus <b>1</b> short drop<" in body and "No outages · plus <b>1</b> short drop<" in body
+    assert "<img src=q>" not in body
 
 
 def test_outside_logins_page_shows_the_email_before_any_send_and_escapes_everything(site, tmp_path):

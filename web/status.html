@@ -51,7 +51,7 @@ async function refresh() {
     if (st.up === false) {
       head.textContent = 'The internet is down';
       sub.textContent = st.down_since ? `Since ${new Date(st.down_since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} (${dur((Date.now() - new Date(st.down_since)) / 1000)}).` : '';
-      if (st.diagnosis) sub.textContent += (st.diagnosis.cause === 'provider' ? ' It looks like a problem with the provider, not your equipment.' : st.diagnosis.cause === 'router' ? ' The router may be off or restarting.' : '');
+      if (st.diagnosis) sub.textContent += (st.diagnosis.cause === 'provider' ? ' It looks like a problem with the provider, not your equipment.' : st.diagnosis.cause === 'router' ? ` The ${window.netWord ? netWord('gw', 'router') : 'router'} may be off or restarting.` : '');
     } else if (st.up === true) { head.textContent = 'The internet is working'; sub.textContent = ''; }
     else { head.textContent = 'No information yet'; sub.textContent = ''; }
     const last = (out.outages || [])[0];

@@ -28,6 +28,7 @@ from contextlib import contextmanager
 
 import config
 import outage_charts
+import netsetup
 
 FILE = config.state_file("shares.json")
 VISITS_FILE = config.state_file("share_visits.json")
@@ -349,6 +350,8 @@ def sanitize(summary, ai=None, link=None):
     if "pack" in allow and ts.get("provider_pack") and not isinstance(ts["provider_pack"], dict):
         t["provider_pack"] = ts["provider_pack"]
     out["troubleshoot"] = t
+    if summary.get("setup") in netsetup.SETUPS + ("mixed",):
+        out["setup"] = summary["setup"]
     if summary.get("hours"):
         out["hours"] = summary["hours"]
     out["charts"] = outage_charts.with_svg(summary.get("charts")) if "charts" in allow else []

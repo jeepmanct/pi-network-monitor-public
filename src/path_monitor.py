@@ -8,6 +8,8 @@ Loss at a single hop that disappears further along is just a router that
 rate-limits its replies, and is ignored. Loss is only blamed on a hop when it
 continues to the destination.
 
+The gateway (hop 1) is blamed only if direct pings to it lost packets too (see gateway_check.py).
+
 Metrics: path_hop_ms{hop}, path_hop_loss_percent{hop}, path_final_loss_percent,
 path_loss_hop (0 = none), path_reached.   Snapshot: data/path_snapshot.json
 Events: route_change (the first hops of the route changed, confirmed twice).
@@ -22,17 +24,22 @@ import subprocess
 import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
 import config
 import events
+import gateway_check
+import netsetup
+import pingutil
 from network_id import get_network_id
 
 influx_url = config.INFLUX_WRITE_URL
 SNAPSHOT = config.DATA_DIR / "path_snapshot.json"
 STATE = config.state_file("path_monitor.json")
 PROBES = 10
+GATEWAY_PINGS = 50             # direct pings to the gateway while the route is traced (about 10 s)
 LOSS_THRESHOLD = 30.0          # percent of probes lost at a hop (and beyond) before it is blamed
 SIGNATURE_HOPS = 4
 IP_RE = re.compile(r"^\d+\.\d+\.\d+\.\d+$")
@@ -103,8 +110,9 @@ def find_culprit(summary, target, threshold=LOSS_THRESHOLD):
     return culprit, True, final["loss"]
 
 
-def classify(ip, ttl, gateway):
-    """Who owns this hop: used for plain-language explanations."""
+def classify(ip, ttl, gateway, modem=False, name=None):
+    """Who owns this hop: used for plain-language explanations. `modem`: the gateway is the provider-facing modem.
+    `name`: what to call the gateway (see netsetup.py)."""
     if ip is None:
         return "unknown"
     try:
@@ -112,11 +120,11 @@ def classify(ip, ttl, gateway):
     except ValueError:
         return "unknown"
     if ip == gateway or (ttl == 1 and a.is_private):
-        return "your router"
+        return "your " + (name or ("modem" if modem else "router"))
     if a in CGNAT:
         return "your provider (carrier-grade NAT)"
     if a.is_private:
-        return "your network or provider's internal network"
+        return "your provider's internal network" if modem else "your network or provider's internal network"
     return "your provider or upstream network" if ttl <= 6 else "the wider internet"
 
 
@@ -184,6 +192,20 @@ def gateway_ip():
         return None
 
 
+def trace_checked(gateway, target=None):
+    """trace(), with direct pings to the gateway running at the same time. Returns (hops, ping result or None)."""
+    def ping():
+        try:
+            return pingutil.run_ping(gateway, count=GATEWAY_PINGS, interval=0.2)
+        except Exception as e:
+            logging.warning("gateway ping failed: %s", e)
+            return None
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(ping) if gateway else None
+        hops = trace(target)
+        return hops, future.result() if future else None
+
+
 def culprit_text():
     """Sentence for alerts: where loss starts. Reads the latest snapshot."""
     try:
@@ -191,33 +213,80 @@ def culprit_text():
             snap = json.load(f)
     except (OSError, ValueError):
         return ""
+    if snap.get("network_id") not in (None, get_network_id()):
+        return ""
+    snap = gateway_check.review(snap)
     c = snap.get("culprit")
-    if not c or snap.get("network_id") not in (None, get_network_id()):
+    if snap.get("gateway_cleared") and not (c and c.get("ip")):
+        return "Where the loss begins could not be pinned down: direct pings to hop 1 show it losing nothing."
+    if not c:
         return ""
     name = f" {c['name']}" if c.get("name") else ""
-    return (f"Loss begins at hop {c['ttl']} ({c['ip']}{name}), {c['label']}: about {c['loss']:.0f}% of probes are lost there and at every hop after it.")
+    cleared = " Hop 1 is not blamed: direct pings to it show no loss." if snap.get("gateway_cleared") else ""
+    return (f"Loss begins at hop {c['ttl']} ({c['ip']}{name}), {c['label']}: about {c['loss']:.0f}% of probes are lost there and at every hop after it."
+            + cleared)
+
+
+HISTORY_MAX = 4500              # about a month of route scans at one per 10 minutes; older ones go to data/archive/
+
+
+def save_history(snap):
+    """Keep each route scan (hop, address, loss, delay, name) in data/path_log.json, so reports can show the route over time."""
+    import archive
+    path = config.DATA_DIR / "path_log.json"
+    entry = {"t": snap["time"], "network_id": snap["network_id"], "target": snap["target"], "reached": snap["reached"],
+             "hops": [{k: h.get(k) for k in ("ttl", "ip", "ips", "loss", "avg", "name") if h.get(k) not in (None, "", [])} for h in snap["hops"]]}
+    try:
+        log = archive.read_log(path)
+        log.append(entry)
+        archive.spill("path_log", log[:-HISTORY_MAX])
+        tmp = f"{path}.tmp"
+        with open(tmp, "w") as f:
+            json.dump(log[-HISTORY_MAX:], f)
+        os.replace(tmp, path)
+    except OSError as e:
+        logging.error("could not save route history: %s", e)
+
+
+def load_history(net_ids=None, since=0, until=None):
+    """Route scans kept by save_history, with archived ones for an earlier start."""
+    import archive
+    from network_id import as_ids
+    try:
+        with open(config.DATA_DIR / "path_log.json") as f:
+            log = json.load(f)
+    except (OSError, ValueError):
+        log = []
+    log = archive.with_archive("path_log", log, since)
+    ids = None if net_ids is None else set(as_ids(net_ids))
+    return [r for r in log if r["t"] >= since and (until is None or r["t"] <= until) and (ids is None or r.get("network_id") in ids)]
 
 
 def main():
     config.setup_logging("path_monitor")
     target = config.PING_TARGET
-    summary = summarise(trace(target))
     gw = gateway_ip()
+    hops, gw_ping = trace_checked(gw, target)
+    summary = summarise(hops)
     culprit, reached, final_loss = find_culprit(summary, target)
     names = reverse_dns([h["ip"] for h in summary])
+    words = netsetup.words()
     for h in summary:
         h["name"] = names.get(h["ip"], "")
-        h["label"] = classify(h["ip"], h["ttl"], gw)
+        h["label"] = classify(h["ip"], h["ttl"], gw, words.at_modem, words.gw if words.setup else None)
     if culprit:
         culprit = next(h for h in summary if h["ttl"] == culprit["ttl"])
     cgnat = any(h["ip"] and ipaddress.ip_address(h["ip"]) in CGNAT for h in summary[1:4])
     nid = get_network_id()
     snap = {"network_id": nid, "time": time.time(), "target": target, "reached": reached, "final_loss": final_loss, "hops": summary,
-            "culprit": culprit, "cgnat_suspected": cgnat}
+            "culprit": culprit, "cgnat_suspected": cgnat, "gateway": gw, "gateway_ping": gw_ping}
+    snap = gateway_check.review(snap)
+    culprit = snap["culprit"]
     tmp = f"{SNAPSHOT}.tmp"
     with open(tmp, "w") as f:
         json.dump(snap, f)
     os.replace(tmp, SNAPSHOT)
+    save_history(snap)
 
     base = f"host={config.HOSTNAME},network_id={nid}"
     lines = [f"path_reached,{base} value={1 if reached else 0}", f"path_loss_hop,{base} value={culprit['ttl'] if culprit else 0}"]

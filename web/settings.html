@@ -93,6 +93,21 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
 <div class="wrap">
   <h1>Settings</h1><div class="subtitle">How the monitor looks and behaves, and the controls for the Pi it runs on.</div>
 
+  <section class="card" id="setup">
+    <h2>Your network setup</h2>
+    <div class="section-caption">How this Pi is connected on the network it is on now. It decides what pages, alerts, reports and AI wording call the device the Pi's cable goes into. Each location remembers its own (also on the <a href="locations.html">Locations</a> page).</div>
+    <div class="form-row">
+      <label>Setup <select id="setupSelect">
+        <option value="">Not chosen</option>
+        <option value="router">Modem &gt; router &gt; Pi</option>
+        <option value="modem">Modem &gt; Pi, with my router on another modem port</option>
+        <option value="combined">Combined modem/router &gt; Pi</option>
+      </select></label>
+    </div>
+    <div class="mail-actions"><button type="button" class="primary" id="saveSetup" disabled>Save</button></div>
+    <div id="setupStatus" class="mail-status"></div>
+  </section>
+
   <section class="card" id="appearance">
     <h2>Appearance</h2>
     <div class="section-caption">Saved in this browser only.</div>
@@ -168,7 +183,7 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
   <section class="card" id="pi">
     <h2>This Pi</h2>
     <div class="buttons">
-      <button type="button" id="cycleItem" style="display:none"><span data-i="plug"></span> Power-cycle router</button>
+      <button type="button" id="cycleItem" style="display:none"><span data-i="plug"></span> Power-cycle <span data-term="gw">router</span></button>
       <button type="button" data-do="restart/all" data-ask="Restart all monitor services? The monitor will be unavailable for a few seconds."><span data-i="refresh"></span> Restart monitor services</button>
       <button type="button" class="danger" data-do="reboot" data-ask="Are you sure you want to reboot the Pi?"><span data-i="refresh"></span> Reboot Pi</button>
       <button type="button" class="danger" data-do="shutdown" data-ask="Are you sure you want to shut down the Pi?"><span data-i="power"></span> Shut down Pi</button>
@@ -438,6 +453,23 @@ $('loadIntervals').addEventListener('click', loadIntervals);
       }
     }
 
+// ---- Network setup (the names need no sign-in to read; saving does)
+let setupNetwork = null;
+fetch(`${API}/network/setup`).then(r => r.ok ? r.json() : null).then(d => {
+  if (!d || d.network_id === 'unknown') return;
+  setupNetwork = d.network_id; $('setupSelect').value = d.chosen; $('saveSetup').disabled = false;
+}).catch(() => {});
+$('saveSetup').addEventListener('click', async () => {
+  const say = (text, kind) => { $('setupStatus').textContent = text; $('setupStatus').className = 'mail-status ' + kind; };
+  try {
+    const r = await authedFetch(`${API}/networks/${setupNetwork}/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ setup: $('setupSelect').value }) });
+    if (!r) return say('Cancelled.', 'error');
+    const j = await r.json();
+    if (!r.ok) return say(j.output || `HTTP ${r.status}`, 'error');
+    location.reload();
+  } catch (e) { say(String(e), 'error'); }
+});
+
 // ---- Pi controls
 function showOutput(text) { const p = $('piOut'); p.hidden = false; p.textContent = text; }
 async function piAction(path, options, btn) {
@@ -450,12 +482,12 @@ async function piAction(path, options, btn) {
   } catch (e) { showOutput(String(e)); }
   btn.disabled = false; btn.innerHTML = label;
 }
-document.querySelectorAll('[data-do]').forEach(b => b.addEventListener('click', () => { if (confirm(b.dataset.ask)) piAction(b.dataset.do, {}, b); }));
+document.querySelectorAll('[data-do]').forEach(b => b.addEventListener('click', () => { if (confirm(b.dataset.ask)) piAction(b.dataset.do, { method: 'POST' }, b); }));
 $('cycleItem').addEventListener('click', e => {
-  if (confirm('Cut power to the router for a few seconds and switch it back on? The internet will be down for a couple of minutes.'))
+  if (confirm(`Cut power to the ${netWord('gw', 'router')} for a few seconds and switch it back on? The internet will be down for a couple of minutes.`))
     piAction('recovery/cycle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) }, e.currentTarget);
 });
-$('sendReport').addEventListener('click', e => piAction('mail/send-report', {}, e.currentTarget).then(() => $('piOut').scrollIntoView({ block: 'nearest' })));
+$('sendReport').addEventListener('click', e => piAction('mail/send-report', { method: 'POST' }, e.currentTarget).then(() => $('piOut').scrollIntoView({ block: 'nearest' })));
 $('keys').addEventListener('click', e => { e.preventDefault(); if (window.NAV) NAV.help(true); });
 document.querySelectorAll('[data-i]').forEach(el => { el.innerHTML = icon(el.dataset.i); });
 // With a saved sign-in (or on Tailscale) everything fills in by itself; otherwise nothing prompts until you ask.

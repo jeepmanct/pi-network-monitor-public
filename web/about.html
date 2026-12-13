@@ -159,7 +159,7 @@
       <tr><th>Service</th><th>What it does</th></tr>
       <tr><td>netmon-web</td><td>Serves the pages on port 8080.</td></tr>
       <tr><td>netmon-api</td><td>The back end on port 5050. Answers the pages' questions and handles buttons (settings, restart, tests). Controls need the login.</td></tr>
-      <tr><td>netmon-blip</td><td>Pings your router, your provider's first hop and the internet once a second, to catch drops too short for the once-a-minute check.</td></tr>
+      <tr><td>netmon-blip</td><td>Pings your <span data-term="gw">router</span>, your provider's first hop and the internet once a second, to catch drops too short for the once-a-minute check.</td></tr>
       <tr><td>netmon-routerlog</td><td>Listens on port 5514 for log lines your router sends, and keeps them on the Pi.</td></tr>
       <tr><td>netmon-gateway</td><td>The sign-in door for reaching the whole app away from home. Off unless you run <code>netmon remote on</code>.</td></tr>
       <tr><td>netmon-share</td><td>Serves read-only Outage Summary links to other people. Off to the outside unless you run <code>netmon share on</code>.</td></tr>
@@ -172,7 +172,7 @@
     <table>
       <tr><th>Check</th><th>How often</th><th>What it tells you</th></tr>
       <tr><td>Ping (netcheck)</td><td>60 s</td><td>Up or down, latency, when an outage starts and how long it lasts.</td></tr>
-      <tr><td>Drop monitor (blip)</td><td>1 s</td><td>Short drops, and whether they happened at your router, your provider or further out.</td></tr>
+      <tr><td>Drop monitor (blip)</td><td>1 s</td><td>Short drops, and whether they happened at your <span data-term="gw">router</span>, your provider or further out.</td></tr>
       <tr><td>Advanced network</td><td>5 min</td><td>Public IP, DNS time, route, jitter, packet loss, web reachability.</td></tr>
       <tr><td>Speed test</td><td>15 min</td><td>Download, upload, and bufferbloat (how much latency grows when the line is busy).</td></tr>
       <tr><td>Route trace</td><td>10 min</td><td>Loss and delay at each hop, and when the route changes.</td></tr>
@@ -231,7 +231,7 @@
 </g>
 <g class="nd c"><rect x="400" y="204" width="150" height="52" rx="8"/>
 <text x="475.0" y="219" text-anchor="middle">Outage starts.</text>
-<text x="475.0" y="234" text-anchor="middle">Probe router and</text>
+<text x="475.0" y="234" text-anchor="middle">Probe <tspan data-term="gw">router</tspan> and</text>
 <text x="475.0" y="249" text-anchor="middle">public addresses</text>
 </g>
 <g class="nd q"><rect x="400" y="296" width="150" height="52" rx="22"/>
@@ -243,11 +243,11 @@
 <text x="95.0" y="418" text-anchor="middle">Pi&#x27;s own link</text>
 </g>
 <g class="nd x"><rect x="210" y="388" width="150" height="52" rx="8"/>
-<text x="285.0" y="418" text-anchor="middle">Your router</text>
+<text x="285.0" y="418" text-anchor="middle">Your <tspan data-term="gw">router</tspan></text>
 </g>
 <g class="nd x"><rect x="400" y="388" width="150" height="52" rx="8"/>
 <text x="475.0" y="403" text-anchor="middle">Provider&#x27;s line</text>
-<text x="475.0" y="418" text-anchor="middle">(router fine,</text>
+<text x="475.0" y="418" text-anchor="middle">(<tspan data-term="gw">router</tspan> fine,</text>
 <text x="475.0" y="433" text-anchor="middle">nothing beyond)</text>
 </g>
 <g class="nd x"><rect x="590" y="388" width="150" height="52" rx="8"/>
@@ -262,8 +262,8 @@
       <figcaption>A failed check triggers extra probes right away, so the monitor knows where the break is when the connection returns.</figcaption></figure>
     <ul>
       <li><b>Pi's own link:</b> the cable, port or the Pi itself.</li>
-      <li><b>Your router:</b> the Pi can't reach it.</li>
-      <li><b>Provider's line:</b> the router answers, but nothing beyond it does.</li>
+      <li><b>Your <span data-term="gw">router</span>:</b> the Pi can't reach it.</li>
+      <li><b>Provider's line:</b> the <span data-term="gw">router</span> answers, but nothing beyond it does.</li>
       <li><b>One server only:</b> the internet works, the particular target doesn't.</li>
     </ul>
     <p>Outages shorter than a check interval cannot be diagnosed and show as "Not diagnosed". The once-a-second drop monitor measures the true length, so the Outage Summary shows both figures.</p>
@@ -415,7 +415,7 @@
       <li><b>Evidence PDF</b>: availability, a timestamped outage log, speed against your plan, loss and latency, and a plain description of how it was measured.</li>
       <li><b>Tamper-evident:</b> every PDF is fingerprinted into a chain of hashes, so a file can later be shown to be genuine and unaltered (<code>netmon verify</code>, or the box on the Locations page).</li>
       <li><b>Service credit calculator</b>: enter your price and the promised uptime to see what credit you can ask for.</li>
-      <li><b>Short drops</b> matter: "30 of 37 drops happened while my router kept answering" points at the provider, and is a measured statement.</li>
+      <li><b>Short drops</b> matter: "30 of 37 drops happened while my <span data-term="gw">router</span> kept answering" points at the provider, and is a measured statement.</li>
     </ul>
   </section>
 

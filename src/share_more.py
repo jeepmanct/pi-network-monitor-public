@@ -13,12 +13,19 @@ import blipmon
 import config
 import outage_summary
 import share
+import netsetup
 
 LONGEST = 25
 GRAPHS = (("download", "speedtest_download_mbps"), ("upload", "speedtest_upload_mbps"), ("latency", "ping_latency_ms"),
           ("loss", "packet_loss_percent"), ("jitter", "ping_jitter_ms"))
 WHERE = {"gateway": "Home router also stopped answering", "isp": "Provider's first hop also stopped answering",
          "beyond": "Beyond the provider's first hop", "upstream": "Beyond the home router"}
+
+
+def where_text(w):
+    if not w.at_modem and w.setup != "mixed":
+        return WHERE
+    return dict(WHERE, gateway=f"{w.Gw} also stopped answering", upstream=f"Beyond the {w.gw}")
 
 
 def _query(q):
@@ -41,7 +48,7 @@ def drops(net_id, since):
     return {"count": len(found), "total_seconds": sum(b["seconds"] for b in found),
             "estimated": sum(1 for b in found if b.get("seconds_estimated")),
             "daily": [{"date": k, **daily[k]} for k in sorted(daily)],
-            "longest": [{"t": b["t"], "seconds": b["seconds"], "where": WHERE.get(b.get("where"), "Not determined"),
+            "longest": [{"t": b["t"], "seconds": b["seconds"], "where": where_text(netsetup.words(net_id, b["t"])).get(b.get("where"), "Not determined"),
                          "estimated": bool(b.get("seconds_estimated"))} for b in sorted(found, key=lambda b: -b["seconds"])[:LONGEST]]}
 
 

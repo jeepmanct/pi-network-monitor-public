@@ -22,19 +22,36 @@ import requests
 import beyond_modem
 import blipmon
 import config
+import drop_points
 import evidence_pack
 import insights
+import known_causes
 import modem_stats
 import multi_speed
 import netsettings
 import outage_diag
 import router_analysis
+import netsetup
 from network_id import get_label, get_network_id, influx_scope, same_location_ids
 
 LETTER = (612, 792)
 
 
 # ----------------------------------------------------------------- data access
+# Printed in both case files, which are sent to the provider. Fixed wording: it is never left to the AI.
+FCC_NOTICE = ("If this matter is not looked into further and resolved, a formal complaint will be filed with the "
+              "Federal Communications Commission (FCC).")
+# Also fixed wording. Checked 2026-12-12: the FCC sets no minimum speed or uptime for home internet and broadband is not a
+# common-carrier service (6th Circuit, January 2025), so nothing here may claim that a performance rule was broken.
+FCC_RULES_HEADING = "FCC rules on broadband service"
+FCC_RULES = (
+    "Transparency rule (47 C.F.R. \u00a7 8.1(a)): a broadband provider must publicly disclose accurate information about its "
+    "network management practices, performance and commercial terms, enough for consumers to make informed choices.",
+    "Broadband labels, required under the same section, state each plan's typical download speed, upload speed and latency.",
+    "Please send the label for this plan and explain how the service measured here compares with what is disclosed.",
+    "When the FCC forwards a consumer complaint to a provider, the provider has 30 days to answer in writing, to both the "
+    "FCC and the consumer.",
+)
 CASE_EXAMPLES = 5          # example rows from each long list in a case file
 
 def _query(sql):
@@ -98,12 +115,17 @@ def add_router_lines(outages, days, nid):
     return min((e["t"] for e in wan), default=None)
 
 
-def outage_totals(outages):
+def outage_totals(outages, nid=None):
     """[(cause, count, total seconds, median seconds)], most frequent cause first."""
     by = {}
     for o in outages:
-        by.setdefault(outage_diag.LABELS.get(o["cause"], "Not diagnosed"), []).append(o["seconds"])
+        by.setdefault(cause_label(o, nid), []).append(o["seconds"])
     return [(cause, len(s), sum(s), statistics.median(s)) for cause, s in sorted(by.items(), key=lambda kv: -len(kv[1]))]
+
+
+def cause_label(o, nid=None):
+    """An outage's likely cause, naming the gateway as the network was wired when it happened."""
+    return outage_diag.labels(netsetup.words(nid, o["start"].timestamp() if o.get("start") else None)).get(o.get("cause"), "Not diagnosed")
 
 
 def gather(days, network_id=None, end=None):
@@ -141,6 +163,14 @@ def gather(days, network_id=None, end=None):
     router_since = add_router_lines(outages, (now - since_ts) / 86400, ids)
 
     drops = [b for b in blipmon.load_blips(ids, since_ts) if b["target"] == "internet" and blipmon.trusted(b) and b["t"] <= end_ts]
+    # periods the owner marked with a known cause (moving equipment, a support restart): left out of every count, listed instead
+    known = known_causes.load(since_ts, end_ts)
+    outages, drops, left_out = known_causes.split(known, outages, drops)
+    keep_row = known_causes.outage_row_filter(known)
+
+    def counted_query(sql):
+        rows = _iso_query(sql)
+        return [r for r in rows if keep_row(r)] if known and "network_outage_duration" in sql else rows
     seg = {}
     for target in ("gateway", "isp", "internet"):
         r = one(f"SELECT mean(value) AS v FROM blip_loss_percent {where} AND target = '{target}'{blipmon.segment_clause(target)}")
@@ -153,7 +183,7 @@ def gather(days, network_id=None, end=None):
     by_cause = {}
     for o in outages:
         by_cause[o["cause"] or "unknown"] = by_cause.get(o["cause"] or "unknown", 0) + 1
-    report = insights.isp_report(_iso_query, where, days, plan, causes=by_cause)
+    report = insights.isp_report(counted_query, where, days, plan, causes=by_cause, words=netsetup.words(nid, end_ts, since_ts))
     downs = [r["value"] for r in down_rows if r.get("value") is not None]
     ups = [r["value"] for r in up_rows if r.get("value") is not None]
 
@@ -178,12 +208,20 @@ def gather(days, network_id=None, end=None):
         "ping_every": timer_seconds("netcheck", 60), "speed_every": timer_seconds("speed_logger", 900),
         "first_sample": insights._local(_iso_query(f"SELECT first(value) FROM network_up {where}")[0]["time"]) if first else None,
         "iface": config.NET_IFACE, "ping_target": config.PING_TARGET,
-        "drops": insights.blip_report(drops, days, seg),
+        "drops": insights.blip_report(drops, days, seg, net_id=nid),
+        "words": netsetup.words(nid, end_ts, since_ts),
         "modem": modem_section(nid, where, one),
         "beyond": beyond_modem.section(ids, [{"start": o["start"].timestamp(), "end": o["end"].timestamp()} for o in outages], drops, _query),
-        "servers": multi_speed.compare([r for r in multi_speed.load(ids, since_ts) if r["t"] <= end_ts], settings["provider"]["name"] or "your provider"),
-        "drop_list": drops,
+        "servers": multi_speed.compare(multi_speed.reclassify([r for r in multi_speed.load(ids, since_ts) if r["t"] <= end_ts],
+                                                              multi_speed.keywords(settings["provider"]["name"] or "", report["isp"].get("org") or "")),
+                                       settings["provider"]["name"] or "your provider"),
+        "drop_list": drops, "left_out": left_out, "known_periods": known,
     }
+    if data["beyond"]:
+        try:
+            data["beyond"]["modem_ip"] = modem_stats.modem_host(nid)
+        except Exception:
+            pass
     windows = [(o["start"].timestamp(), o["end"].timestamp()) for o in outages] + [(b["t"], b["t"] + b["seconds"]) for b in drops]
     try:
         evidence_pack.gather(data, _query, since_ts, end_ts, drops, windows)
@@ -227,6 +265,8 @@ def build_pdf(path, d):
 
     r, sp, isp, plan = d["report"], d["report"]["speed"], d["isp"], d["plan"]
     voice = d["case"]["voice"] if d.get("case") else str          # a case file is read by the provider, not by "you"
+    w = d.get("words") or netsetup.UNSET                          # what to call the device the monitor is cabled to
+    at = lambda t: netsetup.words(d.get("network_id"), t)
     end = d["generated"]
     prov = d.get("provider") or {}
     provider = prov.get("name") or isp["org"] or "not detected"
@@ -285,6 +325,21 @@ def build_pdf(path, d):
 
     # --- outages
     story.append(Paragraph("Outage log", H2))
+    if d.get("left_out"):
+        lo = d["left_out"]
+        n_o, n_d = sum(len(x["outages"]) for x in lo), sum(len(x["drops"]) for x in lo)
+        story.append(Paragraph("Left out: periods with a known cause", H2))
+        story.append(Paragraph(f"{n_o} outage(s) and {n_d} short drop(s) fall in periods marked as having a known cause that is not a fault "
+                               "on the line, so they are left out of every count, table and chart in this report. They are listed here so "
+                               "nothing is hidden. The connection-wide averages (uptime, latency, loss) still include these minutes.", S))
+        story.append(table([["FROM", "TO", "REASON", "LEFT OUT"]] +
+                           [[f"{datetime.fromtimestamp(x['period']['start']).astimezone():%Y-%m-%d %H:%M}",
+                             f"{datetime.fromtimestamp(x['period']['end']).astimezone():%H:%M}",
+                             Paragraph(escape(x["period"]["reason"]), S),
+                             Paragraph(f"{len(x['outages'])} outage(s), {fmt_dur(sum(o['seconds'] for o in x['outages']))}; "
+                                       f"{len(x['drops'])} drop(s), {sum(b['seconds'] for b in x['drops'])} s", S)] for x in lo],
+                           [1.3 * inch, 0.6 * inch, 3.0 * inch, 1.9 * inch]))
+
     if d["outages"]:
         shown = sorted(d["outages"], key=lambda o: o["start"])
         cap = CASE_EXAMPLES if case else 60
@@ -294,13 +349,13 @@ def build_pdf(path, d):
                                   if len(shown) > cap else ""), S))
         if case:
             story += [table([["LIKELY CAUSE", "OUTAGES", "DOWNTIME", "TYPICAL LENGTH"]] +
-                            [[cause, n, fmt_dur(total), fmt_dur(typical)] for cause, n, total, typical in outage_totals(shown)],
+                            [[cause, n, fmt_dur(total), fmt_dur(typical)] for cause, n, total, typical in outage_totals(shown, d.get("network_id"))],
                             [2.9 * inch, 1.0 * inch, 1.5 * inch, 1.4 * inch]), Spacer(1, 8), Paragraph("Examples", S)]
         listed = sorted(sorted(shown, key=lambda o: -o["seconds"])[:cap], key=lambda o: o["start"]) if case else shown[-cap:]
         with_router = any(o.get("router") for o in listed)
         head = ["START", "END", "DURATION", "LIKELY CAUSE"] + (["ROUTER LOGGED"] if with_router else [])
         rows = [[f"{o['start']:%Y-%m-%d %H:%M:%S}", f"{o['end']:%Y-%m-%d %H:%M:%S}", fmt_dur(o["seconds"]),
-                 outage_diag.LABELS.get(o["cause"], "Not diagnosed")] for o in listed]
+                 cause_label(o, d.get("network_id"))] for o in listed]
         widths = [1.7 * inch, 1.7 * inch, 1.0 * inch, 2.4 * inch]
         if with_router:
             for row, o in zip(rows, listed):
@@ -315,12 +370,14 @@ def build_pdf(path, d):
                       f"The earliest such line stored for this period is from {datetime.fromtimestamp(d['router_since']):%Y-%m-%d %H:%M}, "
                       "so outages well before then cannot have one. This is supporting evidence, not proof "
                       "of a cause: some lines can fall near an outage by chance, the router sends them over an unprotected log that a device on the home network "
-                      "could imitate, and a dash only means no such line is stored.", S)]
+                      "could imitate, and a dash only means no such line is stored."
+                      + (voice(" Your router is on a separate modem port, not on the path the monitor measures, so these lines are only its own view.")
+                         if w.setup == "modem" else ""), S)]
         explained = [o for o in shown if o["cause"] in ("provider", "router", "no_link", "route")]
         if explained:
-            story += [Spacer(1, 4), Paragraph(voice("How the cause was determined: during each outage the monitor pinged the router and several public "
-                      "addresses. <b>Provider connection</b> means the router still answered but nothing beyond it did; "
-                      "<b>Your router / LAN</b> means the router itself stopped answering."), S)]
+            story += [Spacer(1, 4), Paragraph(voice(f"How the cause was determined: during each outage the monitor pinged the {w.gw} and several public "
+                      f"addresses. <b>Provider connection</b> means the {w.gw} still answered but nothing beyond it did; "
+                      f"<b>{outage_diag.labels(w)['router']}</b> means the {w.gw} itself stopped answering."), S)]
         if any(r["outages"]["by_hour"]):
             story += [Spacer(1, 6), Paragraph("Outage starts by hour of day", S), bars(r["outages"]["by_hour"], [str(h) for h in range(24)], color=orange, h=110)]
     else:
@@ -362,18 +419,21 @@ def build_pdf(path, d):
     dr = d.get("drops") or {}
     if dr.get("count") or dr.get("segment_loss"):
         story.append(Paragraph("Short drops (under a minute)", H2))
-        story.append(Paragraph(voice("The monitor also pings your router, your provider's first hop and the internet once per second. "
-                                     "A drop is two or more lost packets in a row."), S))
+        hop_name = drop_points.where_label(d.get("drop_list") or [], prov.get("name") or "")
+        story.append(Paragraph(voice(f"The monitor also pings your {w.gw}, your provider's first hop and the internet once per second. "
+                                     "A drop is two or more lost packets in a row.")
+                               + (f" The provider router watched: {escape(hop_name)}." if hop_name else ""), S))
         for line in dr["findings"]:
             story.append(Paragraph("&bull; " + voice(line).replace("&", "&amp;"), B))
         if dr["worst"]:
             story += [Spacer(1, 6), Paragraph("Longest short drops", S),
                       table([["WHEN", "LENGTH", "ALSO LOST PACKETS AT"]] +
-                            [[datetime.fromtimestamp(w["t"]).astimezone().strftime("%Y-%m-%d %H:%M:%S"), ("about " if w.get("estimated") else "") + f"{w['seconds']} s",
-                              voice(insights.WHERE_LABELS.get(w["where"], "unknown")).capitalize() if w["where"] in ("gateway", "isp")
+                            [[datetime.fromtimestamp(x["t"]).astimezone().strftime("%Y-%m-%d %H:%M:%S"), ("about " if x.get("estimated") else "") + f"{x['seconds']} s",
+                              (hop_name if x["where"] == "isp" and hop_name else voice(insights.where_labels(at(x["t"])).get(x["where"], "unknown")).capitalize())
+                              if x["where"] in ("gateway", "isp")
                               else {"beyond": "Nothing else (loss beyond the provider's first hop)",
-                                    "upstream": voice("Not your router (first hop not measured)")}.get(w["where"], "-")]
-                             for w in dr["worst"]], [2.0 * inch, 1.0 * inch, 3.8 * inch])]
+                                    "upstream": voice(f"Not your {at(x['t']).gw} (first hop not measured)")}.get(x["where"], "-")]
+                             for x in dr["worst"]], [2.0 * inch, 1.0 * inch, 3.8 * inch])]
         if any(dr["by_hour"]):
             story += [Spacer(1, 6), Paragraph("Short drops by hour of day", S), bars(dr["by_hour"], [str(h) for h in range(24)], color=orange, h=100)]
 
@@ -396,7 +456,7 @@ def build_pdf(path, d):
             limit = CASE_EXAMPLES if case else beyond_modem.TABLE_ROWS
             if len(bm["events"]) > limit:
                 story.append(Paragraph(f"{limit} of {len(bm['events'])} events shown: those where the modem was unreachable first, then the most recent.", S))
-        story += [Spacer(1, 4), Paragraph(beyond_modem.method_note(), S)]
+        story += [Spacer(1, 4), Paragraph(beyond_modem.method_note(bm.get("modem_ip")), S)]
 
     if case:
         story += case["appendix"](kit)
@@ -412,9 +472,11 @@ def build_pdf(path, d):
                   f"Data covers {d['samples']} connectivity checks"
                   f"{' from ' + format(d['first_sample'], '%Y-%m-%d') if d['first_sample'] else ''}.", B),
         Spacer(1, 4),
-        Paragraph("Limits worth knowing: speedtests measure to one test server and can be lower than the line's capability if the Pi, cable or router is the "
-                  "bottleneck. An outage here means the Pi could not reach the test target; it can also be caused by the home router or the Pi itself, "
-                  "so rule those out (reboot, test with a second device) before attributing it to the provider.", S)] + ([Spacer(1, 4), Paragraph(case["method"], B)] if case else []) + signoff))
+        Paragraph(f"Limits worth knowing: speedtests measure to one test server and can be lower than the line's capability if the Pi, cable or {w.gw} is the "
+                  f"bottleneck. An outage here means the Pi could not reach the test target; it can also be caused by {'the ' + w.gw if w.at_modem else 'the home ' + w.gw} or the Pi itself, "
+                  "so rule those out (reboot, test with a second device) before attributing it to the provider."
+                  + (f" Since {d['pack']['move']:%Y-%m-%d %H:%M} the monitor has been cabled directly into the provider's gateway, so no customer "
+                     "router is in the path for readings taken after that." if (d.get("pack") or {}).get("move") else ""), S)] + ([Spacer(1, 4), Paragraph(case["method"], B)] if case else []) + signoff))
 
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     SimpleDocTemplate(str(path), pagesize=LETTER, leftMargin=0.75 * inch, rightMargin=0.75 * inch, topMargin=0.7 * inch,

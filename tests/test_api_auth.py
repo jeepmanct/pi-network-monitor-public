@@ -59,7 +59,7 @@ def test_a_page_on_another_site_cannot_drive_the_api_through_your_browser(client
 def test_state_changing_calls_follow_the_same_rule(client):
     r = client.post("/outage-summary/shares", json={"name": "x"}, headers={"Host": TS_HOST, "Origin": "https://evil.example.com"},
                     environ_overrides={"REMOTE_ADDR": TAILNET})
-    assert r.status_code == 401
+    assert r.status_code == 403                                   # refused before the login is even considered
 
 
 def test_cors_allows_only_the_same_host_not_every_website(client):
@@ -90,6 +90,8 @@ def test_pages_include_the_shim_but_shared_pages_do_not():
 def test_run_buttons_need_the_login_on_the_lan(client, monkeypatch, action):
     ran = []
     monkeypatch.setattr(monitor_api, "run_command", lambda c: ran.append(c) or "ok")
-    assert get(client, f"/run/{action}", ip=LAN, host="192.168.88.188:5050").status_code == 401
+    post = lambda ip, host=TS_HOST: client.post(f"/run/{action}", headers={"Host": host}, environ_overrides={"REMOTE_ADDR": ip})
+    assert post(LAN, "192.168.88.188:5050").status_code == 401
     assert not ran                                                # nothing ran for an anonymous LAN caller
-    assert get(client, f"/run/{action}", ip=TAILNET).status_code == 200 and len(ran) == 1
+    assert post(TAILNET).status_code == 200 and len(ran) == 1
+    assert get(client, f"/run/{action}", ip=TAILNET).status_code == 405 and len(ran) == 1

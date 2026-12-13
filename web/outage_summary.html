@@ -53,6 +53,8 @@
   summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; font-size: 0.9rem; }
   summary .t { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 4.6rem; } summary .d { min-width: 3.8rem; color: var(--text-secondary); }
   .tag { font-size: 0.75rem; padding: 0.02rem 0.5rem; border-radius: 999px; background: var(--series-1-wash); color: var(--series-1); }
+  .tag.short { background: none; border: 1px solid var(--border); color: var(--text-secondary); }
+  summary .note { margin: 0; }
   .tag.provider { background: var(--critical-wash); color: var(--critical); } .tag.route { background: var(--warning-wash); color: var(--warning); }
   .ev { margin: 0.35rem 0 0 0.3rem; font-size: 0.85rem; color: var(--text-secondary); display: grid; grid-template-columns: 5.2rem 1fr; gap: 0.5rem; }
   .ev b { color: var(--text-muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; padding-top: 0.1rem; }
@@ -100,7 +102,7 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
 <body>
 <div class="wrap">
   <header class="top">
-    <div><h1>Outage Summary</h1><div class="subtitle">Each day's outages, the evidence around them, and what is probably causing them.</div></div>
+    <div><h1>Outage Summary</h1><div class="subtitle">Each day's outages and short drops, the evidence around them, and what is probably causing them.</div></div>
     <span><a href="report.html">Report &amp; Export</a> &nbsp;·&nbsp; <a href="sharing.html">Share with someone</a></span>
   </header>
   <div id="live" hidden></div>
@@ -143,7 +145,7 @@ const span = s => s < 90 ? `${Math.round(s)} sec` : s < 5400 ? `${Math.round(s /
 const clock = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayName = d => new Date(d + 'T12:00:00').toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
 const causeCounts = c => Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${v} ${LABELS[k] || k}`).join(', ');
-const LABELS = { provider: 'provider', route: 'one-route', router: 'router', no_link: 'Pi link', brief: 'brief', unknown: 'undiagnosed' };
+const LABELS = { provider: 'provider', route: 'one-route', get router() { return window.netWord ? netWord('gw', 'router') : 'router'; }, no_link: 'Pi link', brief: 'brief', unknown: 'undiagnosed' };
 
 function renderCharts() {
   if (!data.charts || !data.charts.length) return '';
@@ -244,19 +246,38 @@ function printPack() {
   w.document.close(); w.focus(); w.print();
 }
 
+// Drops too short to have an outage entry: listed beside the outages, never added into their counts or totals.
+const shortDrops = () => (data.short_drops && data.short_drops.drops) || [];
+function renderShort(s) {
+  const k = 'short ' + s.start;
+  return `<details data-k="${esc(k)}" ${openKeys.has(k) ? 'open' : ''}><summary><span class="t">${clock(s.start)}</span><span class="d">${s.estimated ? 'about ' : ''}${span(s.seconds)}</span><span class="tag short">Short drop</span><span class="note">${esc(s.where_label)}</span></summary><div class="ev"><b>Per second</b><span>${esc(s.detail)}</span></div></details>`;
+}
+// Newest day first; a day can have short drops and no outage.
+function days() {
+  const out = new Map(data.day_list.map(d => [d.date, { ...d, short: [] }]));
+  for (const s of shortDrops()) {
+    if (!out.has(s.date)) out.set(s.date, { date: s.date, count: 0, outages: [], by_hour: [], causes: {}, short: [] });
+    out.get(s.date).short.push(s);
+  }
+  return [...out.values()].sort((a, b) => b.date.localeCompare(a.date));
+}
+const shortCount = n => `<b>${n}</b> short drop${n === 1 ? '' : 's'}`;
 function renderDay(d) {
   const max = Math.max(...d.by_hour, 1);
   const strip = d.by_hour.map((n, h) => `<div class="${n ? 'on' : ''}" style="height:${n ? 18 + 82 * n / max : 0}%" title="${n} outage(s) at ${h}:00"></div>`).join('');
-  const rows = d.outages.slice().sort((a, b) => a.start_ts - b.start_ts).map(o => {
+  const rows = [...d.outages, ...d.short].sort((a, b) => a.start_ts - b.start_ts).map(o => {
+    if (o.where_label) return renderShort(o);
     const k = o.start;
     const measured = o.offline_seconds ? `<div class="ev"><b>Per second</b><span>${o.drop_lengths_estimated ? 'Corrected estimate, mostly an upper limit. ' : ''}Offline ${esc(span(o.offline_seconds))} in total, longest unbroken drop ${esc(span(o.longest_drop_seconds))}. Measured once a second, from a minute before the outage was noticed; the time above comes from once-a-minute checks.</span></div>` : '';
     const ev = measured + o.evidence.map(e => `<div class="ev"><b>${esc(LABEL.type[e.type] || e.type)}</b><span>${esc(e.text)}</span></div>`).join('') || '<div class="ev"><b></b><span>No extra evidence recorded.</span></div>';
     return `<details data-k="${esc(k)}" ${openKeys.has(k) ? 'open' : ''}><summary><span class="t">${clock(o.start)}</span><span class="d">${span(o.seconds)}</span><span class="tag ${esc(o.cause)}">${esc(o.cause_label)}</span></summary>${ev}</details>`;
   }).join('');
+  const stats = d.count ? `<b>${d.count}</b> outage${d.count === 1 ? '' : 's'} · <b>${span(d.total_seconds)}</b> down · longest ${span(d.longest_seconds)}` : 'No outages';
+  const extra = d.short.length ? ` · plus ${shortCount(d.short.length)}` : '';
+  const hours = d.count ? `<div class="note" style="margin:0.2rem 0 0">${esc(causeCounts(d.causes))}</div>
+    <div class="strip">${strip}</div><div class="strip-l"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>11 PM</span></div>` : '';
   return `<div class="card"><div class="day-head"><span class="date">${esc(dayName(d.date))}</span>
-    <span class="stats"><b>${d.count}</b> outage${d.count === 1 ? '' : 's'} · <b>${span(d.total_seconds)}</b> down · longest ${span(d.longest_seconds)}</span></div>
-    <div class="note" style="margin:0.2rem 0 0">${esc(causeCounts(d.causes))}</div>
-    <div class="strip">${strip}</div><div class="strip-l"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>11 PM</span></div>${rows}</div>`;
+    <span class="stats">${stats}${extra}</span></div>${hours}${rows}</div>`;
 }
 function renderPath() {
   const f = data.path_findings || [];
@@ -271,6 +292,7 @@ function render() {
     <div class="kpi"><div class="v">${span(d.longest_seconds)}</div><div class="l">longest outage</div></div>
     ${d.hours ? '' : `<div class="kpi"><div class="v">${worst ? worst.count : 0}</div><div class="l">${worst ? 'worst day (' + esc(new Date(worst.date + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' })) + ')' : 'worst day'}</div></div>
     <div class="kpi"><div class="v">${d.quiet_days}</div><div class="l">quiet days</div></div>`}</div>`;
+  const short = shortDrops().length ? `<div class="note" style="margin:0 0 1rem">Also ${shortCount(d.short_drops.count)} (${span(d.short_drops.total_seconds)} in all): drops of 5 seconds or more that the once-a-minute checks logged no outage for. Counted separately, not in the outage figures.</div>` : '';
   const eps = d.episodes.length ? `<div class="card"><h2>Burst periods</h2><ul>${d.episodes.map(e => `<li>${new Date(e.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} – ${clock(e.end)}: <b>${e.count}</b> outages, ${span(e.total_seconds)} down</li>`).join('')}</ul></div>` : '';
   if (SHARE && d.share) {
     const sel = document.getElementById('days');
@@ -280,9 +302,9 @@ function render() {
   document.getElementById('msg').textContent = d.count ? '' : `No outages in the last ${period(d)}.`;
   const welcome = SHARE && d.share && d.share.welcome ? `<div class="base">${esc(d.share.welcome)}</div>` : '';
   const exp = SHARE && document.getElementById('msg').dataset.exp ? `<div class="note" style="text-align:center">Shared view · this link expires ${esc(document.getElementById('msg').dataset.exp)}</div>` : '';
-  const head = d.count ? welcome + renderAsOf() + renderBaseline() + kpis + renderCharts() + renderCauses() + renderPath() + renderAI() + renderCompare() + renderWeather() + renderModem() + eps + renderPack()
-    : welcome + renderAsOf() + renderCharts();
-  document.getElementById('out').innerHTML = head + (d.count ? d.day_list.map(renderDay).join('') : '') + exp;
+  const head = d.count ? welcome + renderAsOf() + renderBaseline() + kpis + short + renderCharts() + renderCauses() + renderPath() + renderAI() + renderCompare() + renderWeather() + renderModem() + eps + renderPack()
+    : welcome + renderAsOf() + short + renderCharts();
+  document.getElementById('out').innerHTML = head + days().map(renderDay).join('') + exp;
 }
 let loadedAt = Date.now(), loadSeq = 0;
 async function load(fresh) {

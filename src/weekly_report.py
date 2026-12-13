@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import alerts
 import config
 import outage_diag
+import netsetup
 from network_id import get_network_id
 
 
@@ -41,18 +42,21 @@ def build(now=None, net_id=None, query=alerts.influx_query):
     total = sum(e["seconds"] for e in log)
     worst = max(log, key=lambda e: e["seconds"])
     lines.append(f"{len(log)} outage{'s' if len(log) != 1 else ''}, {_dur(total)} in all; the longest was {_dur(worst['seconds'])}.")
-    causes = Counter(outage_diag.LABELS.get(e["cause"], "not diagnosed") for e in log)
-    lines.append("Causes: " + ", ".join(f"{k} ({v})" for k, v in causes.most_common()) + ".")
+    causes = Counter(e["cause"] for e in log)
+    named = Counter(outage_diag.labels(outage_diag.entry_words(e)).get(e["cause"], "not diagnosed") for e in log)
+    lines.append("Causes: " + ", ".join(f"{k} ({v})" for k, v in named.most_common()) + ".")
+    w = netsetup.span([datetime.strptime(e["start"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() for e in log], log[-1].get("network_id"))
     hours = Counter(datetime.strptime(e["start"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone().hour for e in log)
     hour, n = hours.most_common(1)[0]
     if len(log) >= 3 and n >= 2:
         lines.append(f"{n} of them started around {datetime(2000, 1, 1, hour).strftime('%-I %p').lower()}, so it may be a pattern (congestion at that time of day, or something scheduled).")
-    provider = causes.get(outage_diag.LABELS["provider"], 0) + causes.get(outage_diag.LABELS["route"], 0)
-    router = causes.get(outage_diag.LABELS["router"], 0) + causes.get(outage_diag.LABELS["no_link"], 0)
+    provider = causes["provider"] + causes["route"]
+    router = causes["router"] + causes["no_link"]
     if provider >= max(2, len(log) / 2):
-        lines.append("Most were upstream of your router. The evidence report is ready: open the Report & Export page.")
+        lines.append(f"Most were upstream of your {w.gw}. The evidence report is ready: open the Report & Export page.")
     elif router >= max(2, len(log) / 2):
-        lines.append("Most involved your router or the Pi's own link. Check the router, its power supply and the cable.")
+        lines.append(f"Most involved your {w.gw} or the Pi's own link. Check the {w.gw}, its power supply and the cable."
+                     + (" If your provider supplied the modem, tell them." if w.at_modem else ""))
     else:
         lines.append("Nothing conclusive yet; keep watching.")
     return f"Weekly summary: {len(log)} outage{'s' if len(log) != 1 else ''}, {this_week if this_week is not None else '?'}% uptime", "\n".join(lines)

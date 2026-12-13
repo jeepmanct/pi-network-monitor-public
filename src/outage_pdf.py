@@ -8,6 +8,7 @@ from datetime import datetime
 from xml.sax.saxutils import escape
 
 import outage_charts
+import netsetup
 
 
 def _span(s):
@@ -101,8 +102,9 @@ def build(p, chart_specs=None, compress=True):
         mono = ParagraphStyle("mono", parent=kit.B, fontName="Courier", fontSize=8, leading=10.5)
         story.append(Preformatted(pack, mono))
 
+    w = netsetup.for_setup(p.get("setup"))
     story += [Spacer(1, 10), para("Measured by a small device on the home network that tests the connection every minute and, when a test fails, checks "
-                                  "its own cable, the router and several separate public addresses to find where the break is. Times, counts and "
+                                  f"its own cable, the {w.gw} and several separate public addresses to find where the break is. Times, counts and "
                                   "diagnoses only: no addresses, device names or location.", kit.S)]
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=pdfutil.LETTER, leftMargin=0.75 * inch, rightMargin=0.75 * inch, topMargin=0.7 * inch, bottomMargin=0.8 * inch,

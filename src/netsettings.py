@@ -10,6 +10,7 @@ Stored in data/network_settings.json, keyed by network_id (see network_id.py):
   lan_port   its port (default 5201)
   provider   {"name", "phone", "account", "website"}   for escalation
   notes      free text
+  setup      how it is wired: "router", "modem", "combined" or "" (see netsetup.py)
   services   [{"name", "url"}] watched services (None = the defaults)
 
 Older single-location installs kept some of these globally (plan.json,
@@ -34,6 +35,7 @@ DEFAULTS = {
     "lan_port": None,
     "provider": {"name": "", "phone": "", "account": "", "website": ""},
     "notes": "",
+    "setup": "",
     "services": None,
     "sla": {"price": 0.0, "target_pct": 99.9, "tiers": []},
     "modem": {"url": "", "user": "", "password": ""},
@@ -200,6 +202,12 @@ def update(net_id, changes):
         acc = c.get("accuracy_m")
         clean["coords"] = {"lat": lat, "lon": lon, "source": source,
                            "accuracy_m": round(float(acc)) if (lat is not None and acc not in (None, "")) else None}
+    if "setup" in changes:
+        import netsetup
+        setup = str(changes["setup"] or "")
+        if setup and setup not in netsetup.SETUPS:
+            raise ValueError("setup must be router, modem or combined")
+        clean["setup"] = setup
     if "notes" in changes:
         clean["notes"] = _clean_str(changes["notes"], 4000)
     if "services" in changes:

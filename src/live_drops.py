@@ -12,6 +12,7 @@ from datetime import datetime
 import capture
 import drop_probe
 import hop_loss
+import netsetup
 import web_check
 
 BEFORE_S, AFTER_S = 15, 45          # packets shown around a chosen drop
@@ -95,12 +96,13 @@ def status(days=1.0, now=None, net_id=None):
         p = hop_loss.mark_silent(p, silent)
         kind = drop_probe.classify(p)
         where, hop = hop_loss.first_loss(p)
+        w = netsetup.words(p.get("network_id"), p["t"])
         dests = p.get("dests", [])
-        drops.append({"t": p.get("start") or p["t"], "kind": kind, "label": ("Provider's hop only: " if p.get("source") == "hop" else "") + drop_probe.KINDS[kind],
+        drops.append({"t": p.get("start") or p["t"], "kind": kind, "label": ("Provider's hop only: " if p.get("source") == "hop" else "") + drop_probe.kinds(w)[kind],
                       "modem_loss": (p.get("gateway") or {}).get("loss"),
                       "internet_loss": round(sum(d["loss"] for d in dests) / len(dests), 1) if dests else None,
                       "where": f"hop {hop['ttl']} ({hop['ip']})" if where == "hop" else
-                               {"gateway": "the modem", "beyond": "past the measured hops", "none": None}[where],
+                               {"gateway": f"the {w.hop1}", "beyond": "past the measured hops", "none": None}[where],
                       "web": p.get("web") or [], "web_failed": list(web_check.failed(p)),
                       "hops": p.get("hops", []), "dests": dests,
                       "capture": _capture_state(all_files, p.get("start") or p["t"])})

@@ -7,12 +7,14 @@ actually get, how often and how it fails, and what you've already ruled out.
 import config
 import evidence
 import incidents
+import netsetup
 from network_id import get_network_id
 
 
 def build(days=30, net_id=None):
     nid = net_id or get_network_id()
     d = evidence.gather(days, nid)
+    w = d.get("words") or netsetup.UNSET
     prov, plan = d["provider"], d["plan"]
     out = []
     who = prov.get("name") or (d["isp"].get("org") or "my provider")
@@ -28,7 +30,7 @@ def build(days=30, net_id=None):
             for o in d["outages"]:
                 causes[o["cause"] or "unknown"] = causes.get(o["cause"] or "unknown", 0) + 1
             if causes.get("provider"):
-                line += f". In {causes['provider']} of them my modem stayed reachable while nothing beyond it answered"
+                line += f". In {causes['provider']} of them my {w.hop1} stayed reachable while nothing beyond it answered"
         out.append(line + ".")
     drops = d["drops"]
     if drops["count"]:
@@ -49,11 +51,11 @@ def build(days=30, net_id=None):
     blamed = drops["where"].get("gateway", 0) if drops["count"] else 0
     if router_ok and blamed <= 0.2 * max(drops["count"], 1):
         out.append("I've already ruled out my own equipment: my monitor is " + ("wired by Ethernet" if wired else "on Wi-Fi") +
-                   ", checks its own cable and power, and pings my modem once a second"
+                   ", checks its own cable and power, and pings my " + w.hop1 + " once a second"
                    + (f" (it answers {100 - seg['gateway']:.1f}% of the time)" if seg.get("gateway") is not None else "")
-                   + (", and my modem stays reachable when the connection drops." if drops["count"] else "."))
+                   + (f", and my {w.hop1} stays reachable when the connection drops." if drops["count"] else "."))
     else:
-        out.append("Some packet loss also shows up between my monitor and my router, so I'm checking my own equipment too, "
+        out.append("Some packet loss also shows up between my monitor and my " + w.gw + ", so I'm checking my own equipment too, "
                    "but the loss to the internet is larger than that.")
     if d.get("servers", {}).get("finding"):
         out.append(d["servers"]["finding"])

@@ -166,6 +166,7 @@
     @keyframes connpulse { 50% { opacity: 0.5; } }
     .conn-bar { touch-action: pan-y; user-select: none; cursor: crosshair; }
     .conn-bar .seg.deg { background: var(--serious); }
+    .conn-bar .seg.deg.bursty { background: repeating-linear-gradient(135deg, var(--serious) 0 5px, color-mix(in srgb, var(--serious) 45%, var(--good)) 5px 10px); }
     .conn-bar .seg.gap { background: color-mix(in srgb, var(--text-muted) 55%, var(--surface-1)); }
     .conn-bar .seg.blip { background: var(--text-primary); opacity: 0.65; min-width: 2px; box-shadow: none; }
     .conn-bar .seg.deg, .conn-bar .seg.gap { box-shadow: none; }
@@ -173,7 +174,7 @@
     .conn-sel { position: absolute; top: 0; bottom: 0; background: rgba(255,255,255,0.35); border: 1px solid var(--text-primary); pointer-events: none; z-index: 2; }
     .conn-legend { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: 0.72rem; color: var(--text-muted); margin-top: 0.3rem; }
     .conn-legend i { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 2px; margin-right: 0.3rem; vertical-align: -1px; }
-    .lg-up { background: var(--good); } .lg-deg { background: var(--serious); } .lg-out { background: var(--critical); } .lg-gap { background: color-mix(in srgb, var(--text-muted) 55%, var(--surface-1)); } .lg-blip { background: var(--text-primary); width: 2px !important; }
+    .lg-up { background: var(--good); } .lg-deg { background: var(--serious); } .lg-burst { background: repeating-linear-gradient(135deg, var(--serious) 0 3px, color-mix(in srgb, var(--serious) 45%, var(--good)) 3px 6px); } .lg-out { background: var(--critical); } .lg-gap { background: color-mix(in srgb, var(--text-muted) 55%, var(--surface-1)); } .lg-blip { background: var(--text-primary); width: 2px !important; }
     #zoomReset { padding: 0.25rem 0.6rem; font-size: 0.78rem; }
     .hdot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--text-muted); display: inline-block; }
     .hdot.ok { background: var(--good); } .hdot.bad { background: var(--critical); }
@@ -341,7 +342,8 @@ if (window.location.protocol === 'https:') {
         </div>
         <div class="conn-bar" id="connBar" role="img" aria-label="Online time in green, outages in red"></div>
         <div class="conn-axis"><span id="axL"></span><span id="axM"></span><span id="axR">now</span></div>
-        <div class="conn-legend"><span><i class="lg-up"></i>Online</span><span><i class="lg-deg"></i>Degraded</span><span><i class="lg-out"></i>Outage</span><span><i class="lg-gap"></i>No data</span><span><i class="lg-blip"></i>Short drop (faint = one destination only)</span></div>
+        <div class="conn-legend"><span><i class="lg-up"></i>Online</span><span><i class="lg-deg"></i>Degraded (loss, latency, jitter, call quality, DNS or websites)</span><span><i class="lg-burst"></i>Degraded only by repeated short drops (striped)</span><span><i class="lg-out"></i>Outage</span><span><i class="lg-gap"></i>No data</span><span><i class="lg-blip"></i>Short drop (faint = one destination only)</span></div>
+        <div class="conn-legend" id="connWhy"></div>
         <div class="conn-tip" id="connTip"></div>
       </section>
 
@@ -595,10 +597,18 @@ if (window.location.protocol === 'https:') {
       connSegs = [...runs.filter(r => r.kind === 'gap'), ...runs.filter(r => r.kind === 'deg'), ...out, ...ticks];
       const pct = v => Math.max(0, Math.min(100, (v - t0) / ms * 100));
       document.getElementById('connBar').innerHTML = connSegs.map((g, i) =>
-        `<div class="seg ${g.kind}${g.live ? ' live' : ''}${g.kind === 'blip' && g.conf === false ? ' weak' : ''}" tabindex="0" data-i="${i}" style="left:${pct(g.s).toFixed(3)}%;width:${Math.max(0, pct(g.e) - pct(g.s)).toFixed(3)}%" aria-label="${g.kind} ${esc(fmtWhen(g.s, ms > 864e5))}"></div>`).join('');
+        `<div class="seg ${g.kind}${g.kind === 'deg' && g.why.length === 1 && g.why[0] === 'repeated short drops' ? ' bursty' : ''}${g.live ? ' live' : ''}${g.kind === 'blip' && g.conf === false ? ' weak' : ''}" tabindex="0" data-i="${i}" style="left:${pct(g.s).toFixed(3)}%;width:${Math.max(0, pct(g.e) - pct(g.s)).toFixed(3)}%" aria-label="${g.kind} ${esc(fmtWhen(g.s, ms > 864e5))}"></div>`).join('');
       const degMs = runs.filter(r => r.kind === 'deg').reduce((a, g) => a + (g.e - g.s), 0), gapMs = runs.filter(r => r.kind === 'gap').reduce((a, g) => a + (g.e - g.s), 0);
       const parts = [out.length ? `${out.length} outage${out.length > 1 ? 's' : ''} · ${dur(down / 1000)} down · ${(100 * (1 - down / ms)).toFixed(2)}% uptime` : 'No outages · 100% uptime'];
       if (degMs) parts.push(`${dur(degMs / 1000)} degraded`);
+      const whyMs = {};
+      for (const k of have.keys()) {
+        const b = have.get(k), part = Math.max(0, Math.min(k + step, t1) - Math.max(k, t0));
+        for (const r of (b.why || [])) whyMs[r] = (whyMs[r] || 0) + part;
+      }
+      document.getElementById('connWhy').textContent = Object.keys(whyMs).length
+        ? 'Degraded because of: ' + Object.entries(whyMs).sort((a, b) => b[1] - a[1]).map(([r, v]) => `${r} ${dur(v / 1000)}`).join(' · ') + ' (a stretch can have several reasons, so these can add up to more than the degraded total)'
+        : '';
       if (gapMs) parts.push(`${dur(gapMs / 1000)} no data`);
       if (!customRange && ms >= 3 * 3600e3) parts.push(`previous period ${(100 * (1 - priorDown / ms)).toFixed(2)}%`);
       document.getElementById('connSummary').textContent = customRange ? `Zoomed · ${parts.join(' · ')}` : parts.join(' · ');

@@ -23,12 +23,14 @@ import blipmon
 import callmode
 import case
 import events
+import gateway_check
 import incidents
 import ledger
 import link_health
 import modem_stats
 import multi_speed
 import netsettings
+import netsetup
 import path_monitor
 import recovery
 import trends
@@ -88,63 +90,40 @@ def require_auth(f):
         return f(*args, **kwargs)
     return wrapped
 
-def run_command(command):
+def run_command(args):
+    """Run a fixed command (a list, never through a shell); its output, or "Error: ..."."""
     try:
-        result = subprocess.run(command, shell=True, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        result = subprocess.run(args, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
         return result.stdout.strip()
     except subprocess.CalledProcessError as e:
         return f"Error: {e.output}"
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"Error: {e}"
 
-@app.route("/run/speedtest")
+@app.route("/run/speedtest", methods=["POST"])
 @require_auth
 def run_speedtest():
-    output = run_command(f"{shlex.quote(config.SPEEDTEST_BIN)} --accept-license --accept-gdpr")
+    output = run_command([config.SPEEDTEST_BIN, "--accept-license", "--accept-gdpr"])
     return jsonify({"action": "speedtest", "output": output, "status": "success"})
 
-@app.route("/run/ping")
+@app.route("/run/ping", methods=["POST"])
 @require_auth
 def run_ping():
-    output = run_command("ping -c 4 8.8.8.8")
+    output = run_command(["ping", "-c", "4", config.PING_TARGET])
     return jsonify({"action": "ping", "output": output, "status": "success"})
 
-@app.route("/run/traceroute")
+@app.route("/run/traceroute", methods=["POST"])
 @require_auth
 def run_traceroute():
-    output = run_command("traceroute 8.8.8.8")
+    output = run_command(["traceroute", config.PING_TARGET])
     return jsonify({"action": "traceroute", "output": output, "status": "success"})
 
-@app.route("/restart/all")
+@app.route("/restart/all", methods=["POST"])
 @require_auth
 def restart_all_services():
     # System services need sudo (a narrow sudoers rule is installed by
     # install.sh); our own units are user units and need none.
-    services = [
-        (True, "influxdb"),
-        (False, "netcheck.timer"),
-        (False, "net_advanced.timer"),
-        (False, "speed_logger.timer"),
-        (False, "sys_monitor.timer"),
-        (False, "device_scan.timer"),
-        (False, "dns_check.timer"),
-        (False, "wifi_scan.timer"),
-        (False, "pi_health.timer"),
-        (False, "alerts.timer"),
-        (False, "multi_speed.timer"),
-        (False, "modem_stats.timer"),
-        (False, "port_scan.timer"),
-        (False, "path_monitor.timer"),
-        (False, "link_health.timer"),
-        (False, "lan_speed.timer"),
-        (False, "service_check.timer"),
-        (False, "quality_score.timer"),
-        (False, "weather.timer"),
-        (False, "netmon-web.service"),
-        (False, "netmon-blip.service"),
-        (False, "netmon-routerlog.service"),
-        (False, "routerlog_watch.timer"),
-        (False, "netmon-gateway.service"),
-        (False, "netmon-api.service"),  # last: restarting ourselves ends this request
-    ]
+    services = [(True, "influxdb")] + [(False, u) for u in monitor_units() if u != "netmon-api.service"] + [(False, "netmon-api.service")]  # last: restarting ourselves ends this request
     output = ""
     for system, service in services:
         try:
@@ -157,7 +136,7 @@ def restart_all_services():
 
 
 
-@app.route("/shutdown")
+@app.route("/shutdown", methods=["POST"])
 @require_auth
 def shutdown_pi():
     try:
@@ -166,7 +145,7 @@ def shutdown_pi():
     except Exception as e:
         return jsonify({"status": "error", "output": str(e)})
 
-@app.route("/reboot")
+@app.route("/reboot", methods=["POST"])
 @require_auth
 def reboot_pi():
     try:
@@ -221,7 +200,7 @@ def send_test_email():
 @app.route("/alerts", methods=["GET"])
 @require_auth
 def alerts_get():
-    return jsonify({"rules": alerts.status(), "settings": alerts.get_settings(), "history": alerts.history(get_network_id())[:60],
+    return jsonify({"rules": alerts.status(), "settings": alerts.get_settings(), "history": [dict(h, text=gateway_check.display_text(h)) for h in alerts.history(get_network_id())[:60]],
                     "snooze_until": snooze.until(),
                     "available": {"ntfy": notify.configured(), "email": mailer.is_configured()}})
 
@@ -282,7 +261,7 @@ def notify_test():
     except Exception as e:
         return jsonify({"status": "error", "output": str(e)}), 400
 
-@app.route("/mail/send-report")
+@app.route("/mail/send-report", methods=["POST"])
 @require_auth
 def send_current_report():
     # On-demand version of daily_summary.py's automated email -- reuses the
@@ -553,13 +532,23 @@ def report_status():
             pass
     return jsonify(out)
 
+CONNECTIVITY_BUCKETS, CONNECTIVITY_MIN_STEP_MIN = 150, 2
+
+
+def connectivity_step(days):
+    """Bucket width in minutes for the connectivity bar: about 150 buckets across the range, never finer than the
+    per-minute checks can fill (2 min). A day gets 10-minute buckets (was 12), the last few hours 2-3 minutes, so a
+    burst's start and end are visible instead of one pink block."""
+    return max(CONNECTIVITY_MIN_STEP_MIN, int(-(-days * 1440 // CONNECTIVITY_BUCKETS)))
+
+
 @app.route("/report/connectivity")
 def report_connectivity():
     """Data behind the dashboard's connectivity bar: coarse buckets of online/loss/latency (a missing bucket means the
     monitor recorded nothing then) and the short drops, so the bar can show degraded time and gaps next to outages."""
     days = parse_days(1)
     where = days_clause(days)
-    step = max(5, int(round(days * 1440 / 120)))
+    step = connectivity_step(days)
     def series(measurement, extra=""):
         rows = influx_query(f"SELECT mean(value) AS v FROM {measurement} {where}{extra} GROUP BY time({step}m) fill(none)")
         return {r["time"]: r["v"] for r in rows if r.get("v") is not None}
@@ -586,12 +575,27 @@ def report_connectivity():
     return jsonify({"step_min": step, "buckets": buckets, "blips": blips[-300:]})
 
 # Units the monitor depends on: (system-wide?, name). Timers are checked together with the service they start.
-HEALTH_UNITS = [(True, "influxdb")] + [(False, u) for u in (
-    "netcheck.timer", "net_advanced.timer", "speed_logger.timer", "sys_monitor.timer", "device_scan.timer", "dns_check.timer",
-    "wifi_scan.timer", "pi_health.timer", "alerts.timer", "multi_speed.timer", "modem_stats.timer", "port_scan.timer",
-    "path_monitor.timer", "link_health.timer", "lan_speed.timer", "service_check.timer", "quality_score.timer", "weather.timer",
-    "netmon-web.service", "netmon-blip.service", "netmon-routerlog.service",
-    "netmon-gateway.service", "netmon-api.service")]
+ENABLED_STATES = {"enabled", "enabled-runtime", "static", "linked", "linked-runtime", "alias"}
+
+
+def monitor_units(run=subprocess.run):
+    """The monitor's own user units that are switched on, read from systemd/*.in so a new check is never left out: each timer
+    (scheduled checks) and each service that has no timer (the always-on ones). If systemctl cannot say, all of them."""
+    names = sorted(p.name[:-3] for p in (config.APP_DIR / "systemd").glob("*.in"))
+    timed = {n[:-len(".timer")] for n in names if n.endswith(".timer")}
+    units = [n for n in names if n.endswith(".timer")] + [n for n in names if n.endswith(".service") and n[:-len(".service")] not in timed]
+    try:
+        states = run(["systemctl", "--user", "is-enabled", *units], capture_output=True, text=True, timeout=15).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return units
+    if len(states) != len(units) or all(st == "not-found" for st in states):
+        return units                    # systemctl cannot say, or none is installed as a unit (run by hand, a container, CI)
+    return [u for u, st in zip(units, states) if st in ENABLED_STATES]
+
+
+def health_units():
+    return [(True, "influxdb")] + [(False, u) for u in monitor_units()]
+
 
 def _systemctl_state(system, units):
     """{unit: {"ActiveState":…, "Result":…}} for the given units."""
@@ -606,8 +610,9 @@ def _systemctl_state(system, units):
 
 def service_health():
     problems = []
+    units = health_units()
     for system in (True, False):
-        names = [u for sysflag, u in HEALTH_UNITS if sysflag == system]
+        names = [u for sysflag, u in units if sysflag == system]
         names = [u if u.endswith((".service", ".timer")) else u + ".service" for u in names]     # systemd reports Ids with the suffix
         wanted = names + [u[:-6] + ".service" for u in names if u.endswith(".timer")]
         try:
@@ -632,7 +637,7 @@ def service_health():
                 problems.append({"unit": "data", "problem": f"nothing recorded for {age // 60} min"})
     except Exception:
         pass
-    return {"ok": not problems, "problems": problems, "checked": len(HEALTH_UNITS), "data_age_s": age}
+    return {"ok": not problems, "problems": problems, "checked": len(units), "data_age_s": age}
 
 @app.route("/health/services")
 @require_auth
@@ -774,6 +779,12 @@ def sla_report():
     rows = sla.recent(months, net)
     return jsonify({"months": rows, "sentences": [sla.describe(r) for r in rows]})
 
+@app.route("/network/setup")
+def network_setup():
+    """What the pages should call the device the monitor is cabled to. Names only, so it needs no sign-in."""
+    return jsonify(netsetup.public())
+
+
 @app.route("/networks/<net_id>/settings", methods=["POST"])
 @require_auth
 def networks_settings_update(net_id):
@@ -870,7 +881,7 @@ def _fetch_outages(days):
             "end": end_dt.strftime("%Y-%m-%d %H:%M:%S") + " UTC",
             "duration_seconds": round(duration, 1),
             "cause": diag["cause"] if diag else None,
-            "cause_label": outage_diag.LABELS.get(diag["cause"]) if diag else None,
+            "cause_label": outage_diag.labels(outage_diag.entry_words(diag)).get(diag["cause"]) if diag else None,
             "cause_summary": diag["summary"] if diag else None,
             "weather": diag.get("weather") if diag else None,
             "weather_end": diag.get("weather_end") if diag else None,
@@ -1042,7 +1053,8 @@ def insights_isp():
                 causes[e["cause"]] = causes.get(e["cause"], 0) + 1
         except ValueError:
             pass
-    return jsonify(insights.isp_report(influx_query, days_clause(days), days, causes=causes))
+    return jsonify(insights.isp_report(influx_query, days_clause(days), days, causes=causes,
+                                       words=netsetup.words(_network_param(), None, time.time() - days * 86400)))
 
 def blip_data(days, net_id):
     """Short-drop summary for one location (or all if net_id is None)."""
@@ -1166,6 +1178,7 @@ def diagnostics_path():
         return jsonify({"status": "error", "output": "No route scan yet (runs every 10 minutes)."}), 404
     if snap.get("network_id") not in (None, get_network_id()):
         return jsonify({"status": "error", "output": "No route scan yet for this location (runs every 10 minutes)."}), 404
+    snap = gateway_check.review(snap)
     snap["route_changes_30d"] = len(events.list_events(30, {"route_change"}, network_id=get_network_id()))
     return jsonify(snap)
 

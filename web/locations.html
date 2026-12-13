@@ -35,7 +35,7 @@
   .meta { color: var(--text-secondary); font-size: 0.82rem; margin-bottom: 0.8rem; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.6rem 0.9rem; }
   label { display: block; font-size: 0.76rem; color: var(--text-secondary); margin-bottom: 0.15rem; }
-  input, textarea, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.6rem; width: 100%; }
+  input, textarea, select, button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.6rem; width: 100%; }
   textarea { min-height: 4.5rem; resize: vertical; }
   button { cursor: pointer; width: auto; } button:hover { border-color: var(--series-1); }
   button.primary { background: var(--series-1); color: #fff; border-color: transparent; }
@@ -119,6 +119,11 @@ function card(n) {
       ${n.is_current ? '<span class="pill here">connected now</span>' : ''}${unnamed ? '<span class="pill unnamed">not named yet</span>' : ''}
       <button data-act="rename">${unnamed ? 'Name this location' : 'Rename'}</button></div>
     <div class="meta">${id} · first seen ${ago(n.first_seen)} · last data ${n.is_current ? 'now' : ago(n.last_seen)}${n.detected_isp ? ' · network registered to ' + esc(n.detected_isp) : ''}</div>
+    <h3>How it is wired</h3>
+    <div class="grid">
+      <div><label>Network setup</label><select data-f="setup">${[['', 'Not chosen'], ['router', 'Modem > router > Pi'], ['modem', 'Modem > Pi, router on another modem port'], ['combined', 'Combined modem/router > Pi']].map(([v, t]) => `<option value="${v}"${(s.setup || '') === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+    </div>
+    <div class="hint">Decides what pages, alerts and reports call the device the Pi's cable goes into.</div>
     <h3>Provider</h3>
     <div class="grid">
       <div><label>Provider name</label><input data-f="provider.name" value="${esc(p.name)}" placeholder="e.g. GammaNet"></div>

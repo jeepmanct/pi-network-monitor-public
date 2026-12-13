@@ -38,6 +38,7 @@ import path_monitor
 import port_scan
 import service_check
 import snooze
+import netsetup
 from network_id import get_network_id
 
 RULES_FILE = config.DATA_DIR / "alert_rules.json"
@@ -211,9 +212,9 @@ def service_rules():
 
 def effective_rules():
     over = _read(RULES_FILE, {})
-    out = []
+    out, w = [], netsetup.words()
     for r in DEFAULT_RULES + service_rules():
-        r = dict(r)
+        r = dict(localize(r, w))
         r.setdefault("enabled", True)
         r.update({k: v for k, v in over.get(r["id"], {}).items() if k in OVERRIDABLE})
         out.append(r)
@@ -328,6 +329,24 @@ def influx_query(sql):
         return [dict(zip(s["columns"], row)) for row in s["values"]]
     except (KeyError, IndexError):
         return []
+
+
+def localize(rule, w=None):
+    """A copy of a built-in rule with the gateway named for the network's setup (see netsetup.py)."""
+    w = w or netsetup.words()
+    if not w.setup:
+        return rule
+    texts = {"bufferbloat": ("The router is queueing", f"The {w.gw} is queueing"),
+             "isp_segment_loss": ("Your own router is not the cause if it shows no loss.",
+                                  f"The link to your {w.gw} is not the cause if it shows no loss." if w.at_modem else f"Your own {w.gw} is not the cause if it shows no loss."),
+             "gateway_loss": ("your router averaged {value} over the last {window} min (limit {threshold}). Check the cable, the switch port or the router itself.",
+                              f"your {w.gw} averaged {{value}} over the last {{window}} min (limit {{threshold}}). Check the cable, the {w.gw if w.at_modem else 'switch'} port or the {w.gw} itself.")}
+    out = dict(rule)
+    if rule["id"] == "gateway_loss":
+        out["name"] = f"Loss to your {w.gw}"
+    if rule["id"] in texts and rule.get("text"):
+        out["text"] = rule["text"].replace(*texts[rule["id"]])
+    return out
 
 
 def threshold_for(rule, plan):

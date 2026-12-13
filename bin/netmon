@@ -43,6 +43,8 @@ Usage: netmon <command>
   config            edit netmon.conf, then restart
   update [--check]  safe update: test the new version first, apply, verify, roll back if unhealthy
   config-check      validate netmon.conf
+  known-cause list|add FROM TO REASON|remove ID
+                    mark a period with a known cause (moving equipment, a support restart): reports leave it out and list it
   uninstall         remove services (keeps your data)
 EOF
 }
@@ -165,6 +167,7 @@ PYEOF
   config)           "${EDITOR:-nano}" "$APP_DIR/netmon.conf" && "$0" restart ;;
   update)           exec "$APP_DIR/scripts/update.sh" "${2:-}" ;;
   config-check)     "$PY" "$APP_DIR/src/configcheck.py" ;;
+  known-cause)      shift; "$PY" "$APP_DIR/src/known_causes.py" "${@:-list}" ;;
   uninstall)        exec "$APP_DIR/uninstall.sh" ;;
   *)                usage ;;
 esac

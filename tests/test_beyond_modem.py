@@ -94,7 +94,7 @@ def test_evidence_pdf_has_the_beyond_the_modem_section(tmp_path, monkeypatch):
     d = evidence.gather(7)
     d["beyond"] = BEYOND
     seen = []
-    monkeypatch.setattr(beyond_modem, "method_note", lambda: seen.append(1) or "note")
+    monkeypatch.setattr(beyond_modem, "method_note", lambda ip=None: seen.append(1) or "note")
     assert open(evidence.build_pdf(tmp_path / "ev.pdf", d), "rb").read(5) == b"%PDF-" and seen
 
 
@@ -108,5 +108,5 @@ def test_case_pdf_has_the_beyond_the_modem_section(tmp_path, register_networks, 
     c = case.gather(inc["id"])
     c["beyond"] = BEYOND
     seen = []
-    monkeypatch.setattr(beyond_modem, "method_note", lambda: seen.append(1) or "note")
+    monkeypatch.setattr(beyond_modem, "method_note", lambda ip=None: seen.append(1) or "note")
     assert open(case.build_pdf(tmp_path / "case.pdf", c), "rb").read(5) == b"%PDF-" and seen

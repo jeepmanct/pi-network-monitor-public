@@ -56,7 +56,7 @@ def test_every_route_needs_the_login_on_the_lan(client, ran, method, path):
 def test_a_cross_site_page_cannot_post_an_action(client, ran):
     r = client.post("/netmon/action", json={"action": "status"}, headers={"Host": "localhost:5050", "Origin": "https://evil.example.com"},
                     environ_overrides={"REMOTE_ADDR": TAILNET})
-    assert r.status_code == 401 and not ran
+    assert r.status_code in (401, 403) and not ran
 
 
 # --- the allowlist -------------------------------------------------------------------------------------------------------------

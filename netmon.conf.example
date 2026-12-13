@@ -126,6 +126,19 @@ BACKUP_TARGET=
 # Default 1.1.1.1; set to off to disable.
 #PING_TARGET_2=1.1.1.1
 
+# Extra points the drop monitor tests once a second, so each drop records what else failed with it. All found automatically:
+#   TRAFFIC_PROBES  an ordinary TCP connection (PING_TARGET port 443) and DNS lookup (PING_TARGET_2), which are not ping. on/off
+#   PROVIDER_DNS    the provider's DNS server, found by asking whoami.akamai.net through the modem. An address, or off
+#   PROVIDER_DOMAIN the provider's router names (such as cv.net), used to pick a router deeper in its network. Normally found itself
+#   ASN_LOOKUP      looks up which network owns each router address (Team Cymru's public DNS service; only router addresses are
+#                   sent), to name it in reports and find where the route leaves the provider. on/off
+#   PING_TARGET_V6  pinged when the line has IPv6. Default 2001:4860:4860::8888; off to disable
+#TRAFFIC_PROBES=on
+#PROVIDER_DNS=
+#PROVIDER_DOMAIN=
+#ASN_LOOKUP=on
+#PING_TARGET_V6=2001:4860:4860::8888
+
 # Independent destinations pinged together with each hop measurement (comma separated, up to 6 with PING_TARGET) so the evidence can
 # show "every destination dropped at once" versus one server. Default 8.8.8.8,1.1.1.1,9.9.9.9,208.67.222.222.
 #LOSS_DESTS=8.8.8.8,1.1.1.1,9.9.9.9,208.67.222.222
@@ -135,7 +148,12 @@ BACKUP_TARGET=
 
 # Only if you moved the monitor from behind your router to the modem: when you did (local time). The evidence report then keeps
 # readings before and after that moment apart. Write it with a T and no spaces. Default: unset.
+# This is only the date. How the Pi is wired NOW is chosen under Settings > Your network setup.
 #MODEM_MOVE_AT=YYYY-MM-DDTHH:MM
+
+# The Outage Summary lists drops of 5 seconds or more that have no outage entry ("short drops"), starting from this day.
+# Default 2026-12-08.
+#SHORT_DROPS_SINCE=YYYY-MM-DD
 
 # How many pings (a second apart) the once-a-minute check tries before calling the internet down. Default 3: one lost ping is routine
 # on a lossy line and no longer starts an outage.

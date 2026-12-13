@@ -18,6 +18,7 @@ import os
 import time
 
 import config
+import netsetup
 
 CONFLICT_FLIPS = 2           # owner changes within CONFLICT_WINDOW that make a conflict
 CONFLICT_WINDOW = 30 * 60
@@ -81,13 +82,14 @@ def analyse(neigh, gateway_ip, state, now=None, names=None):
 
     gw_mac = neigh.get(gateway_ip) if gateway_ip else None
     gw = state["gw"]
+    w = netsetup.words()
     if gw_mac:
         if gw.get("ip") == gateway_ip and gw.get("mac") not in (None, gw_mac):
             gw["flips"] = [t for t in gw.get("flips", []) if now - t < GATEWAY_WINDOW] + [now]
             if len(gw["flips"]) >= GATEWAY_FLIPS:
-                emit("gateway_flap", "gateway_mac_flap", "critical", "Your router's address keeps changing owner",
+                emit("gateway_flap", "gateway_mac_flap", "critical", f"Your {w.gw}'s address keeps changing owner",
                      f"{gateway_ip} switched between hardware addresses {gw['mac']} and {gw_mac} {len(gw['flips'])} times in the last hour. "
-                     f"Two devices are answering for your router: a second router or rogue DHCP server, or someone intercepting traffic.")
+                     f"Two devices are answering for your {w.gw}: a second router or rogue DHCP server, or someone intercepting traffic.")
         gw.update(ip=gateway_ip, mac=gw_mac)
 
     by_mac = {}

@@ -487,10 +487,10 @@ function authHeader(reprompt) {
   }
   return `Basic ${creds}`;
 }
-async function authedFetch(path, retrying) {
+async function authedFetch(path, retrying, method) {
   const a = authHeader(!!retrying); if (!a) throw new Error('sign-in cancelled');
-  const r = await fetch(API + path, { headers: { Authorization: a } });
-  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return authedFetch(path, true); }
+  const r = await fetch(API + path, { method: method || 'GET', headers: { Authorization: a } });
+  if (r.status === 401 && !retrying) { sessionStorage.removeItem('monitor_api_creds'); return authedFetch(path, true, method); }
   return r;
 }
 const $ = id => document.getElementById(id);
@@ -544,7 +544,7 @@ $('sendReportBtn').addEventListener('click', async e => {
   if (!confirm('Email the current report to the address saved in Settings?')) return;
   b.disabled = true; msg.textContent = 'Sending…';
   try {
-    const r = await authedFetch('/mail/send-report'), j = await r.json().catch(() => ({}));
+    const r = await authedFetch('/mail/send-report', false, 'POST'), j = await r.json().catch(() => ({}));
     msg.textContent = j.output || (r.ok ? 'Sent.' : `HTTP ${r.status}`);
   } catch (err) { msg.textContent = err.message; }
   b.disabled = false;

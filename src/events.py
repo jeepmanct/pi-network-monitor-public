@@ -92,7 +92,8 @@ def list_events(days=7, kinds=None, limit=1000, network_id=None):
     out = [e for e in _load() if e["t"] >= cutoff and (not kinds or e["kind"] in kinds)
            and (wanted is None or e.get("network_id") in wanted or e.get("network_id") is None or e["kind"] == "network_change")]
     out.sort(key=lambda e: e["t"], reverse=True)
-    return out[:limit]
+    import gateway_check                    # shown wording only: the stored file is not changed
+    return [dict(e, detail=gateway_check.display_text(e)) for e in out[:limit]]
 
 
 if __name__ == "__main__":

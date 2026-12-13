@@ -107,7 +107,7 @@ if (window.location.protocol === 'https:') {
 
   <!-- Short drops -->
   <h2>Short drops</h2>
-  <div class="caption">The monitor pings your router, your provider's first hop and the internet once a second. A drop is two or more lost packets in a row, which the once-a-minute checks can't see.</div>
+  <div class="caption">The monitor pings your <span data-term="gw">router</span>, your provider's first hop and the internet once a second. A drop is two or more lost packets in a row, which the once-a-minute checks can't see.</div>
   <div class="card"><ul class="findings" id="dropFindings"><li class="caption">Loading…</li></ul>
     <div class="grid" style="margin-top:.7rem"><div><div class="ctitle">Drops by hour of day</div><div id="chDrops"></div></div>
     <div><div class="ctitle">Longest drops</div><div class="tablewrap" id="dropTable"></div></div></div>
@@ -205,17 +205,17 @@ async function loadDrops() {
     const d = await api('/insights/blips?days=' + document.getElementById('days').value);
     document.getElementById('dropFindings').innerHTML = d.findings.map(f => `<li>${esc(f)}</li>`).join('');
     document.getElementById('chDrops').innerHTML = nonEmpty(d.by_hour) ? bars(d.by_hour, [...Array(24).keys()].map(hourLabel), { every: 3, min: 2, cls: () => 'bar2', label: 'Drops by hour' }) : '<div class="caption">No short drops recorded.</div>';
-    const label = k => ({ gateway: 'your router', isp: "provider's first hop", beyond: 'beyond the provider', upstream: 'past your router', unknown: '–' }[k] || k);
+    const label = x => x.where_label || (d.where_short || {})[x.where] || x.where;
     document.getElementById('dropTable').innerHTML = d.worst.length
       ? `<table><thead><tr><th>When</th><th class="num">Length</th><th>Also seen at</th></tr></thead><tbody>` +
-        d.worst.slice(0, 8).map(w => `<tr><td>${new Date(w.t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })}</td><td class="num">${w.estimated ? 'about ' : ''}${w.seconds} s</td><td>${esc(label(w.where))}</td></tr>`).join('') + '</tbody></table>'
+        d.worst.slice(0, 8).map(w => `<tr><td>${new Date(w.t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })}</td><td class="num">${w.estimated ? 'about ' : ''}${w.seconds} s</td><td>${esc(label(w))}</td></tr>`).join('') + '</tbody></table>'
       : '<div class="caption">None.</div>';
     const bursts = d.bursts || [], span = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
     document.getElementById('burstNote').textContent = bursts.length
       ? `Drops no more than ${Math.round(d.burst_gap_s / 60)} minutes apart, grouped. Showing the latest ${bursts.length} of ${d.burst_count}.` : '';
     document.getElementById('burstTable').innerHTML = bursts.length
       ? `<table><thead><tr><th>Started</th><th class="num">Lasted</th><th class="num">Drops</th><th class="num">Time lost</th><th>Mostly seen at</th></tr></thead><tbody>` +
-        bursts.map(b => `<tr><td>${new Date(b.t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td class="num">${span(b.seconds)}</td><td class="num">${b.drops}</td><td class="num">${b.estimated ? 'about ' : ''}${span(b.lost_seconds)}</td><td>${esc(label(b.where))}</td></tr>`).join('') + '</tbody></table>'
+        bursts.map(b => `<tr><td>${new Date(b.t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td><td class="num">${span(b.seconds)}</td><td class="num">${b.drops}</td><td class="num">${b.estimated ? 'about ' : ''}${span(b.lost_seconds)}</td><td>${esc(label(b))}</td></tr>`).join('') + '</tbody></table>'
       : '<div class="caption">No bursts in this period.</div>';
   } catch (e) {
     document.getElementById('dropFindings').innerHTML = `<li class="err">Could not load: ${esc(e.message)}</li>`;
@@ -232,7 +232,7 @@ async function loadDns() {
       d.resolvers.map(r => `<tr class="${r.resolver === d.fastest ? 'best' : ''}"><td>${esc(r.resolver)}</td>
         <td class="num">${r.uncached_ms ?? '–'} ms</td><td class="num">${r.uncached_max_ms ?? '–'} ms</td>
         <td class="num">${r.cached_ms ?? '–'} ms</td><td class="num">${r.reliability_pct ?? '–'}%</td></tr>`).join('') + '</tbody></table>' +
-      `<div class="note">"router" is your gateway, "system" is what this Pi uses by default.</div>`;
+      `<div class="note">"router" is your <span data-term="gw">gateway</span>, "system" is what this Pi uses by default.</div>`;
   } catch (e) { el.innerHTML = `<div class="err">Could not load: ${esc(e.message)}</div>`; }
 }
 

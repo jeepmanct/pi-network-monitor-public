@@ -170,8 +170,9 @@ def test_a_drop_is_confirmed_only_when_a_second_destination_lost_packets_too():
     assert blipmon.trusted({"confirmed": True}) and blipmon.trusted({}) and not blipmon.trusted({"confirmed": False})
 
 
-def test_a_real_connection_is_tried_the_moment_a_loss_run_becomes_a_drop():
+def test_a_real_connection_is_tried_the_moment_a_loss_run_becomes_a_drop(monkeypatch):
     import time
+    monkeypatch.setattr(blipmon.drop_probe, "run_safely", lambda *a, **k: None)     # no real burst left running into later tests
     tr, lock = blipmon.Tracker("internet"), __import__("threading").Lock()
     tried = []
     s = blipmon.Stream("internet", "8.8.8.8", tr, lock, probe_ips=["8.8.8.8", "1.1.1.1"], tcp=lambda ip: tried.append(ip) or False)

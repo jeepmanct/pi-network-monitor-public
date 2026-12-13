@@ -95,6 +95,17 @@ def init(app):
             resp.headers["Vary"] = "Origin"
         return resp
 
+    @app.before_request
+    def refuse_cross_site_changes():
+        """A request that changes something (anything but GET/HEAD/OPTIONS) is refused when the browser says it came from another
+        site, whether or not it carries the login: a page you merely visit must not be able to press Reboot with a saved password."""
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return None
+        origin = request.headers.get("Origin")
+        if (request.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site" or (origin and not origin_ok(origin)):
+            return {"status": "error", "output": "Refused: request came from another website."}, 403
+        return None
+
     @app.get("/auth/status")
     def auth_status():
         return {"required": not trusted(), "mode": mode()}

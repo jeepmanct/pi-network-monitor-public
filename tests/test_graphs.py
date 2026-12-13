@@ -55,3 +55,20 @@ def test_maintenance_restarts_are_returned_so_the_graphs_can_mark_them(influx):
     events.record("outage", "Not maintenance", ts=now - 1800, influx=False)
     assert graphs.maintenance_times(now - 86400, now) == [now - 3600]
     assert graphs.data(1, None, lambda q: [], [], now=now)["maintenance"] == [now - 3600]
+
+
+def test_one_missed_step_is_bridged_only_between_two_up_steps():
+    assert graphs.bridged([1, None, 1]) == [1]
+    assert graphs.bridged([1, None, 1, None, 1]) == [1, 3]
+    for blank in ([1, None, 0], [0, None, 1], [0, None, 0], [1, None, None, 1], [None, 1], [1, None], [None, None, None], []):
+        assert graphs.bridged(blank) == [], blank
+
+
+def test_only_the_router_and_web_rows_are_bridged_and_readings_are_untouched():
+    rows = [{"time": 300, "v": 1}, {"time": 600, "v": None}, {"time": 900, "v": 1}]
+    status = lambda days: next(p for p in graphs.data(days, None, lambda q: [({}, rows)], [], now=10**7)["panels"] if p["id"] == "status")
+    lines = {s["name"]: s for s in status(1)["series"]}
+    assert {n for n, s in lines.items() if "bridged" in s} == {"Router (ping)", "Internet (web)"}
+    assert lines["Router (ping)"]["bridged"] == [1] and lines["Router (ping)"]["v"] == [1, None, 1]
+    assert status(7)["step"] > graphs.BRIDGE_MAX_STEP                   # a wide empty step is a real hole
+    assert not any("bridged" in s for s in status(7)["series"])

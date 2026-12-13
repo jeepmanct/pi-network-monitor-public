@@ -86,10 +86,10 @@ def multi_ping():
     }
     for metric, host in targets.items():
         try:
-            out = subprocess.check_output(["ping", "-c", "1", "-W", "1", host], stderr=subprocess.DEVNULL)
-            line = [l for l in out.decode().split("\n") if "time=" in l]
-            if line:
-                ms = float(line[0].split("time=")[1].split(" ms")[0])
+            # a few packets, so one lost reply doesn't leave a hole in the chart; no reply at all still does
+            out = subprocess.check_output(["ping", "-c", "3", "-i", "0.2", "-W", "1", "-q", host], stderr=subprocess.DEVNULL)
+            ms = pingutil.parse_ping_summary(out.decode())[1]
+            if ms is not None:
                 report(metric, round(ms, 2))
         except Exception as e:
             logging.error("Ping %s error: %s", host, e)

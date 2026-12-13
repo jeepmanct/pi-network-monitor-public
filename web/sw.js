@@ -1,7 +1,7 @@
 // Service worker: lets the app open instantly and show its last-seen pages when the Pi is
 // unreachable. Only same-origin GETs are handled; every call to the API and to other services (other
 // ports) goes straight to the network, so data is never stale or cached here.
-const VERSION = 'netmon-v21';
+const VERSION = 'netmon-v22';
 const SHELL = ['index.html', 'glance.html', 'status.html', 'alerts.html', 'devices.html', 'diagnostics.html', 'incidents.html', 'insights.html',
                'locations.html', 'timeline.html', 'tiles.html', 'patterns.html', 'router_log.html', 'live_drops.html', 'case_file.html', 'router_wifi.html', 'graphs.html', 'health.html', 'selfimprove.html', 'call.html', 'report.html', 'settings.html', 'sharing.html', 'outside_logins.html', 'outage_summary.html', 'about.html', 'reference.html', 'graphs.html?view=tiles', 'pwa.js', 'auth.js', 'icons.js', 'nav.js', 'manifest.webmanifest', 'icon-192.png', 'apple-touch-icon.png'];
 

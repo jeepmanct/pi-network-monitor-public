@@ -21,11 +21,17 @@ import incidents
 import insights
 import netsettings
 import outage_diag
+import netsetup
 from network_id import get_label
 
 PAD_SECONDS = 30 * 60
 BASELINE_DAYS = 7
 SEGMENTS = (("gateway", "Your router"), ("isp", "Provider's first hop"), ("internet", "The internet"))
+
+
+def segments(w=netsetup.UNSET):
+    """SEGMENTS with the gateway named for the network's setup."""
+    return (("gateway", f"Your {w.gw}"),) + SEGMENTS[1:]
 
 
 def _query(sql):
@@ -107,25 +113,39 @@ def gather(incident_id):
         pass
     route = [{"hop": int(k), "ip": names.get(k, ("", "", ""))[0], "name": names.get(k, ("", "", ""))[1], "label": names.get(k, ("", "", ""))[2],
               "loss": v.get("loss"), "ms": v.get("ms")} for k, v in sorted(hops.items())]
+    note = route_note(route, seg.get("gateway", {}).get("avg"))
 
     plan = insights.load_plan(nid)
     speeds = [r["v"] for r in _query(f"SELECT value AS v FROM speedtest_download_mbps WHERE {w}")]
     speed = {"tests": len(speeds), "min": min(speeds) if speeds else None, "avg": statistics.mean(speeds) if speeds else None,
              "plan_down": plan["down"], "normal": _one(f"SELECT median(value) AS v FROM speedtest_download_mbps WHERE {_scope(nid, start - BASELINE_DAYS * 86400, start - 3600)}")}
 
-    equipment = own_equipment(nid, a, b, seg)
+    w = netsetup.words(nid, b, a)
+    equipment = own_equipment(nid, a, b, seg, w)
     timeline = [e for e in events.list_events(365, network_id=nid, limit=3000) if a <= e["t"] <= b]
     timeline.sort(key=lambda e: e["t"])
-    case = {"incident": inc, "location": get_label(nid), "network_id": nid, "provider": netsettings.get(nid)["provider"],
+    case = {"words": w, "incident": inc, "location": get_label(nid), "network_id": nid, "provider": netsettings.get(nid)["provider"],
             "window": {"start": start, "end": inc["end"], "ongoing": inc["end"] is None, "padded": [a, b]},
-            "during": during, "normal": normal, "outages": outages, "drops": drops, "segments": seg, "route": route, "speed": speed,
+            "during": during, "normal": normal, "outages": outages, "drops": drops, "segments": seg, "route": route, "route_note": note, "speed": speed,
             "equipment": equipment, "timeline": timeline, "generated": time.time(),
             "beyond": beyond_modem.section(nid, [{"start": o["start"], "end": o["end"]} for o in outages], drops, _query)}
     case["findings"] = findings(case)
     return case
 
 
-def own_equipment(nid, a, b, seg):
+def route_note(route, direct_loss):
+    """What to say under the route table when hop 1 shows loss that the once-a-second direct pings do not (see gateway_check.py).
+    `direct_loss` is their average loss % over the incident, None if there were none."""
+    first = next((r for r in route if r["hop"] == "01" and r["loss"]), None)
+    if not first or (direct_loss is not None and direct_loss >= 1.0):
+        return None
+    seen = ("There are no direct pings from this period to confirm it" if direct_loss is None
+            else f"Direct pings to it over the same period lost {direct_loss:.2f}%")
+    return (f"The {first['loss']:.1f}% shown for hop 1 is not counted as loss there. {seen}; such a device can skip some of the "
+            "route scan's questions while passing traffic.")
+
+
+def own_equipment(nid, a, b, seg, w=netsetup.UNSET):
     """Checks that rule your own equipment in or out. Each: {"check", "ok", "detail"}."""
     items = []
 
@@ -152,7 +172,7 @@ def own_equipment(nid, a, b, seg):
         items.append({"check": "Pi storage health", "ok": not ro, "detail": "normal" if not ro else "filesystem went read-only"})
     g = seg.get("gateway", {})
     if g.get("avg") is not None:
-        items.append({"check": "Router responsiveness (1 packet per second)", "ok": g["avg"] < 1.0 and (g.get("max") or 0) < 5,
+        items.append({"check": f"{w.Gw} responsiveness (1 packet per second)", "ok": g["avg"] < 1.0 and (g.get("max") or 0) < 5,
                       "detail": f"{100 - g['avg']:.2f}% of packets answered"})
     return items
 
@@ -175,13 +195,13 @@ def findings(c):
         causes = {}
         for o in c["outages"]:
             causes[o["cause"] or "unknown"] = causes.get(o["cause"] or "unknown", 0) + 1
-        label = ", ".join(f"{v} {outage_diag.LABELS.get(k, k).lower()}" for k, v in causes.items())
+        label = ", ".join(f"{v} {outage_diag.labels(c.get('words') or netsetup.UNSET).get(k, k).lower()}" for k, v in causes.items())
         out.append(f"{len(c['outages'])} outage(s) totalling {total / 60:.1f} minutes ({label}).")
     if c["drops"]:
         rep = insights.blip_report(c["drops"], 1)
         out.extend(rep["findings"][:2])
     seg = c["segments"]
-    bits = [f"{label.lower()} {seg[k]['avg']:.2f}%" for k, label in SEGMENTS if seg.get(k, {}).get("avg") is not None]
+    bits = [f"{label.lower()} {seg[k]['avg']:.2f}%" for k, label in segments(c.get("words") or netsetup.UNSET) if seg.get(k, {}).get("avg") is not None]
     if bits:
         out.append("Average packet loss by measurement point: " + ", ".join(bits) + ".")
     sp = c["speed"]
@@ -201,6 +221,7 @@ def build_pdf(path, c):
     from pathlib import Path
     from reportlab.lib.units import inch
     from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer
+    import evidence
     import pdfutil
     kit = pdfutil.Kit()
     H1, H2, B, S, table = kit.H1, kit.H2, kit.B, kit.S, kit.table
@@ -277,6 +298,8 @@ def build_pdf(path, c):
         story.append(table([["HOP", "ADDRESS", "WHO", "LOSS", "LATENCY"]] +
                            [[r["hop"], Paragraph(esc((r["ip"] or "* * *") + (" " + r["name"] if r["name"] else "")), S), Paragraph(esc(r["label"]), S), num(r["loss"], "%", 1), num(r["ms"], " ms", 1)] for r in c["route"]],
                           [0.4 * inch, 2.9 * inch, 1.9 * inch, 0.8 * inch, 1.0 * inch]))
+        if c.get("route_note"):
+            story.append(Paragraph(esc(c["route_note"]), S))
     if c["equipment"]:
         story.append(KeepTogether([
             Paragraph("Ruling out your own equipment", H2),
@@ -290,7 +313,10 @@ def build_pdf(path, c):
         story.append(Paragraph("Notes", H2))
         for note in inc["notes"]:
             story.append(Paragraph(f"<b>{fmt(note['t'])}</b> &mdash; {esc(note['text'])}", B))
-    story += [Spacer(1, 10), Paragraph("Measured by a Raspberry Pi on the customer's network: a ping every second to the modem, the provider's first hop and the "
+    story.append(Paragraph(evidence.FCC_RULES_HEADING, H2))
+    story += [Paragraph("&bull; " + esc(v), B) for v in evidence.FCC_RULES]
+    story += [Spacer(1, 10), Paragraph(evidence.FCC_NOTICE, B), Spacer(1, 10),
+              Paragraph(f"Measured by a Raspberry Pi on the customer's network: a ping every second to the {(c.get('words') or netsetup.UNSET).hop1}, the provider's first hop and the "
                                        "internet, a route trace every 10 minutes, speedtests, and checks of the monitor's own cable and power. "
                                        "All readings are timestamped and stored locally.", S)]
     Path(path).parent.mkdir(parents=True, exist_ok=True)

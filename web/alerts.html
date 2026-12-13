@@ -126,10 +126,10 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
     </div>
   </div>
 
-  <h2>Automatic router restart</h2>
+  <h2>Automatic <span data-term="gw">router</span> restart</h2>
   <div class="card" id="recoveryCard">
-    <div class="caption" style="margin-bottom:.6rem">Off by default. With a smart plug on the router (Tasmota, Shelly and similar take plain web addresses), the Pi can switch it off and on when an outage has lasted too long and the router or the provider side is stuck. It never repeats within the cool-down and stops after the daily limit. Only addresses on your own network are accepted.</div>
-    <div class="row"><label><input type="checkbox" id="rcOn"> Restart the router automatically</label>
+    <div class="caption" style="margin-bottom:.6rem">Off by default. With a smart plug on the <span data-term="gw">router</span> (Tasmota, Shelly and similar take plain web addresses), the Pi can switch it off and on when an outage has lasted too long and the <span data-term="gw">router</span> or the provider side is stuck. It never repeats within the cool-down and stops after the daily limit. Only addresses on your own network are accepted.</div>
+    <div class="row"><label><input type="checkbox" id="rcOn"> Restart the <span data-term="gw">router</span> automatically</label>
       <label>after <input type="number" id="rcAfter" min="3" max="240" style="width:4.5rem"> minutes down</label>
       <label><input type="checkbox" id="rcProv"> also when only the provider side looks broken</label></div>
     <div class="row" style="margin-top:.6rem"><label>Plug "off" address <input type="text" id="rcOff" placeholder="http://192.168.1.60/cm?cmnd=Power%20Off"></label></div>
@@ -137,7 +137,7 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
     <div class="row" style="margin-top:.6rem"><label>Wait <input type="number" id="rcSecs" min="3" max="120" style="width:4.5rem"> seconds off</label>
       <label>cool-down <input type="number" id="rcCool" min="5" max="1440" style="width:4.5rem"> min</label>
       <label>at most <input type="number" id="rcMax" min="1" max="10" style="width:4rem"> a day</label>
-      <button id="rcSave">Save</button><button id="rcTest">Restart router now</button></div>
+      <button id="rcSave">Save</button><button id="rcTest">Restart <span data-term="gw">router</span> now</button></div>
     <div class="sub" id="rcLog" style="margin-top:.5rem"></div>
   </div>
 
@@ -262,11 +262,11 @@ document.getElementById('rcSave').addEventListener('click', async () => {
   try {
     await api('/recovery', { method: 'POST', body: JSON.stringify({ enabled: document.getElementById('rcOn').checked, after_min: +document.getElementById('rcAfter').value, on_provider: document.getElementById('rcProv').checked,
       off_url: document.getElementById('rcOff').value, on_url: document.getElementById('rcOnUrl').value, off_seconds: +document.getElementById('rcSecs').value, cooldown_min: +document.getElementById('rcCool').value, max_per_day: +document.getElementById('rcMax').value }) });
-    say('Router restart settings saved.'); await loadRecovery();
+    say(`${netWord('Gw', 'Router')} restart settings saved.`); await loadRecovery();
   } catch (e) { say(e.message, true); }
 });
 document.getElementById('rcTest').addEventListener('click', async () => {
-  if (!confirm('Cut power to the router for a few seconds now? The internet will be down for a couple of minutes.')) return;
+  if (!confirm(`Cut power to the ${netWord('gw', 'router')} for a few seconds now? The internet will be down for a couple of minutes.`)) return;
   try { say('Restarting…'); const r = await api('/recovery/cycle', { method: 'POST', body: JSON.stringify({ confirm: true }) }); say(r.output); await loadRecovery(); }
   catch (e) { say(e.message, true); }
 });

@@ -24,7 +24,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
+import archive
 import config
+import netsetup
 import outage_diag
 import pingutil
 import web_check
@@ -153,7 +155,7 @@ def spread(result, mark=LOSS_MARK):
     return "all" if all(lost) else "some"
 
 
-def where_loss_starts(records, mark=LOSS_MARK):
+def where_loss_starts(records, mark=LOSS_MARK, words=None):
     """Plain-English findings from several measurements (hop_log entries or drop probes); [] when there is no loss to talk about."""
     silent = silent_hops(load_log() + list(records))
     records = [mark_silent(r, silent) for r in records]
@@ -162,29 +164,32 @@ def where_loss_starts(records, mark=LOSS_MARK):
     if not lossy:
         return []
     n, total = len(lossy), len(records)
+    w = words or netsetup.span([r.get("t") for r, _ in lossy], next((r.get("network_id") for r, _ in reversed(lossy) if r.get("network_id")), None))
+    box = w.hop1
     kinds = [f[0] for _, f in lossy]
     out = []
     gw_n = kinds.count("gateway")
     hops = [f[1] for _, f in lossy if f[0] == "hop"]
     if gw_n * 2 > n:
-        out.append(f"Loss was seen in {n} of {total} path measurements, and in {gw_n} of those the modem itself lost packets, "
-                   "so the problem is between the NetMonitor Tool and the modem or in the modem.")
+        out.append(f"Loss was seen in {n} of {total} path measurements, and in {gw_n} of those the {box} itself lost packets, "
+                   f"so the problem is between the NetMonitor Tool and the {box} or in the {box}.")
     else:
         parts = []
         beyond = kinds.count("beyond")
         if hops:
             common = max({h["ip"] for h in hops}, key=lambda ip: sum(1 for h in hops if h["ip"] == ip))
             same = [h for h in hops if h["ip"] == common]
-            nth = "first hop beyond the modem" if min(h["ttl"] for h in same) <= 2 else f"hop {same[0]['ttl']}"
+            nth = f"first hop beyond the {box}" if min(h["ttl"] for h in same) <= 2 else f"hop {same[0]['ttl']}"
             parts.append(f"in {len(same)} of them loss first appeared at {nth} (the provider's network)")
         if beyond:
-            parts.append(f"in {beyond} the modem and the hops measured were clean and only the far destinations lost packets")
+            parts.append(f"in {beyond} the {box} and the hops measured were clean and only the far destinations lost packets")
         if gw_n:
-            parts.append(f"in {gw_n} the modem itself lost packets")
+            parts.append(f"in {gw_n} the {box} itself lost packets")
         out.append(f"Loss appeared in {n} of {total} path measurements; " + "; ".join(parts) + ".")
         if hops or beyond:
-            out.append("The modem answered every packet in " + (
-                "all of them." if not gw_n else f"{n - gw_n} of them.") + " Loss that starts after the modem is not caused by the home network.")
+            after = (f" Loss that starts after the {box} is past the {box}: in the modem, the line or the provider's network."
+                     if w.setup in ("router", "mixed") else f" Loss that starts after the {box} is not caused by the home network.")
+            out.append(f"The {box} answered every packet in " + ("all of them." if not gw_n else f"{n - gw_n} of them.") + after)
     spreads = [spread(r, mark) for r, _ in lossy]
     if spreads.count("all"):
         out.append(f"In {spreads.count('all')} of {n} lossy measurements every destination lost packets at the same moment "
@@ -201,15 +206,17 @@ def load_log(net_id=None, since=0):
         with open(LOG_FILE) as f:
             log = json.load(f)
     except (OSError, ValueError):
-        return []
+        log = []
+    log = archive.with_archive("hop_log", log, since)
     return [r for r in log if r["t"] >= since and (net_id is None or r.get("network_id") in (None, *as_ids(net_id)))]
 
 
 def save(entry):
-    log = load_log()
-    log.append(entry)
-    tmp = f"{LOG_FILE}.tmp"
     try:
+        log = archive.read_log(LOG_FILE)
+        log.append(entry)
+        archive.spill("hop_log", log[:-LOG_MAX])
+        tmp = f"{LOG_FILE}.tmp"
         with open(tmp, "w") as f:
             json.dump(log[-LOG_MAX:], f)
         os.replace(tmp, LOG_FILE)

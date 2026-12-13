@@ -132,9 +132,12 @@ async function loadRoute() {
       d.hops.map(h => `<tr class="${d.culprit && d.culprit.ttl === h.ttl ? 'culprit' : ''}">
         <td>${h.ttl}</td><td class="mono">${esc(h.ip || '* * *')}<div class="sub">${esc(h.name)}</div></td><td>${esc(h.label)}</td>
         <td class="num">${h.loss == null ? '–' : h.loss + '%'}</td><td class="num">${h.avg == null ? '–' : h.avg + ' ms'}</td>
-        <td style="width:25%"><span class="bar ${h.loss >= 30 ? 'loss' : ''}" style="width:${Math.max(2, 100 * (h.avg || 0) / maxMs)}%"></span></td></tr>`).join('') + '</tbody></table>';
+        <td style="width:25%"><span class="bar ${h.loss >= 30 && !h.unconfirmed ? 'loss' : ''}" style="width:${Math.max(2, 100 * (h.avg || 0) / maxMs)}%"></span></td></tr>`).join('') + '</tbody></table>';
     const notes = [];
-    if (d.culprit) notes.push(`<span class="err"><b>Loss begins at hop ${d.culprit.ttl}</b> (${esc(d.culprit.ip)}, ${esc(d.culprit.label)}): ${d.culprit.loss}% of probes lost there and at every hop after it.</span>`);
+    const gw = d.hops.find(h => h.unconfirmed);
+    if (gw) notes.push(`Hop ${gw.ttl} shows ${gw.loss}% here, but direct pings from the same minutes show no loss: it only skips some of the route scan's questions, so it is not blamed.`);
+    if (d.gateway_cleared && !(d.culprit && d.culprit.ip)) notes.push('<span class="err">There is loss, but where it begins could not be pinned down.</span>');
+    else if (d.culprit) notes.push(`<span class="err"><b>Loss begins at hop ${d.culprit.ttl}</b> (${esc(d.culprit.ip)}, ${esc(d.culprit.label)}): ${d.culprit.loss}% of probes lost there and at every hop after it.</span>`);
     else if (d.reached) notes.push('No end-to-end loss on the route. Hops that show loss above are just rate-limiting their replies.');
     else notes.push('<span class="err">The destination was not reached on the last scan.</span>');
     if (d.cgnat_suspected) notes.push('Your provider appears to use carrier-grade NAT (a 100.64.x.x hop), so you may not be reachable from the internet for port forwarding.');

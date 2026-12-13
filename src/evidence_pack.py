@@ -17,9 +17,13 @@ import clock_sync
 import config
 import daily_baseline
 import drop_probe
+import gateway_check
 import hop_loss
+import known_causes
 import web_check
 import incidents
+import netsetup
+from netsetup import move_time  # noqa: F401 (part of this module's interface)
 from network_id import influx_scope, same_location_ids
 from spans import within
 
@@ -27,17 +31,6 @@ NEAR_S = 600                         # a speedtest within this long of a drop co
 # outage_diag causes where the gateway still answered while nothing beyond it did
 MODEM_ANSWERED = {"provider", "route"}
 GATEWAY_DOWN = {"router", "no_link"}
-
-
-def move_time():
-    """When the monitor was moved to the modem (MODEM_MOVE_AT), as a local-time datetime; None when it never was."""
-    raw = (config.get("MODEM_MOVE_AT", "") or "").strip()
-    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M"):
-        try:
-            return datetime.strptime(raw, fmt).astimezone()
-        except ValueError:
-            continue
-    return None
 
 
 def period_labels(move):
@@ -135,7 +128,9 @@ def incident_lines(nid, a, b):
 def gather(d, query, since_ts, now_ts, drops, windows):
     """Add d["pack"] to the report data. `query(sql)` returns rows as dicts with epoch times; `windows` are (start, end) epoch
     pairs of outages and trusted drops."""
-    nid, move = d["network_id"], move_time()
+    nid = d["network_id"]
+    move = netsetup.move_for(nid)
+    w = netsetup.words(nid, now_ts, since_ts)
     ids = same_location_ids(nid)
     where = f"WHERE time > {int(since_ts)}s AND time <= {int(now_ts) + 1}s AND {influx_scope(ids)}"
     try:
@@ -156,8 +151,9 @@ def gather(d, query, since_ts, now_ts, drops, windows):
         synced_pct = 100 * synced[0]["v"] if synced and synced[0].get("v") is not None else None
     except Exception:
         synced_pct = None
-    probes = [p for p in drop_probe.load(ids, since_ts) if p["t"] <= now_ts]
-    log = [r for r in hop_loss.load_log(ids, since_ts) if r["t"] <= now_ts]
+    skip = known_causes.covered(d.get("known_periods") or [])      # periods with a known cause (see known_causes.py)
+    probes = [p for p in drop_probe.load(ids, since_ts) if p["t"] <= now_ts and not skip(p["t"])]
+    log = [r for r in hop_loss.load_log(ids, since_ts) if r["t"] <= now_ts and not skip(r["t"])]
     # hops that never answer pings are flagged, and bursts recorded before that was known are classified again
     silent = hop_loss.silent_hops(hop_loss.load_log() + probes)
     probes = [hop_loss.mark_silent(p, silent) for p in probes]
@@ -166,7 +162,7 @@ def gather(d, query, since_ts, now_ts, drops, windows):
     hit = within(windows, 300)
     near_log = [r for r in log if hit(r["t"])]
     d["pack"] = {
-        "move": move, "labels": period_labels(move), "periods": period_stats(d["outages"], drops, move),
+        "move": move, "words": w, "network_id": nid, "labels": period_labels(move), "periods": period_stats(d["outages"], drops, move),
         "daily": daily_table(hourly, d["outages"], move), "speed": speed_near_drops(tests, windows, d["plan"]["down"]),
         "clock": clock_sync.status(), "clock_pct": synced_pct, "clock_text": clock_sync.sentence(clock_sync.status(), synced_pct),
         "baseline": daily_baseline.summary([r for r in daily_baseline.load(ids, since_ts) if r.get("t", 0) <= now_ts]),
@@ -187,15 +183,18 @@ def duration(s):
 def findings(pack):
     """The credibility and path bullets for the summary page, plain English."""
     out = []
+    w = pack.get("words") or netsetup.UNSET
     p = pack["periods"]["since"]
     if p["diagnosed"]:
-        lead, box = ("Since the move to the modem: in", "modem") if pack.get("move") else ("In", "router or modem")
+        # "since the move" counts only readings taken since it, so it names today's device even when the whole period spans the move
+        now_w = netsetup.words(pack.get("network_id")) if pack.get("move") else w
+        lead, box = ("Since the move to the modem: in", now_w.hop1) if pack.get("move") else ("In", w.either)
         out.append(f"{lead} {p['answered']} of {p['diagnosed']} outages ({p['share']}%) the {box} kept answering but nothing beyond it did.")
     b = pack["bursts"]
     if b["n"]:
         k = b["kinds"]
-        parts = [f"{k[x]} {label}" for x, label in (("clean_outage", "clean outage(s) (modem answered, nothing beyond)"), ("partial_loss", "partial loss"),
-                                                    ("modem_down", "modem not answering"), ("recovered", "already recovered")) if k.get(x)]
+        parts = [f"{k[x]} {label}" for x, label in (("clean_outage", f"clean outage(s) ({w.hop1} answered, nothing beyond)"), ("partial_loss", "partial loss"),
+                                                    ("modem_down", f"{w.hop1} not answering"), ("recovered", "already recovered")) if k.get(x)]
         out.append(f"Fast bursts taken at the start of {b['n']} drops: " + ", ".join(parts) + ".")
     out += pack["path_findings"][:2]
     web = web_check.finding(pack["probes"], pack.get("hop_log", []))
@@ -234,21 +233,31 @@ def drop_rows(d):
     rows = []
     for o in d["outages"]:
         s, e = o["start"].timestamp(), o["end"].timestamp()
-        rows.append(("outage", s, e, o["seconds"], o.get("cause") or "unknown", modem_answered(o.get("cause"))))
+        rows.append(("outage", s, e, o["seconds"], o.get("cause") or "unknown", modem_answered(o.get("cause")), {}))
     for b in d.get("drop_list", []):
         a = {"gateway": False, "isp": True, "beyond": True, "upstream": True}.get(b.get("where"))
-        rows.append(("short drop", b["t"], b["t"] + b["seconds"], b["seconds"], b.get("where", "unknown"), a))
+        rows.append(("short drop", b["t"], b["t"] + b["seconds"], b["seconds"], b.get("where", "unknown"), a, b))
     out = []
-    for kind, s, e, secs, cause, answered in sorted(rows, key=lambda r: r[1]):
+    for kind, s, e, secs, cause, answered, b in sorted(rows, key=lambda r: r[1]):
+        also, points = b.get("also") or {}, b.get("points") or {}
         probe = next(iter(drop_probe.near(pack["probes"], s, e)), None)
         out.append([("before move (behind router)" if period_of(s, move) == "before" else "since move (at modem)") if move else "", kind, _local(s), _local(e), round(secs),
                     cause, {True: "yes", False: "no", None: "unknown"}[answered],
                     probe["kind"] if probe else "", round(sum(x["loss"] for x in probe["dests"]) / len(probe["dests"]), 1) if probe and probe.get("dests") else "",
-                    "{} of {}".format(*web_check.failed(probe)) if probe and probe.get("web") else ""])
+                    "{} of {}".format(*web_check.failed(probe)) if probe and probe.get("web") else ""]
+                   + [x for p in POINT_COLUMNS for x in (points.get(p, ""), also.get(p, ""))]
+                   + [b.get("confirm_lost", ""), b.get("late", "")])
     return out
 
 
-DROP_HEADER = ["period", "type", "start_local", "end_local", "seconds", "cause_or_where", "modem_answered", "burst_result", "burst_internet_loss_pct", "burst_connections_failed"]
+POINT_COLUMNS = ("isp", "isp2", "isp_dns", "ipv6", "tcp", "dns")     # blipmon's extra points, kept with each drop
+
+
+DROP_HEADER = ["period", "type", "start_local", "end_local", "seconds", "cause_or_where", "modem_answered", "burst_result", "burst_internet_loss_pct", "burst_connections_failed",
+               "provider_router", "provider_router_lost", "deeper_provider_router", "deeper_provider_router_lost",
+               "provider_dns_server", "provider_dns_server_lost", "ipv6_target", "ipv6_lost",
+               "tcp_443_target", "tcp_443_failed", "dns_lookup_server", "dns_lookup_failed",
+               "second_destination_lost", "late_replies"]
 HOP_HEADER = ["time_local", "source", "burst_result", "hop", "address", "role", "loss_pct", "avg_ms"]
 
 
@@ -259,7 +268,7 @@ def hop_rows(d, route=None):
 
     def add(t, source, kind, r):
         if r.get("gateway"):
-            out.append([_local(t), source, kind, 0, r["gateway"]["ip"], "modem (gateway)", r["gateway"]["loss"], r["gateway"]["avg"]])
+            out.append([_local(t), source, kind, 0, r["gateway"]["ip"], f"{netsetup.words(pack.get('network_id'), t).hop1} (gateway)", r["gateway"]["loss"], r["gateway"]["avg"]])
         for h in r.get("hops", []):
             quiet = h.get("silent")
             out.append([_local(t), source, kind, h["ttl"], h["ip"], "path hop (ignores pings, loss not measurable)" if quiet else "path hop",
@@ -270,8 +279,9 @@ def hop_rows(d, route=None):
         add(p["t"], "burst at drop", p["kind"], p)
     for r in pack["hop_log_near"]:
         add(r["t"], "scheduled run near a drop", "", r)
-    for h in (route or {}).get("hops", []):
-        out.append([_local((route or {}).get("time", 0)), "latest route scan", "", h["ttl"], h.get("ip") or "*", "path hop", h.get("loss"), h.get("avg")])
+    for h in gateway_check.review(route or {}).get("hops", []):
+        role = "path hop (skips some route-scan replies; direct pings show no loss)" if h.get("unconfirmed") else "path hop"
+        out.append([_local((route or {}).get("time", 0)), "latest route scan", "", h["ttl"], h.get("ip") or "*", role, h.get("loss"), h.get("avg")])
     return out
 
 
@@ -302,7 +312,9 @@ def summary_story(kit, d):
     from xml.sax.saxutils import escape
     pack, B, S = d["pack"], kit.B, kit.S
     story = [Paragraph("One-page summary", kit.H2)]
-    rows = [["", "OUTAGES", "DOWNTIME", "MODEM OK, NOTHING BEYOND", "SHORT DROPS"]]
+    w = pack.get("words") or netsetup.UNSET
+    now_w = netsetup.words(pack.get("network_id")) if pack["move"] else w
+    rows = [["", "OUTAGES", "DOWNTIME", f"{now_w.hop1.upper()} OK, NOTHING BEYOND", "SHORT DROPS"]]
     for key, label in (("before", pack["labels"][0]), ("since", pack["labels"][1])):
         p = pack["periods"][key]
         if key == "before" and not (p["outages"] or p["drops"]):
@@ -339,7 +351,7 @@ def detail_story(kit, d):
     story = []
     if pack["path_findings"] or pack["path_all"] or pack["bursts"]["n"]:
         story.append(Paragraph("Where loss starts along the path", kit.H2))
-        story.append(Paragraph("The NetMonitor Tool pings the modem, the provider's first hops and several unrelated internet servers at the same moment, every "
+        story.append(Paragraph(f"The NetMonitor Tool pings the {pack.get('words', netsetup.UNSET).hop1}, the provider's first hops and several unrelated internet servers at the same moment, every "
                                f"5 minutes and again as a burst of fast pings at the start of each drop. {pack['hop_runs']} scheduled run(s) in this period.", S))
         for heading, lines in (("Measurements taken during drops:", pack["path_findings"]),
                                ("All scheduled measurements, including quiet times:", pack["path_all"])):

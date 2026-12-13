@@ -7,7 +7,8 @@ Two steps, so the wording can be read and corrected before anything is sent to t
 
 Every figure is computed here. The AI is given those figures only and words them; check_numbers() lists any number in its text
 that is not among them. What is sent to it is facts(): times, lengths, loss figures and check results, with every IP and
-hardware address removed. Never sent: public IP, location, device names, account or ticket numbers, captured packets.
+hardware address removed except the provider's own router addresses and the public test servers (they are what the report is
+about). Never sent: public IP, home addresses, location, device names, account or ticket numbers, captured packets.
 """
 import statistics
 import json
@@ -27,13 +28,15 @@ import requests
 
 import casechecks
 import config
+import drop_points
 import evidence
 import evidence_pack
 import insights
 import ledger
-import outage_diag
 import router_analysis
+import technical
 import web_check
+import netsetup
 from network_id import get_network_id, influx_scope, same_location_ids
 
 DIR = config.DATA_DIR / "casefiles"
@@ -44,12 +47,23 @@ PRICES = {"claude-sonnet-5-5": (2.0, 10.0)}          # dollars per million token
 LISTED = 40                                          # longest outages and drops named to the AI
 EXAMPLE_ROWS = 5          # rows shown from each long list; the spreadsheets hold the rest
 LENGTH_BANDS = (("Under 5 seconds", 0, 5), ("5 to 14 seconds", 5, 15), ("15 to 59 seconds", 15, 60), ("A minute or more", 60, float("inf")))
-WHERE_MEANS = {"beyond": "Router or modem and the provider's first hop answered; loss was further out",
-               "provider": "Router or modem answered; loss began at the provider's first hop",
-               "local": "The router or modem lost packets too",
-               "unknown": "Not enough readings at that moment to say"}
-BURST_MEANS = {"clean_outage": "Modem answered, nothing beyond it did", "partial_loss": "Some pings were lost, not all",
-               "modem_down": "The modem did not answer either", "recovered": "Connection was back before the test finished"}
+def where_means(w=netsetup.UNSET):
+    Either = w.either[0].upper() + w.either[1:]
+    return {"beyond": f"{Either} and the provider's first hop answered; loss was further out",
+            "isp": f"{Either} answered; the provider's first hop lost packets too",
+            "gateway": f"The {w.either} lost packets too",
+            "upstream": f"{Either} answered; the provider's first hop was not being measured",
+            "unknown": "Not enough readings at that moment to say"}
+
+
+def burst_means(w=netsetup.UNSET):
+    return {"clean_outage": f"{w.Hop1} answered, nothing beyond it did", "partial_loss": "Some pings were lost, not all",
+            "modem_down": f"The {w.hop1} did not answer either", "recovered": "Connection was back before the test finished"}
+
+
+WHERE_MEANS = where_means()
+
+
 ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}$")
 ADDRESS_RE = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b|\b(?:\d{1,3}\.){3}\d{1,3}\b"
                         r"|\b(?:[0-9A-Fa-f]{1,4}:){3,7}[0-9A-Fa-f]{1,4}\b|\b(?:[0-9A-Fa-f]{1,4}:)+:(?:[0-9A-Fa-f]{1,4}\b)?(?::[0-9A-Fa-f]{1,4}\b)*")
@@ -69,7 +83,14 @@ Fields:
 - summary: one paragraph a manager can read on its own.
 - what_happened: two to four paragraphs, in order of time.
 - key_evidence: 4 to 8 single-sentence points, strongest first.
-- requests: 3 to 6 concrete things to ask the provider to do or check."""
+- requests: 3 to 6 concrete things to ask the provider to do or check.
+
+The "technical" facts name the provider's own routers by hop and address, with their loss at quiet times and during drops and how
+often loss began at each. Use them: name the specific router(s) where loss began, with hop number and address, in key_evidence and
+in requests (ask the provider to examine those devices and the links into them, and the node and line serving this address).
+Say whether the monitor is cabled straight into the provider's gateway. Periods in "left_out_known_causes" were caused by the customer or by the
+provider's own support staff (for example moving equipment); they are already excluded from every figure: mention them briefly
+as excluded, and never count them as faults. Never invent an address that is not in the facts."""
 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": list(SECTIONS),
           "properties": {**{k: {"type": "string"} for k in SECTIONS[:4]},
@@ -83,7 +104,8 @@ class CaseError(Exception):
 VOICE = (("You typically get", "The connection typically delivers"), ("your 500", "the 500"), (", so you would have noticed those", ""),
          ("Your router / LAN", "Customer router / LAN"),
          ("Your provider's", "The provider's"), ("your provider's", "the provider's"), ("your home network", "the home network"),
-         ("Speed against your plan", "Speed against the plan"), ("Your router", "The customer's router"), ("your router", "the customer's router"))
+         ("Speed against your plan", "Speed against the plan"), ("Your router", "The customer's router"), ("your router", "the customer's router"),
+         ("Your modem", "The modem"), ("your modem", "the modem"))
 
 
 def voice(text):
@@ -115,14 +137,14 @@ def stamp(ts):
     return datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d %H:%M")
 
 
-def redact(value):
-    """The same structure with every IP and hardware address taken out of its text."""
+def redact(value, allow=frozenset()):
+    """The same structure with every IP and hardware address taken out of its text, except the addresses in `allow`."""
     if isinstance(value, str):
-        return ADDRESS_RE.sub("[address]", value)
+        return ADDRESS_RE.sub(lambda m: m.group(0) if m.group(0) in allow else "[address]", value)
     if isinstance(value, dict):
-        return {k: redact(v) for k, v in value.items()}
+        return {k: redact(v, allow) for k, v in value.items()}
     if isinstance(value, list):
-        return [redact(v) for v in value]
+        return [redact(v, allow) for v in value]
     return value
 
 
@@ -136,11 +158,12 @@ def router_lines(d):
     return [e for e in events if e["type"] == "wan" and d["since_ts"] <= e["t"] <= d["end_ts"]]
 
 
-def facts(d, provider=""):
-    """What the AI is told: figures already computed for the report, with addresses removed."""
+def facts(d, provider="", tech=None):
+    """What the AI is told: figures already computed for the report, with addresses removed (the provider's router addresses kept)."""
     pack = d.get("pack") or {}
     outages, drops, dur = d["outages"], d.get("drop_list") or [], evidence.fmt_dur
-    cause = lambda o: outage_diag.LABELS.get(o.get("cause"), "Not diagnosed")
+    cause = lambda o: evidence.cause_label(o, d.get("network_id"))
+    layout = netsetup.describe(d.get("words") or netsetup.UNSET, d.get("network_id"))
     answered = [a for a in (evidence_pack.modem_answered(o.get("cause")) for o in outages) if a is not None]
     dr = d.get("drops") or {}
     web = web_check.finding(pack.get("probes", []), pack.get("hop_log", []))
@@ -160,6 +183,7 @@ def facts(d, provider=""):
                     "longest_list": [{"start": f"{o['start']:%Y-%m-%d %H:%M:%S}", "length": dur(o["seconds"]), "cause": cause(o)}
                                      for o in sorted(outages, key=lambda o: -o["seconds"])[:LISTED]]},
         "short_drops": {"count": len(drops), "findings": [voice(x) for x in dr.get("findings", [])],
+                        "what_else_failed": drop_points.findings(drops, provider),
                         "longest_list": [{"start": f"{datetime.fromtimestamp(b['t']):%Y-%m-%d %H:%M:%S}", "length": dur(b["seconds"])}
                                          for b in sorted(drops, key=lambda b: -b["seconds"])[:LISTED]]},
         "availability_percent": d["uptime_pct"],
@@ -179,11 +203,20 @@ def facts(d, provider=""):
         "router_internet_link_log": {"lines": len(wan), "distinct_messages": list(dict.fromkeys(e["text"] for e in wan))[:15]},
         "provider_tickets_logged": sum(len(i["tickets"]) for i in pack.get("incidents", [])),
     }
+    if layout:
+        out["network_layout"] = layout
     cross = dict(d.get("checks") or {})
     if cross.get("timing"):          # keep what the AI reads short: the busiest bursts only
         cross["timing"] = {**cross["timing"], "bursts": sorted(cross["timing"]["bursts"], key=lambda b: -b["drops"])[:10]}
-    # server addresses are public ones the monitor chose, so they are named; everything else is still redacted
-    return {**redact(out), "cross_checks": {**cross, "link_change_note": casechecks.LINK_NOTE} if cross else None}
+    if d.get("left_out"):
+        out["left_out_known_causes"] = [{"from": f"{datetime.fromtimestamp(x['period']['start']):%Y-%m-%d %H:%M}",
+                                         "to": f"{datetime.fromtimestamp(x['period']['end']):%Y-%m-%d %H:%M}", "reason": x["period"]["reason"],
+                                         "outages_left_out": len(x["outages"]), "drops_left_out": len(x["drops"])} for x in d["left_out"]]
+    allow = technical.provider_addresses(tech) if tech else set()
+    if tech:
+        out["technical"] = technical.facts(tech)
+    # server addresses are public ones the monitor chose, so they are named; the provider's routers too; everything else is redacted
+    return {**redact(out, allow), "cross_checks": {**cross, "link_change_note": casechecks.LINK_NOTE} if cross else None}
 
 
 def check_numbers(sections, data):
@@ -192,6 +225,12 @@ def check_numbers(sections, data):
     known = {float(n) for n in find(json.dumps(data, default=str))}
     text = " ".join(" ".join(v) if isinstance(v, list) else v for v in sections.values())
     return sorted({n for n in find(text) if float(n) not in known}, key=float)
+
+
+def prompt(data):
+    """PROMPT, plus how this network is wired when that is known."""
+    layout = data.get("network_layout")
+    return PROMPT if not layout else PROMPT + "\n\n" + layout + " The measured data names each device accordingly: follow it."
 
 
 def ask_ai(data, post=requests.post):
@@ -204,7 +243,7 @@ def ask_ai(data, post=requests.post):
         r = post(AI_URL, timeout=180,
                  headers={"x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01",
                           "content-type": "application/json"},
-                 json={"model": model, "max_tokens": 16000, "system": PROMPT, "fallbacks": "default",
+                 json={"model": model, "max_tokens": 16000, "system": prompt(data), "fallbacks": "default",
                        "output_config": {"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
                        "messages": [{"role": "user", "content": "Measured data (JSON):\n" + json.dumps(data, default=str)}]})
     except requests.RequestException as e:
@@ -311,7 +350,13 @@ def draft(form, net_id=None, ai=ask_ai):
     given = {k: str(form.get(k) or "").strip()[:200] for k in FIELDS}
     given["provider"] = given["provider"] or d["provider"].get("name") or ""
     d["checks"] = casechecks.gather(d)
-    data = facts(d, given["provider"])
+    d["provider"] = {**d["provider"], "name": given["provider"]}
+    try:
+        tech = technical.gather(d)
+    except Exception as e:                          # the technical facts add to the wording; the draft must not fail without them
+        logging.warning("case file: technical facts unavailable: %s", e)
+        tech = None
+    data = facts(d, given["provider"], tech)
     before = earlier(d)
     if before:
         data["before_this_period"] = before
@@ -320,6 +365,7 @@ def draft(form, net_id=None, ai=ask_ai):
         sections, cost = ai(data)
     except CaseError as e:
         sections, problem = plain_draft(data), str(e)
+    sections["email_body"] = f"{sections['email_body']}\n\n{evidence.FCC_NOTICE}".strip()      # in the review box, so it is seen before sending
     created = time.time()
     out = {"id": f"{datetime.fromtimestamp(created):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}", "created": created, "since": since, "end": end,
            "network_id": nid, "form": given, "sections": sections, "cost": cost, "problem": problem,
@@ -350,7 +396,9 @@ def _cover(sections, given, checks, before=None):
             else:
                 for block in re.split(r"\n\s*\n", value):
                     out += [para(block), Spacer(1, 5)]
-        out += [Spacer(1, 8), para("The pages that follow hold the measurements behind this summary.", kit.S), PageBreak()]
+        out.append(Paragraph(evidence.FCC_RULES_HEADING, kit.H2))
+        out += [Paragraph("&bull; " + escape(v), kit.B) for v in evidence.FCC_RULES]
+        out += [Spacer(1, 6), para(evidence.FCC_NOTICE), Spacer(1, 8), para("The pages that follow hold the measurements behind this summary.", kit.S), PageBreak()]
         cross = casechecks.story(kit, checks)
         if cross:
             out += cross + [PageBreak()]
@@ -377,6 +425,7 @@ def _appendix(d):
         from reportlab.platypus import Paragraph
         out = []
         when = lambda t: datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S")
+        w = d.get("words") or netsetup.UNSET
 
         def section(title, note, head, rows, widths):
             if rows:
@@ -391,13 +440,24 @@ def _appendix(d):
                     f"typical (median) length {evidence.fmt_dur(t['median'])}.",
                     ["LENGTH", "DROPS", "SHARE", "TIME LOST"],
                     [[label, n, f"{100 * n / len(drops):.0f}%", evidence.fmt_dur(secs)] for label, n, secs in t["bands"]], [2.4, 1.2, 1.2, 2.0])
+            provider = (d.get("provider") or {}).get("name") or ""
+            hop_name = drop_points.where_label(drops, provider)
+            def where(k, words=w):
+                return hop_name if k == "isp" and hop_name else voice(insights.where_labels(words).get(k, "unknown"))
             section("Short drops: where packets were lost", "The monitor pings each step of the path during a drop.",
                     ["WHERE", "WHAT IT MEANS", "DROPS", "TIME LOST"],
-                    [[voice(insights.WHERE_LABELS.get(k, "unknown")), voice(WHERE_MEANS.get(k, WHERE_MEANS["unknown"])), n, evidence.fmt_dur(secs)]
+                    [[where(k), voice(where_means(w).get(k, where_means(w)["unknown"])), n, evidence.fmt_dur(secs)]
                      for k, n, secs in t["where"]], [1.8, 3.2, 0.7, 1.1])
+            others = drop_points.table(drops, provider)
+            section("Short drops: what else failed at the same moment",
+                    "Each point was tested once a second alongside the pings. A point counts as failed in a drop when it missed at "
+                    "least half of it. The ordinary web connection and DNS lookup are not ping, so their failures cannot be put down "
+                    "to routers giving ping a low priority. Only drops recorded while a point was watched are counted.",
+                    ["ALSO TESTED", "DROPS WATCHED", "ALSO FAILED", "SHARE"],
+                    [[r["label"], r["watched"], r["failed"], f"{100 * r['failed'] / r['watched']:.0f}%"] for r in others], [3.4, 1.1, 1.1, 0.8])
             section("Short drops: examples", f"The {len(t['longest'])} longest. Every drop is listed in the spreadsheets.",
                     ["START", "LENGTH", "ALSO LOST PACKETS AT"],
-                    [[when(b["t"]), evidence.fmt_dur(b["seconds"]), voice(insights.WHERE_LABELS.get(b.get("where"), "unknown"))]
+                    [[when(b["t"]), evidence.fmt_dur(b["seconds"]), where(b.get("where"), netsetup.words(d.get("network_id"), b["t"]))]
                      for b in t["longest"]], [2.1, 1.2, 3.5])
 
         loss = lambda xs: f"{sum(x['loss'] for x in xs) / len(xs):.0f}%" if xs else "-"
@@ -405,19 +465,19 @@ def _appendix(d):
         if probes:
             kinds = Counter(p["kind"] for p in probes)
             section("Measurements taken during drops: totals",
-                    f"{len(probes)} bursts of fast pings to the modem, the provider's hops and several unrelated servers, each as a drop began.",
+                    f"{len(probes)} bursts of fast pings to the {w.hop1}, the provider's hops and several unrelated servers, each as a drop began.",
                     ["RESULT", "WHAT IT MEANS", "BURSTS", "SHARE"],
-                    [[k.replace("_", " "), BURST_MEANS.get(k, "-"), n, f"{100 * n / len(probes):.0f}%"] for k, n in kinds.most_common()],
+                    [[k.replace("_", " ").replace("modem", w.hop1), burst_means(w).get(k, "-"), n, f"{100 * n / len(probes):.0f}%"] for k, n in kinds.most_common()],
                     [1.5, 3.7, 0.8, 0.8])
             examples = []
             for p in probes[-EXAMPLE_ROWS:]:
                 hops = [h for h in p.get("hops", []) if not h.get("silent")]
                 failed = web_check.failed(p)
-                examples.append([when(p["t"]), p["kind"].replace("_", " "), loss([p["gateway"]] if p.get("gateway") else []), loss(hops[:1]),
+                examples.append([when(p["t"]), p["kind"].replace("_", " ").replace("modem", netsetup.words(d.get("network_id"), p["t"]).hop1), loss([p["gateway"]] if p.get("gateway") else []), loss(hops[:1]),
                                  loss(p.get("dests", [])), f"{failed[0]} of {failed[1]}" if failed[1] else "-"])
             section("Measurements taken during drops: examples",
                     f"The {len(examples)} most recent. Loss is the share of those pings that went unanswered. The spreadsheets list every one.",
-                    ["TIME", "RESULT", "MODEM", "FIRST HOP", "INTERNET", "WEB FAILED"], examples, [1.8, 1.4, 0.8, 0.9, 0.9, 1.0])
+                    ["TIME", "RESULT", w.hop1.upper(), "FIRST HOP", "INTERNET", "WEB FAILED"], examples, [1.8, 1.4, 0.8, 0.9, 0.9, 1.0])
 
         lines = router_lines(d)
         if lines:
@@ -447,8 +507,15 @@ def build(draft_id, sections=None, as_zip=False):
     given = saved["form"]
     d = evidence.gather((saved["end"] - saved["since"]) / 86400, saved["network_id"], end=saved["end"])
     d["provider"] = {**d["provider"], "name": given["provider"], "account": ""}      # the account number is printed once, below the title
+    try:
+        tech = technical.gather(d)
+    except Exception as e:
+        logging.warning("case file: technical pages unavailable: %s", e)
+        tech = None
+    base = _appendix(d)
+    appendix = (lambda kit: base(kit) + technical.story(tech, voice)(kit)) if tech else base
     d["case"] = {"period": period_text(saved["since"], saved["end"]), "cover": _cover(saved["sections"], given, casechecks.gather(d), earlier(d)),
-                 "appendix": _appendix(d), "voice": voice, "method": casechecks.method_text()}
+                 "appendix": appendix, "voice": voice, "method": casechecks.method_text(d.get("words") or netsetup.UNSET)}
     d["report_id"] = ledger.next_id()
     name = f"case-file-{datetime.fromtimestamp(saved['since']):%Y%m%d-%H%M}-to-{datetime.fromtimestamp(saved['end']):%Y%m%d-%H%M}"
     with tempfile.TemporaryDirectory() as tmp:
@@ -457,7 +524,13 @@ def build(draft_id, sections=None, as_zip=False):
         ledger.record_file(str(pdf), "evidence", meta={"days": round(d["days"], 3), "network_id": d["network_id"]})
         if not as_zip:
             return pdf.read_bytes(), pdf.name
-        files = [pdf] + ([Path(p) for p in evidence_pack.write_csvs(str(pdf)[:-len(".pdf")], d)] if d.get("pack") else [])
+        stem = str(pdf)[:-len(".pdf")]
+        files = [pdf] + ([Path(p) for p in evidence_pack.write_csvs(stem, d)] if d.get("pack") else [])
+        if tech:
+            files += [Path(p) for p in technical.write_csvs(stem, tech)]
+            man = Path(tmp) / "manifest.txt"
+            man.write_text(technical.manifest(files, tech, d.get("report_id")))
+            files.append(man)
         out = Path(tmp) / f"{name}.zip"
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             for f in files:

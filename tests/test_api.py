@@ -130,6 +130,27 @@ def test_connectivity_buckets_merge_the_series_and_include_short_drops(client, i
     assert body["blips"] == [{"t": 1000, "s": 4, "c": True, "f": False}] and body["step_min"] >= 5
 
 
+def test_connectivity_step_is_finer_for_short_ranges_and_bounded_in_count():
+    import monitor_api
+    step = monitor_api.connectivity_step
+    assert step(1 / 24) == 2 and step(3 / 24) == 2          # last hours: 2-minute buckets
+    assert step(6 / 24) == 3 and step(1) == 10
+    assert step(0.001) == 2                                  # never finer than the per-minute checks can fill
+    for days in (0.05, 0.25, 1, 3, 7, 30, 365):
+        assert 1440 * days / step(days) <= 150 + 1
+
+
+def test_connectivity_uses_the_step_for_burst_slots(client, influx, monkeypatch):
+    import blipmon
+    t0 = 1_800_000_000 - 1_800_000_000 % 600                  # a 10-minute boundary
+    influx.on_query("FROM network_up", [("2026-11-21T09:00:00Z", 1.0), ("2026-11-21T09:10:00Z", 1.0)], columns=("time", "v"))
+    drops = [{"t": t0 + 10 + i * 30, "seconds": 3, "target": "internet", "confirmed": True, "felt": False} for i in range(5)]
+    monkeypatch.setattr(blipmon, "load_blips", lambda net, since: drops)
+    monkeypatch.setattr(blipmon, "trusted", lambda b: True)
+    body = client.get("/report/connectivity?days=0.1").get_json()
+    assert body["step_min"] == 2 and len(body["blips"]) == 5
+
+
 def test_service_health_reports_stopped_units_and_stale_data(client, influx, monkeypatch):
     import monitor_api, time
     def fake_state(system, units):
@@ -204,3 +225,14 @@ def test_quiet_access_log_keeps_warnings_but_drops_request_lines():
         assert lg.isEnabledFor(logging.WARNING)
     finally:
         lg.setLevel(before)
+
+
+def test_monitor_units_keep_all_when_systemd_knows_none_of_them():
+    import monitor_api
+    from types import SimpleNamespace
+    def run(states):
+        return lambda cmd, **kw: SimpleNamespace(stdout="\n".join(states(cmd[3:])))
+    every = monitor_api.monitor_units(run(lambda units: ["not-found"] * len(units)))
+    assert "weather.timer" in every and len(every) > 3
+    some = monitor_api.monitor_units(run(lambda units: ["disabled" if u == "weather.timer" else "enabled" for u in units]))
+    assert "weather.timer" not in some and len(some) == len(every) - 1

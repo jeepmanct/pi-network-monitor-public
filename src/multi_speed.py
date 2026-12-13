@@ -28,7 +28,7 @@ from network_id import as_ids, get_network_id
 LOG = config.DATA_DIR / "multispeed.json"
 LOG_MAX = 600
 MAX_OTHER = config.get_int("MULTISPEED_MAX_OTHER", 3)
-GENERIC = {"inc", "llc", "corp", "corporation", "company", "communications", "business", "online", "internet", "net", "services", "telecom",
+GENERIC = {"inc", "systems", "llc", "corp", "corporation", "company", "communications", "business", "online", "internet", "net", "services", "telecom",
            "network", "networks", "broadband", "the", "and", "of", "usa", "us", "as"}
 
 
@@ -44,7 +44,21 @@ def keywords(provider_name="", isp_org="", hop_names=()):
             dom = re.sub(r"(net|com|usa|isp)$", "", dom) if len(dom) > 6 else dom       # alphanet -> alpha
             if len(dom) >= 4 and dom not in GENERIC:
                 words.add(dom)
+    if words & PROVIDER_ALIASES:                                  # one company, several names
+        words |= PROVIDER_ALIASES
     return words
+
+
+PROVIDER_ALIASES = set()                             # names one company share (empty in the public copy)
+
+
+def reclassify(rows, words):
+    """Stored results with the provider's servers marked again from `words`, so a result recorded before the provider was
+    recognised (or under another of its names) is still shown as the provider's own server."""
+    if not words:
+        return rows
+    hit = lambda s: any(w in f"{s.get('name', '')} {s.get('host', '')}".lower() for w in words)
+    return [dict(r, kind="isp") if r.get("kind") != "isp" and hit(r.get("server") or {}) else r for r in rows]
 
 
 def classify(servers, words, max_other=MAX_OTHER):

@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import config
+import netsetup
 from network_id import as_ids, get_network_id
 
 LOG_FILE = config.DATA_DIR / "outage_log.json"
@@ -35,6 +36,14 @@ PUBLIC_TARGETS = list(dict.fromkeys([config.PING_TARGET, "1.1.1.1", "9.9.9.9", "
 
 LABELS = {"no_link": "Pi's own link", "router": "Your router / LAN", "provider": "Provider connection",
           "route": "One route only", "brief": "Brief break", "unknown": "Not diagnosed"}
+
+
+def labels(w=netsetup.UNSET):
+    """LABELS with the "router" cause (the gateway stopped answering) named for the network's setup."""
+    return dict(LABELS, router={None: "Your router / LAN", "router": "Your router / LAN", "mixed": "Your router or modem",
+                                "modem": "Your modem", "combined": "Your modem/router"}[w.setup])
+
+
 # lower number = closer to the user; used only to break ties between causes
 ORDER = {"no_link": 0, "router": 1, "provider": 2, "route": 3, "brief": 4, "unknown": 5}
 
@@ -106,9 +115,9 @@ def diagnose(ping=ping_ok, gateway=default_gateway, carrier=has_carrier, targets
     return snap
 
 
-def sentence(cause, snap=None):
+def sentence(cause, snap=None, w=None):
     snap = snap or {}
-    base = _sentence(cause, snap)
+    base = _sentence(cause, snap, w or netsetup.words())
     b = snap.get("backup")
     if b and cause:
         base += (f" A second connection ({b['iface']}) reached the internet at the same time, so the fault is on your main connection."
@@ -117,12 +126,13 @@ def sentence(cause, snap=None):
     return base
 
 
-def _sentence(cause, snap):
-    gw = snap.get("gateway") or "your modem"
+def _sentence(cause, snap, w):
+    gw = snap.get("gateway") or f"your {w.hop1}"
+    beyond = "(modem, line or network)" if w.setup == "router" else "(line or network)"
     return {
         "no_link": "The NetMonitor Tool had no network link or address (cable, switch, Wi-Fi or DHCP), so the fault may be local to the NetMonitor Tool.",
-        "router": f"Your modem ({gw}) stopped answering, so it was off, restarting or unreachable.",
-        "provider": f"Your modem ({gw}) stayed reachable but nothing beyond it answered. That points to the provider's connection (line or network).",
+        "router": f"Your {w.hop1} ({gw}) stopped answering, so it was off, restarting or unreachable.",
+        "provider": f"Your {w.hop1} ({gw}) stayed reachable but nothing beyond it answered. That points to the provider's connection {beyond}.",
         "brief": "The connection stopped answering and was back before the cause could be checked.",
         "route": f"Other internet addresses still answered ({', '.join(snap.get('reachable', [])) or 'some'}) while {config.PING_TARGET} did not. The connection was mostly up; only the path to that one server failed.",
     }.get(cause, "The cause could not be determined (the outage was too short for a diagnosis).")
@@ -148,7 +158,7 @@ def current():
     if not checks:
         return None
     last = checks[-1]
-    return {"cause": last["cause"], "label": LABELS.get(last["cause"]), "summary": sentence(last["cause"], last)}
+    return {"cause": last["cause"], "label": labels(netsetup.words()).get(last["cause"]), "summary": sentence(last["cause"], last)}
 
 
 # --------------------------------------------------------- outage bookkeeping
@@ -233,7 +243,27 @@ def mark_notified(entry, notified):
 def load_log(network_id=None):
     """The outage log; with `network_id`, only that location's entries (older untagged entries count for any)."""
     log = _read(LOG_FILE, [])
-    return [e for e in log if network_id is None or e.get("network_id") in (None, *as_ids(network_id))]
+    return _named([e for e in log if network_id is None or e.get("network_id") in (None, *as_ids(network_id))])
+
+
+def entry_words(entry):
+    """netsetup.words() as of one log entry's outage."""
+    try:
+        t = datetime.fromisoformat(entry["start"].replace("Z", "+00:00")).timestamp()
+    except (KeyError, TypeError, ValueError):
+        t = None
+    return netsetup.words(entry.get("network_id"), t)
+
+
+def _named(entries):
+    """The same entries with their stored sentences naming the gateway as the network was wired then (the file is not changed)."""
+    move, cache, out = netsetup.move_time(), {}, []
+    for e in entries:
+        key = (e.get("network_id"), bool(move and str(e.get("start", "")) < move.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+        if key not in cache:
+            cache[key] = entry_words(e)
+        out.append(dict(e, summary=netsetup.rephrase(e["summary"], cache[key])) if e.get("summary") else e)
+    return out
 
 
 def offline(entry, blips):

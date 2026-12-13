@@ -151,6 +151,7 @@ function table(p) {
 }
 
 // Up/down strips: one row per check, green when up, red when down, blank where nothing was recorded.
+// Steps listed in a series' `bridged` (one late check between two up steps, see graphs.py) are drawn green too.
 function drawStates(p) {
   return u => {
     const { ctx, bbox } = u, row = bbox.height / p.series.length, min = 2 * devicePixelRatio;
@@ -159,6 +160,7 @@ function drawStates(p) {
     for (const down of [false, true]) {                      // red last, so a short failure is never painted over
       ctx.fillStyle = down ? red : green;
       p.series.forEach((s, i) => s.v.forEach((v, j) => {
+        if (s.bridged && s.bridged.includes(j)) v = 1;
         if (v == null || isDown(v) !== down) return;
         const a = u.valToPos(p.t[j], 'x', true), b = u.valToPos(p.t[j] + p.step, 'x', true);
         ctx.fillRect(a, bbox.top + i * row + row * 0.15, Math.max(down ? min : 1, b - a + 0.5), row * 0.7);

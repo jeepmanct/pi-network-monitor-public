@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 import netsettings
 import quality
+import netsetup
 from network_id import get_network_id
 
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -54,7 +55,7 @@ def _median(xs):
 
 
 # ------------------------------------------------------------------- the report
-def isp_report(query, where, days, plan=None, causes=None):
+def isp_report(query, where, days, plan=None, causes=None, words=None):
     """`where` is a ready WHERE clause (time range + network filter).
     `causes` is {cause_key: count} from the outage diagnosis log, if available."""
     plan = plan or load_plan()
@@ -108,19 +109,20 @@ def isp_report(query, where, days, plan=None, causes=None):
            "ip_changes": sum(1 for a, b in zip(ips, ips[1:]) if a != b)}
 
     return {"days": days, "outages": outages, "speed": speed, "isp": isp,
-            "findings": findings(outages, speed, days)}
+            "findings": findings(outages, speed, days, words)}
 
 
-def _cause_findings(by_cause, n):
+def _cause_findings(by_cause, n, words=None):
+    w = words or netsetup.words()
     out = []
     diagnosed = {k: v for k, v in by_cause.items() if k != "unknown"}
     if not diagnosed:
         return out
     parts = []
     if diagnosed.get("provider"):
-        parts.append(f"{diagnosed['provider']} of {n} looked like the provider's connection (your router stayed reachable, nothing beyond it answered)")
+        parts.append(f"{diagnosed['provider']} of {n} looked like the provider's connection (your {w.gw} stayed reachable, nothing beyond it answered)")
     if diagnosed.get("router"):
-        parts.append(f"{diagnosed['router']} {'was' if diagnosed['router'] == 1 else 'were'} your router or local network (it stopped answering)")
+        parts.append(f"{diagnosed['router']} {'was' if diagnosed['router'] == 1 else 'were'} your {w.gw}{'' if w.at_modem else ' or local network'} (it stopped answering)")
     if diagnosed.get("no_link"):
         parts.append(f"{diagnosed['no_link']} left this Pi without a link or address")
     if diagnosed.get("brief"):
@@ -170,7 +172,18 @@ def congestion(down_by_hour, latency_by_hour, loss_by_hour=None):
     return out
 
 
-WHERE_LABELS = {"gateway": "your router", "isp": "your provider's first hop", "beyond": "beyond your provider's first hop", "upstream": "beyond your router", "unknown": "unknown"}
+def where_labels(w=netsetup.UNSET):
+    """Where else a drop was seen, as a sentence fragment, naming the gateway for the network's setup."""
+    return {"gateway": f"your {w.gw}", "isp": "your provider's first hop", "beyond": "beyond your provider's first hop",
+            "upstream": f"beyond your {w.gw}", "unknown": "unknown"}
+
+
+def where_short(w=netsetup.UNSET):
+    """The same for the narrow table cells on the Insights page."""
+    return {"gateway": f"your {w.gw}", "isp": "provider's first hop", "beyond": "beyond the provider", "upstream": f"past your {w.gw}", "unknown": "–"}
+
+
+WHERE_LABELS = where_labels()
 
 
 BURST_GAP_S = 120          # a burst ends after this long with no further drop
@@ -198,7 +211,7 @@ def drop_bursts(blips, gap=BURST_GAP_S):
     return out
 
 
-def blip_report(blips, days, segment_loss=None, ignored=0):
+def blip_report(blips, days, segment_loss=None, ignored=0, net_id=None):
     """Summarise short drops. `blips` are internet-target entries ({"t","seconds","where"}); `segment_loss` is
     {"gateway": pct, "isp": pct, "internet": pct} measured over the same period."""
     by_hour, where, total = [0] * 24, {}, 0
@@ -208,14 +221,19 @@ def blip_report(blips, days, segment_loss=None, ignored=0):
         total += b["seconds"]
     worst = sorted(blips, key=lambda b: -b["seconds"])[:15]
     n = len(blips)
+    net_id = net_id or next((b["network_id"] for b in sorted(blips, key=lambda b: -b["t"]) if b.get("network_id")), None)
+    w = netsetup.span([b["t"] for b in blips], net_id)          # "router or modem" when these drops span the move
+    at = lambda t: netsetup.words(net_id, t)
     out = [f"{n} short drop{'s' if n != 1 else ''} (2 seconds or longer) in {days:g} {'day' if days == 1 else 'days'}"
            + (f", {total} seconds in all, longest {max(b['seconds'] for b in blips)} s." if n else ".")]
     if n:
         beyond = where.get("isp", 0) + where.get("beyond", 0) + where.get("upstream", 0)
         if where.get("gateway") and where["gateway"] >= 0.5 * n:
-            out.append(f"{where['gateway']} of {n} also cut your router off, so the problem is local (router, cable or switch port).")
+            local = f"{w.gw}, cable or {'modem' if w.at_modem else 'switch'} port"
+            out.append(f"{where['gateway']} of {n} also cut your {w.gw} off, so the problem is local ({local}).")
         elif beyond >= 0.5 * n:
-            out.append(f"{beyond} of {n} happened while your router kept answering, so your home network was not the cause"
+            spared = f"the cable from the NetMonitor Tool to the {w.gw}" if w.at_modem else "your home network"
+            out.append(f"{beyond} of {n} happened while your {w.gw} kept answering, so {spared} was not the cause"
                        + (f" ({where.get('isp', 0)} also affected your provider's first hop)." if where.get("isp") else "."))
     bursts = drop_bursts(blips)
     if bursts:
@@ -237,22 +255,23 @@ def blip_report(blips, days, segment_loss=None, ignored=0):
     if ignored:
         out.append(f"{ignored} more drop{'s were' if ignored != 1 else ' was'} seen by only one destination and left out (likely ping rate-limiting, not your line).")
     if segment_loss:
-        parts = [f"{label} {segment_loss[k]:.2f}%" for k, label in (("gateway", "router"), ("isp", "provider's first hop"), ("internet", "internet"))
+        parts = [f"{label} {segment_loss[k]:.2f}%" for k, label in (("gateway", w.gw), ("isp", "provider's first hop"), ("internet", "internet"))
                  if segment_loss.get(k) is not None]
         if parts:
             out.append("Average packet loss, measured once a second: " + ", ".join(parts) + ".")
     return {"count": n, "total_seconds": total, "longest": max((b["seconds"] for b in blips), default=0), "by_hour": by_hour,
-            "where": where, "where_labels": WHERE_LABELS, "findings": out,
-            "worst": [{"t": b["t"], "seconds": b["seconds"], "where": b.get("where", "unknown"), "estimated": bool(b.get("seconds_estimated"))} for b in worst],
+            "where": where, "where_labels": where_labels(w), "where_short": where_short(w), "findings": out,
+            "worst": [{"t": b["t"], "seconds": b["seconds"], "where": b.get("where", "unknown"),
+                       "where_label": where_short(at(b["t"])).get(b.get("where", "unknown"), "–"), "estimated": bool(b.get("seconds_estimated"))} for b in worst],
             "segment_loss": segment_loss or {}, "burst_count": len(bursts), "burst_gap_s": BURST_GAP_S,
-            "bursts": bursts[::-1][:BURSTS_SHOWN]}                     # newest first
+            "bursts": [dict(b, where_label=where_short(at(b["t"])).get(b["where"], "–")) for b in bursts[::-1][:BURSTS_SHOWN]]}                     # newest first
 
 
 def _span(seconds):
     return f"{seconds} seconds" if seconds < 90 else f"{seconds / 60:.0f} minutes"
 
 
-def findings(outages, speed, days):
+def findings(outages, speed, days, words=None):
     """Plain-English takeaways. Only says what the data supports."""
     out = []
     n = outages["count"]
@@ -262,14 +281,14 @@ def findings(outages, speed, days):
         out.append(f"{n} outage{'s' if n != 1 else ''} in {days:g} {'day' if days == 1 else 'days'}, {outages['total_seconds'] / 60:.0f} minutes down in total "
                    f"(longest {outages['longest_seconds'] / 60:.1f} min, roughly one every {outages['hours_between']:g} hours).")
         if n < 4:
-            out.extend(_cause_findings(outages["by_cause"], n))
+            out.extend(_cause_findings(outages["by_cause"], n, words))
         if n >= 4:
             peak = max(range(24), key=lambda h: outages["by_hour"][h])
             window = sum(outages["by_hour"][(peak + k) % 24] for k in (-1, 0, 1))
             if window / n >= 0.5 and days >= 7:      # a time of day means nothing until it has come round several times
                 out.append(f"{window} of {n} outages started between {_hour_label((peak - 1) % 24)} and {_hour_label((peak + 2) % 24)}. "
                            f"A pattern like that points at something scheduled or recurring (ISP maintenance, a nightly reboot, a device on a timer).")
-            out.extend(_cause_findings(outages["by_cause"], n))
+            out.extend(_cause_findings(outages["by_cause"], n, words))
             wd = outages["by_weekday"]
             top = max(range(7), key=lambda i: wd[i])
             if wd[top] / n >= 0.4 and n >= 5 and days >= 14:      # over a shorter period one bad day decides it

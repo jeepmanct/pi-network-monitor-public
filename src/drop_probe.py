@@ -25,8 +25,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
+import archive
 import config
 import hop_loss
+import netsetup
 import web_check
 from network_id import as_ids, get_network_id
 
@@ -39,6 +41,11 @@ HOP_MAX = 500                   # and its entries never push the real drops out 
 KINDS = {"clean_outage": "Clean outage (modem answered, nothing beyond)", "partial_loss": "Partial loss",
          "modem_down": "Modem did not answer", "recovered": "Already recovered"}
 _lock = threading.Lock()
+
+
+def kinds(w=netsetup.UNSET):
+    """KINDS with the gateway named for the network's setup."""
+    return dict(KINDS, clean_outage=f"Clean outage ({w.hop1} answered, nothing beyond)", modem_down=f"{w.Hop1} did not answer")
 
 
 def classify(result, mark=hop_loss.LOSS_MARK):
@@ -60,16 +67,19 @@ def load(net_id=None, since=0, hops=False):
         with open(LOG_FILE) as f:
             log = json.load(f)
     except (OSError, ValueError):
-        return []
+        log = []
+    log = archive.with_archive("drop_probes", log, since)
     return [r for r in log if r["t"] >= since and (net_id is None or r.get("network_id") in (None, *as_ids(net_id)))
             and (hops or r.get("source") != "hop")]
 
 
 def _save(entry):
-    log = load(hops=True)
+    log = archive.read_log(LOG_FILE)
     log.append(entry)
-    extra = [r for r in log if r.get("source") == "hop"][:-HOP_MAX]
-    log = [r for r in log if r not in extra]
+    extra = {id(r) for r in [r for r in log if r.get("source") == "hop"][:-HOP_MAX]}
+    archive.spill("drop_probes", [r for r in log if id(r) in extra])
+    log = [r for r in log if id(r) not in extra]
+    archive.spill("drop_probes", log[:-LOG_MAX])
     tmp = f"{LOG_FILE}.tmp"
     with open(tmp, "w") as f:
         json.dump(log[-LOG_MAX:], f)

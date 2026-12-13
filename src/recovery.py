@@ -21,6 +21,7 @@ import requests
 import config
 import events
 import outage_diag
+import netsetup
 
 FILE = config.DATA_DIR / "recovery.json"
 DEFAULTS = {"enabled": False, "after_min": 10, "on_provider": True, "off_url": "", "on_url": "", "off_seconds": 10,
@@ -93,9 +94,9 @@ def power_cycle(reason="manual", now=None, http=requests.get, sleep=time.sleep):
     data = _read()
     data["log"] = (data.get("log") or [])[-49:] + [{"t": now, "reason": reason}]
     _write(data)
-    events.record("recovery", "Router restarted", f"Power-cycled through the smart plug ({reason}).", "warning", influx=False)
-    logging.info("router power-cycled (%s)", reason)
-    return {"status": "success", "output": "Router power was cycled."}
+    events.record("recovery", f"{netsetup.words().Gw} restarted", f"Power-cycled through the smart plug ({reason}).", "warning", influx=False)
+    logging.info("%s power-cycled (%s)", netsetup.words().gw, reason)
+    return {"status": "success", "output": f"{netsetup.words().Gw} power was cycled."}
 
 
 def maybe_cycle(now=None, **kw):

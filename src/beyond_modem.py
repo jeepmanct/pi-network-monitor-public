@@ -115,8 +115,9 @@ def table_events(events, limit=TABLE_ROWS):
     return sorted(down + rest, key=lambda e: e["t"])
 
 
-def method_note():
-    return ("The monitor pings the cable modem's own LAN address (normally 192.168.100.1) every minute and again during every failed "
+def method_note(ip=None):
+    where = f"its address {ip}" if ip else "its own LAN address (normally 192.168.100.1)"
+    return (f"The monitor pings the cable modem at {where} every minute and again during every failed "
             "internet check. If the modem answers throughout a drop while the internet does not, the break is on the far side of the modem's "
             "LAN port: the line or the provider's network. This shows the cable, port and modem were reachable from the monitor; it does not "
             "show which part of the provider's network failed, and a drop shorter than the check interval is judged by the modem reading "

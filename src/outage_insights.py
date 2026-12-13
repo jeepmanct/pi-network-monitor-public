@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 import requests
 
 import config
+import netsetup
 
 BASELINE_MIN_DAYS = 7          # days of history needed before "normal" means anything
 BASELINE_HOLDOUT_DAYS = 3      # the most recent days are compared TO the baseline, never part of it
@@ -115,7 +116,10 @@ def compare_quiet(outages, episodes, outage_days, days, net_id, now=None, series
         return {"available": False, "window": label, "reason": "No outage-free day with data to compare against yet: every day in this range had an outage, or the monitor wasn't running."}
     qd, qa = quiet
     rows = []
+    w = netsetup.words(net_id)
     for name, m, agg, unit, ratio, extra in COMPARE_METRICS:
+        if m == "ping_gateway_ms":
+            name = f"{w.Gw} response"
         during = _mean(series(m, "value", agg, a - pad, b + pad, 60, net_id).values())
         calm = _mean(series(m, "value", agg, qa, qa + span_s, 60, net_id).values())
         if during is None and calm is None:
@@ -245,7 +249,8 @@ def provider_pack(summary, ts):
     L.append(f"INTERNET OUTAGE REPORT (last {days} days, generated {_local(summary['generated']).strftime('%a %b %-d %Y, %-I:%M %p')})")
     L.append("")
     L.append("HOW THIS WAS MEASURED")
-    L.append("A small device on my home network tests the connection every minute. When a test fails it checks its own cable, my router and several "
+    w = netsetup.for_setup(summary.get("setup"))
+    L.append(f"A small device on my home network tests the connection every minute. When a test fails it checks its own cable, my {w.gw} and several "
              "separate public addresses, to work out where the break is.")
     L.append("")
     L.append("SUMMARY")
@@ -257,9 +262,9 @@ def provider_pack(summary, ts):
             causes[o["cause"]] = causes.get(o["cause"], 0) + 1
             own_faults += bool(o["flags"].get("own_equipment_fault"))
     if causes.get("provider"):
-        L.append(f"- In {causes['provider']} of {n} outages my router was still working but nothing beyond it answered: the break was between my router and the internet.")
+        L.append(f"- In {causes['provider']} of {n} outages my {w.gw} was still working but nothing beyond it answered: the break was between my {w.gw} and the internet.")
     if causes.get("router"):
-        L.append(f"- In {causes['router']} outages my router itself did not answer.")
+        L.append(f"- In {causes['router']} outages my {w.gw} itself did not answer.")
     L.append(f"- My own equipment was checked at each outage: {own_faults} fault(s) found with my cable or power.")
     if summary.get("path_findings"):
         L.append("")

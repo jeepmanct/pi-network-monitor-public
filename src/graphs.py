@@ -11,14 +11,19 @@ from datetime import datetime, timezone
 import requests
 
 import config
+import netsetup
 
 POINTS = 500
+FIVE_MINUTE = 360      # floor for 5-minute readings: they arrive a little over 300 s apart, which would leave 300 s steps empty
 PER_CHART = 8          # one colour each; more series than this are split over further charts
+BRIDGE_MAX_STEP = 600  # seconds; a wider step with no reading is a real hole in the record, not a late run
 
 
-def one(label, measurement, expression='mean("value")', tag=None, everywhere=False):
-    """One line, or with `tag` one line per value of that tag. everywhere: not tied to a location (the Pi's own hardware)."""
-    return {"label": label, "measurement": measurement, "expression": expression, "tag": tag, "everywhere": everywhere}
+def one(label, measurement, expression='mean("value")', tag=None, everywhere=False, bridge=False):
+    """One line, or with `tag` one line per value of that tag. everywhere: not tied to a location (the Pi's own hardware).
+    bridge: an up/down check run so loosely that one step can miss it (see bridged)."""
+    return {"label": label, "measurement": measurement, "expression": expression, "tag": tag, "everywhere": everywhere,
+            "bridge": bridge}
 
 
 def panel(section, pid, title, unit, floor, series, note="", kind="line", how="averages", per_chart=PER_CHART):
@@ -52,12 +57,13 @@ def wanted_panels(view):
 
 PANELS = [
     panel("Connection quality", "status", "Connectivity status", "", 300, [
-        one("Internet (ping)", "network_up", 'min("value")'), one("Router (ping)", "gateway_reachable", 'min("value")'),
-        one("Modem (ping)", "modem_reachable", 'min("value")'), one("Internet (web)", "http_check_up", 'min("value")')],
+        one("Internet (ping)", "network_up", 'min("value")'), one("Router (ping)", "gateway_reachable", 'min("value")', bridge=True),
+        one("Modem (ping)", "modem_reachable", 'min("value")'), one("Internet (web)", "http_check_up", 'min("value")', bridge=True)],
         "A step is shown as down if any check in it failed. If the modem stays up through a drop, the fault is beyond "
-        "it (the line or provider); if it goes down too, the fault is between here and the modem.",
+        "it (the line or provider); if it goes down too, the fault is between here and the modem. The router and web "
+        "checks can miss a step: one missed step between two up steps is coloured green.",
         kind="state", how="worst result"),
-    panel("Connection quality", "latency", "Latency by target", "ms", 300, [
+    panel("Connection quality", "latency", "Latency by target", "ms", FIVE_MINUTE, [
         one("Internet", "ping_latency_ms"), one("Router", "ping_gateway_ms"), one("Modem", "modem_ping_ms"),
         one("Cloudflare", "ping_cloudflare_ms"), one("Google", "ping_google_ms")]),
     panel("Connection quality", "response", "Other response times", "ms", 1800, [
@@ -69,8 +75,8 @@ PANELS = [
         "The median is the typical ping; 95th and 99th are the slow tail.", how="values"),
     panel("Connection quality", "mos", "Call quality (MOS)", "score", 600, [one("MOS", "call_quality_mos")],
           "Estimated from latency, jitter and loss. Below 3.6 sounds poor."),
-    panel("Connection quality", "loss", "Packet loss", "%", 300, [one("Loss", "packet_loss_percent")]),
-    panel("Connection quality", "jitter", "Ping jitter", "ms", 300, [one("Jitter", "ping_jitter_ms")]),
+    panel("Connection quality", "loss", "Packet loss", "%", FIVE_MINUTE, [one("Loss", "packet_loss_percent")]),
+    panel("Connection quality", "jitter", "Ping jitter", "ms", FIVE_MINUTE, [one("Jitter", "ping_jitter_ms")]),
     panel("Connection quality", "pathloss", "Path loss", "%", 1200, [one("Final hop", "path_final_loss_percent")],
           "Loss on the last hop of the route to the internet."),
     panel("Speed and bandwidth", "speed", "Speedtest throughput", "Mbps", 1800, [
@@ -153,6 +159,25 @@ def _lines(spec, where, step, query):
     return lines
 
 
+def bridged(values):
+    """Positions of single missing steps with an up step on both sides: the chart colours these green. A gap beside a
+    down step stays blank (nothing says when it started or ended), as do longer gaps and a gap at either edge. The
+    readings themselves are left as they are, so tables and counts only ever show what was measured."""
+    return [j for j in range(1, len(values) - 1) if values[j] is None and values[j - 1] == 1 and values[j + 1] == 1]
+
+
+def localized(spec, w):
+    """A copy of a panel with the gateway's lines and notes named for the network's setup (see netsetup.py)."""
+    if not w.setup or w.setup == "router":
+        return spec
+    gateway = f"Gateway: {w.gw}" if w.at_modem else "Gateway"
+    names = {"Router (ping)": f"{gateway} (ping)", "Router": gateway, "Router bandwidth": f"{w.Gw} bandwidth",
+             "Modem (ping)": "Modem address (ping)", "Modem": "Modem address"} if w.at_modem else {"Router (ping)": "Gateway (ping)", "Router": gateway}
+    series = [dict(s, label=names.get(s["label"], s["label"])) for s in spec["series"]]
+    note = spec["note"].replace("The router and web", "The gateway and web")
+    return dict(spec, title=names.get(spec["title"], spec["title"]), series=series, note=note)
+
+
 def data(days, network_filter, query, outage_log, now=None, view="graphs"):
     """network_filter: an InfluxQL condition picking the location, or None for every location.
     query: runs InfluxQL and returns [(tags, rows)] with "time" in epoch seconds (influx_series)."""
@@ -161,9 +186,12 @@ def data(days, network_filter, query, outage_log, now=None, view="graphs"):
     window = f"time > {since}s AND time <= {now}s"
     here = f"{window} AND {network_filter}" if network_filter else window
     panels = []
+    w = netsetup.words(None, now, since)
     for p in wanted_panels(view):
+        p = localized(p, w)
         step = max(p["floor"], int(days * 86400 / POINTS))
         lines = [line for spec in p["series"] for line in _lines(spec, window if spec["everywhere"] else here, step, query)]
+        loose = {spec["label"] for spec in p["series"] if spec["bridge"] and step <= BRIDGE_MAX_STEP}
         size = p["per_chart"]
         groups = [lines[i:i + size] for i in range(0, len(lines), size)] or [[]]
         for n, group in enumerate(groups):
@@ -172,6 +200,9 @@ def data(days, network_filter, query, outage_log, now=None, view="graphs"):
             panels.append({**{k: p[k] for k in ("section", "unit", "note", "kind", "how")}, "id": f"{p['id']}{n or ''}",
                            "title": title, "step": step, "t": times,
                            "series": [{"name": name, "v": [values.get(t) for t in times]} for name, values in group]})
+            for line in panels[-1]["series"]:
+                if line["name"] in loose:
+                    line["bridged"] = bridged(line["v"])
     return {"from": since, "to": now, "panels": panels, "outages": outage_spans(outage_log, since, now), "maintenance": maintenance_times(since, now)}
 
 

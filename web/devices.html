@@ -169,7 +169,7 @@ function render() {
     rows.map(d => {
       const title = d.name || d.hostname || d.vendor || d.mac;
       const sub = [d.name && d.hostname, d.vendor].filter(Boolean).join(' · ');
-      const tags = (d.is_self ? '<span class="tag">this Pi</span>' : '') + (d.is_gateway ? '<span class="tag">router</span>' : '') +
+      const tags = (d.is_self ? '<span class="tag">this Pi</span>' : '') + (d.is_gateway ? '<span class="tag"><span data-term="gw">router</span></span>' : '') +
                    (!d.known ? '<span class="tag new">new</span>' : '') +
                    ((d.watch && d.watch.enabled) ? `<span class="tag" title="You get an alert if this device is unreachable for ${d.watch.grace_min} min">watching ${d.watch.grace_min}m</span>` : '');
       return `<tr class="${d.known ? '' : 'unknown'}">

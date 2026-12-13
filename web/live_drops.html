@@ -136,7 +136,7 @@ let D = null, chosen = null, paused = false, signIn = false;
 function drawDrops() {
   $('stats').innerHTML = [[D.drops.length, 'drops checked'], [D.capturing ? 'on' : 'OFF', 'packet capture'], [D.saved_files, 'saved capture minutes']]
     .map(([v, l]) => `<div class="stat"><div class="v">${esc(v)}</div><div class="l">${l}</div></div>`).join('');
-  $('drops').innerHTML = D.drops.length ? table(['Time', 'What happened', 'Modem loss', 'Internet loss', 'Connections failed', 'Loss starts at', 'Packets'],
+  $('drops').innerHTML = D.drops.length ? table(['Time', 'What happened', `${netWord('Hop1', 'Modem')} loss`, 'Internet loss', 'Connections failed', 'Loss starts at', 'Packets'],
     D.drops.map((d, i) => `<tr class="pick${chosen === d.t ? ' sel' : ''}" data-i="${i}"><td>${esc(when(d.t))}</td><td><span class="tag ${d.kind === 'recovered' ? '' : 'bad'}">${esc(d.label)}</span></td><td>${pct(d.modem_loss)}</td><td>${pct(d.internet_loss)}</td><td>${d.web_failed[1] ? `${d.web_failed[0]} of ${d.web_failed[1]}` : '–'}</td><td>${esc(d.where || '–')}</td><td>${CAPTURE[d.capture]}</td></tr>`))
     : '<p>No drops recorded in this period.</p>';
 }
