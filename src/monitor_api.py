@@ -1107,6 +1107,15 @@ def insights_outage_patterns():
     import outage_patterns
     return jsonify(outage_patterns.report(parse_days(30), _network_param() or get_network_id()))
 
+@app.route("/insights/sun")
+def insights_sun():
+    import graphs
+    import sun_page
+    net = _network_param() or get_network_id()              # one place only: its sun says nothing about another's drops
+    where = f"(network_id = '{net}' OR network_id = '')" if net == get_network_id() else f"network_id = '{net}'"
+    rows = lambda sql: [r for _, found in graphs.influx_series(sql) for r in found]
+    return jsonify(sun_page.report(net, where, min(parse_days(30), 90), rows))
+
 @app.route("/insights/weather/charts")
 def insights_weather_charts():
     import weather_report

@@ -64,6 +64,17 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
     '/outage-summary/shares': {public: false, base_url: 'https://pi.example.ts.net', port: 10000, links: [{id: 'a1', name: 'Example Person', token: 't', created: now - 86400, expires: 0, max_days: 30, sections: [], visits: 2, week: 1, last: now - 60, idle_days: 0}],
                                access: {recent: [], failed_24h: 0, failed_ips: []}, expiry_choices: [0, 30], day_choices: [7, 30], sections: []},
     '/insights/outage-patterns': {days: [{date: '2026-11-26', outages: Array(24).fill(0).map(function (v, i) { return i === 11 ? 6 : 0; }), total: 6, downtime_s: 300, complete: true, sun_kwh: 2.5, temp_f: 48}]},
+    '/insights/sun': (function () {
+      var f = function (h, d, o, l) { return {hours: h, little_data: h < 5, drops: d, outages: o, loss: l}; }, noon = new Date(2026, 11, 10, 12).getTime() / 1000;
+      var band = function (label, d) { return Object.assign({label: label}, f(10, d, 1.25, 2.5)); };
+      return {from: noon - 86400, to: noon, known: [{start: noon - 7200, end: noon - 7000}],
+        conditions: {sun: f(20, 48.6, 2.46, 7.3), other: f(12, 9.4, 0.99, 3.4), night: f(30, 5.8, 0.56, null)},
+        same_hours: {drops: {times: 4.6, low: 2.9, high: 7.7}, outages: {times: 2.3, low: 1, high: 6.8}, loss: {times: null, low: null, high: null}},
+        by_sun: [band('Under 50 W/m²', 6.2), band('50 to 150 W/m²', 15), band('150 to 300 W/m²', 22), band('300 W/m² or more', 73.7)],
+        by_cloud: {day: ['a', 'b', 'c', 'd'].map(function (x) { return band(x, 40); }), night: ['a', 'b', 'c', 'd'].map(function (x) { return band(x, 4); })},
+        by_hour: [{hour: 12, sun: f(4, 81, 4.15, 10.5), other: f(0, null, null, null)}],
+        slots: {t: [noon, noon + 900, noon + 36000], solar: [350, 20, 0], cloud: [5, null, 90], state: ['sun', 'other', 'night'], drops: [12, 0, 0], outages: [1, 0, 0], loss: [30, null, 0]}};
+    })(),
     '/insights/weather/charts': {days: 90, by_temp: [{from_f: 40, hours: 30, outages: 15, per_hour: 0.5, thin: false}],
                         sun_temp: {temps: ['Under 40°F'], hours: 20, rows: [{sun: 'Strong', cells: [{hours: 20, outages: 30, per_hour: 1.5, thin: false}]}]},
                         daily: [{date: '2026-11-26', temp_f: Array(24).fill(41.5), sun_wm2: Array(24).fill(210), outages: Array(24).fill(0).map(function (v, i) { return i === 14 ? 3 : 0; })}]},
@@ -96,7 +107,7 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
 """
 
 PAGES = ["index.html", "alerts.html", "devices.html", "timeline.html", "call.html", "glance.html", "diagnostics.html",
-         "insights.html", "locations.html", "incidents.html", "outage_summary.html", "status.html", "health.html", "selfimprove.html", "graphs.html", "tiles.html", "patterns.html", "router_log.html", "live_drops.html", "case_file.html", "router_wifi.html", "widget.html",
+         "insights.html", "locations.html", "incidents.html", "outage_summary.html", "status.html", "health.html", "selfimprove.html", "graphs.html", "tiles.html", "patterns.html", "sun.html", "router_log.html", "live_drops.html", "case_file.html", "router_wifi.html", "widget.html",
          "settings.html", "sharing.html", "report.html", "outside_logins.html", "about.html", "reference.html"]
 
 
@@ -245,6 +256,17 @@ def test_graphs_page_draws_charts_summaries_and_says_when_there_is_no_data(site)
     assert "Connectivity status" in dom and "Steps down" in dom and 'href="#sec-speed-and-bandwidth"' in dom
     assert 'href="index.html"' in dom
     assert 'href="graphs.html?view=tiles"' in dom
+
+
+def test_sun_page_draws_the_maps_the_day_and_the_comparisons(site):
+    dom, err = load(site, "sun.html")
+    assert not js_errors(err), "\n".join(js_errors(err))
+    assert "Short drops came 4.6 times as often with the sun out as without it" in dom and "Likely range: 2.9 to 7.7 times." in dom
+    assert dom.count('data-d="2026-12-10" data-h="12"') == 3               # the same hour on all three maps
+    assert dom.count('data-d="2026-12-10" data-h="22"') == 3 and 'data-h="3"' not in dom      # an hour without readings stays blank
+    assert "December" in dom and "Cloud cover (%)" in dom and ">73.7<" in dom and "too few to rely on" in dom
+    assert "<td>12 PM, no direct sun</td><td>0</td><td>–</td><td>–</td><td>–</td>" in dom
+    assert "Left out, because the cause is known: " in dom and "NaN" not in dom and "undefined" not in dom.split("<div class=\"wrap\">")[1].split("<script>")[0]
 
 
 def test_the_old_tiles_address_lands_on_current_values(site):
