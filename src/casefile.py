@@ -433,7 +433,7 @@ LAYOUT = (("where", "tech:path"), ("where", "pdf:pack_path"), ("where", "drops:S
           ("when", "check:Bursts of drops"),
           ("ours", "tech:setup"), ("ours", "check:The customer's own equipment"), ("ours", "check:Cable link changes"), ("ours", "pdf:left_out"),
           ("ours", "pdf:modem"), ("ours", "pdf:summary"), ("ours", "pdf:speed"), ("ours", "pdf:servers"),
-          ("ours", "check:Weather during outages and drops"), ("ours", "check:Weather day by day"), ("ours", "drops:Router internet-link log"),
+          ("ours", "check:Weather during outages and drops"), ("ours", "check:Sunlight and drops"), ("ours", "check:Weather day by day"), ("ours", "drops:Router internet-link log"),
           ("appendix", "tech:routes"), ("appendix", "tech:points"), ("appendix", "tech:changes"), ("appendix", "tech:outages"),
           ("appendix", "tech:drops"), ("appendix", "drops:Short drops: examples"), ("appendix", "drops:Measurements taken during drops: examples"),
           ("appendix", "tech:captures"), ("appendix", "pdf:pack_incidents"), ("appendix", "pdf:method"), ("appendix", "glossary"),

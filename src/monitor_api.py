@@ -1087,6 +1087,7 @@ def insights_servers():
 
 @app.route("/graphs/data")
 def graphs_data():
+    import blipmon
     import graph_tiles
     import graphs
     net = _network_param()                      # only ever a known location id, or None for all
@@ -1096,7 +1097,8 @@ def graphs_data():
     days, now = parse_days(1), time.time()
     view = request.args.get("view")
     view = view if view in graphs.VIEWS else "graphs"
-    out = graphs.data(days, where, graphs.influx_series, outage_diag.load_log(net), now, view)
+    out = graphs.data(days, where, graphs.influx_series, outage_diag.load_log(net), now, view,
+                      drops=(lambda since: blipmon.load_blips(net, since)) if net else None)
     out["tiles"] = graph_tiles.tiles(days, where, graphs.influx_series, signed_in(), now, graphs.VIEWS[view][1])
     return jsonify(out)
 

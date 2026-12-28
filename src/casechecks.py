@@ -11,6 +11,7 @@ import evidence
 import hop_loss
 import known_causes
 import insights
+import sun_drops
 import weather as wx
 import web_check
 import netsetup
@@ -212,7 +213,13 @@ def gather(d, query=None):
         logging.warning("case file: weather unavailable: %s", e)
         readings = []
 
-    return {"weather": weather(readings, d["outages"], d.get("drop_list") or []), "timing": timing(d), "per_server": per_server(probes), "web": web_results(probes), "other_checks": others, "equipment": equipment,
+    try:
+        sun = sun_drops.case_table(nid, d["since_ts"], d["end_ts"], query)
+    except Exception as e:
+        logging.warning("case file: sunlight table unavailable: %s", e)
+        sun = None
+
+    return {"weather": weather(readings, d["outages"], d.get("drop_list") or []), "sunlight": sun, "timing": timing(d), "per_server": per_server(probes), "web": web_results(probes), "other_checks": others, "equipment": equipment,
             "link_changes": links}
 
 
@@ -261,6 +268,19 @@ def sections(kit, c):
                 ["DATE", "LOW", "HIGH", "TOP WIND", "READINGS WITH RAIN", "OUTAGES", "SHORT DROPS"],
                 [[r["date"], f"{r['low_f']} F", f"{r['high_f']} F", f"{r['max_wind_mph']} mph", r["readings_with_rain"], r["outages"], r["drops"]]
                  for r in w["by_day"]], [1.2, 0.7, 0.7, 0.9, 1.3, 0.9, 1.1])
+    sun = c.get("sunlight")
+    if sun:
+        ratio = sun["same_hours_drops_times_as_frequent_in_sun"]
+        rate = lambda r: [r["label"], r["hours"], r["outages"], r["outages_per_hour"], r["drops"], r["drops_per_hour"]]
+        section("Sunlight and drops", f"From {sun['from']} to {sun['to']}, which can be longer than this report's period so that enough days are "
+                "compared; periods with a known cause are left out. Rates are per hour spent in each condition, so a condition that lasted longer "
+                "does not look worse. Sun out means a direct beam of 120 W/m² or more."
+                + (f" Comparing daylight at the same hours of the day, short drops were {ratio} times as frequent with the sun out." if ratio else "")
+                + " Sunlight is a weather-model estimate for the area. This shows when the faults happen, not what causes them; equipment that "
+                "is affected by heating in the sun is one possible explanation worth checking.",
+                ["CONDITION", "HOURS", "OUTAGES", "PER HOUR", "SHORT DROPS", "PER HOUR"],
+                [rate(r) for r in sun["by_condition"]] + [rate({**r, "label": f"Daylight, {r['label'][0].lower()}{r['label'][1:]}"}) for r in sun["by_strength"]],
+                [2.1, 0.7, 0.8, 1.1, 0.95, 1.15])
     section("Loss to each server during drops", "Independent servers run by different organisations. Similar loss to all of them points away from any one site.",
             ["SERVER", "BURSTS", "BURSTS WITH LOSS", "AVERAGE LOSS"],
             [[r["server"], r["bursts"], r["bursts_with_loss"], f"{r['average_loss_percent']}%"] for r in c["per_server"]], [2.6, 1.2, 1.6, 1.4])

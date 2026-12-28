@@ -55,6 +55,11 @@
   th { color: var(--text-secondary); font-weight: 600; }
   .embed { background: transparent; } .embed .wrap { padding: 0 20px 1rem; } .embed header.top, .embed #days { display: none; }
   .small .embed .wrap { padding: 0; } .small .toolbar, .small #jump, .small #msg:empty { display: none; }
+  .bands { display: flex; align-items: flex-end; gap: 0.5rem; margin: 0.6rem 0 0.8rem; }
+  .band { flex: 1; min-width: 0; text-align: center; font-size: 0.76rem; color: var(--text-secondary); }
+  .band .col { height: 150px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-bottom: 1px solid var(--gridline); }
+  .band .bar { width: 100%; max-width: 24px; min-height: 1px; border-radius: 4px 4px 0 0; background: var(--s4); } .band.night .bar { background: var(--s7); }
+  .band:hover .bar { filter: brightness(1.12); } .band b { color: var(--text-primary); font-size: 0.95rem; } .band .n { display: block; padding-top: 0.3rem; min-height: 3.2em; }
   #msg:empty { display: none; }
   body.embed { display: flow-root; } .embed #tiles { margin-bottom: 0.9rem; }      /* flow-root: the frame is sized to the body, margins included */
   #msg { margin: 0.8rem 0; color: var(--text-secondary); } .empty { color: var(--text-secondary); font-size: 0.85rem; } .err { color: var(--critical); }
@@ -152,12 +157,12 @@ const open = new Set();      // tables the reader has opened stay open across re
 function table(p) {
   const step = p.step < 3600 ? `${Math.round(p.step / 60)} min` : `${(p.step / 3600).toFixed(1)} h`;
   const state = p.kind === 'state';
-  const head = state ? ['Check', 'Steps with data', 'Steps down'] : [`${p.unit}, ${step} ${p.how}`, 'Lowest', 'Average', 'Highest'];
+  const head = state ? ['Check', 'Steps with data', 'Steps down'] : [[p.unit, `${step} ${p.how}`].filter(Boolean).join(', '), 'Lowest', 'Average', 'Highest'];
   const rows = p.series.map(s => {
     const v = s.v.filter(x => x != null);
     const cells = state ? [v.length, v.filter(isDown).length]
       : v.length ? [Math.min(...v), v.reduce((a, b) => a + b, 0) / v.length, Math.max(...v)].map(x => x.toFixed(1)) : ['–', '–', '–'];
-    return `<tr><td>${esc(s.name)}</td>${cells.map(x => `<td>${x}</td>`).join('')}</tr>`;
+    return `<tr><td>${esc(s.name)}${s.unit ? ` (${esc(s.unit)})` : ''}</td>${cells.map(x => `<td>${x}</td>`).join('')}</tr>`;
   }).join('');
   return `<details data-id="${esc(p.id)}"${open.has(p.id) ? ' open' : ''}><summary>Table (${step} steps)</summary><table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></details>`;
 }
@@ -182,32 +187,102 @@ function drawStates(p) {
   };
 }
 
+// Sun and drops. Colours follow the condition everywhere: sun out, no direct sun, night.
+const SUN = '--s4', SHADE = '--s3', NIGHT = '--s7';
+function column(ctx, x, top, w, bottom) {                  // rounded at the data end, square at the baseline
+  const r = Math.min(4 * devicePixelRatio, w / 2, Math.max(0, bottom - top));
+  ctx.beginPath(); ctx.roundRect(x, top, w, bottom - top, [r, r, 0, 0]); ctx.fill();
+}
+function clipped(u, draw) {
+  const { ctx, bbox } = u;
+  ctx.save(); ctx.beginPath(); ctx.rect(bbox.left, bbox.top, bbox.width, bbox.height); ctx.clip(); draw(ctx, bbox.top + bbox.height); ctx.restore();
+}
+// One column per step, its parts stacked with a small gap between them.
+const drawStack = p => u => clipped(u, (ctx, base) => {
+  const gap = 2 * devicePixelRatio;
+  p.t.forEach((t, j) => {
+    const a = u.valToPos(t, 'x', true), slot = u.valToPos(t + p.step, 'x', true) - a, w = Math.max(devicePixelRatio, Math.min(slot * 0.8, 24 * devicePixelRatio));
+    const parts = p.series.filter(s => s.v[j] > 0);
+    let sum = 0, bottom = base;
+    parts.forEach((s, i) => {
+      sum += s.v[j];
+      const top = u.valToPos(sum, 'y', true), last = i === parts.length - 1;
+      ctx.fillStyle = css(s.color);
+      if (last) column(ctx, a + (slot - w) / 2, top, w, bottom); else { const g = bottom - top > 3 * gap ? gap : 0; ctx.fillRect(a + (slot - w) / 2, top + g, w, bottom - top - g); }
+      bottom = top;
+    });
+  });
+});
+// Two columns per day (sun out, no direct sun) behind the running-average lines.
+const drawPairs = p => u => clipped(u, (ctx, base) => {
+  const gap = 2 * devicePixelRatio;
+  ctx.globalAlpha = 0.5;
+  p.t.forEach((t, j) => {
+    const mid = u.valToPos(t, 'x', true), slot = u.valToPos(t + 86400, 'x', true) - mid, w = Math.max(devicePixelRatio, Math.min(slot * 0.38, 24 * devicePixelRatio));
+    [0, 1].forEach(k => {
+      const v = p.series[k].v[j];
+      if (v == null) return;
+      ctx.fillStyle = css(p.series[k].color);
+      column(ctx, k ? mid + gap / 2 : mid - gap / 2 - w, u.valToPos(v, 'y', true), w, base);
+    });
+  });
+});
+
+// Sunlight above, drops below, on one shared time axis: two scales on one plot would invent a match.
+function sunDropsPlots(p, box) {
+  const width = box.clientWidth || 460, [sun, ...drops] = p.series;
+  const top = options({ ...p, kind: 'line', series: [{ ...sun, color: SUN }] }, width);
+  top.height = 120; top.axes[0].show = false; top.series[1].fill = css(SUN) + '1a'; top.series[1].points = { show: false }; top.hooks.draw = [];
+  const low = options({ ...p, kind: 'stack', series: drops.map((s, i) => ({ ...s, color: [SUN, SHADE, NIGHT][i] })) }, width);
+  top.padding = [8, 24, 10, 0]; low.padding = [8, 24, 0, 0];   // the same sides on both, so a moment is straight below itself
+  return [new uPlot(top, [p.t, sun.v], box), new uPlot(low, [p.t, ...drops.map(s => s.v)], box)];
+}
+function sunRatePlot(p, box) {
+  p = { ...p, series: p.series.map((s, i) => ({ ...s, color: i % 2 ? SHADE : SUN })) };
+  return [new uPlot(options(p, box.clientWidth || 460), [p.t, ...p.series.map(s => s.v)], box)];
+}
+const since = p => `<div class="note">Since ${esc(uPlot.fmtDate('{MMM} {D}')(new Date(p.from * 1000)))}, periods with a known cause left out.</div>`;
+function sunBands(p) {
+  const night = p.rows.by_condition.filter(r => r.label === 'Night'), rows = [...night, ...p.rows.by_strength], max = Math.max(...rows.map(r => r.drops_per_hour)) || 1;
+  const tip = r => `${r.label}: ${r.drops_per_hour} short drops and ${r.outages_per_hour} outages per hour, over ${r.hours} hours`;
+  const cells = r => [r.hours, r.outages, r.outages_per_hour.toFixed(2), r.drops, r.drops_per_hour.toFixed(1)].map(x => `<td>${x}</td>`).join('');
+  return since(p) + `<div class="bands">${rows.map(r => `<div class="band${r.label === 'Night' ? ' night' : ''}" title="${esc(tip(r))}"><div class="col"><b>${r.drops_per_hour.toFixed(1)}</b>` +
+    `<div class="bar" style="height:${(120 * r.drops_per_hour / max).toFixed(1)}px"></div></div><span class="n">${esc(r.label)}${r.little_data ? ' (few hours)' : ''}</span></div>`).join('')}</div>` +
+    `<details data-id="${esc(p.id)}"${open.has(p.id) ? ' open' : ''}><summary>Table</summary><table><thead><tr><th>Condition</th><th>Hours</th><th>Outages</th><th>Per hour</th><th>Short drops</th><th>Per hour</th></tr></thead>` +
+    `<tbody>${[...p.rows.by_condition, ...p.rows.by_strength.map(r => ({ ...r, label: `Daylight, ${r.label[0].toLowerCase()}${r.label.slice(1)}` }))].map(r => `<tr><td>${esc(r.label)}</td>${cells(r)}</tr>`).join('')}</tbody></table></details>`;
+}
+
 // What the key shows while nothing is pointed at: each line's newest reading, with its time if that is not recent.
 const stamp = uPlot.fmtDate('{YYYY}-{MM}-{DD} {h}:{mm}{aa}'), shortStamp = uPlot.fmtDate('{MMM} {D} {h}:{mm}{aa}');
 function legendValue(p, s) {
   let last = s.v.length - 1;
   while (last >= 0 && s.v[last] == null) last--;
-  const text = v => v == null ? '–' : p.kind === 'state' ? (isDown(v) ? 'Down' : 'Up') : `${v} ${p.unit}`;
-  const old = last >= 0 && latest.to - p.t[last] > Math.max(3 * p.step, 900);
+  const text = v => v == null ? '–' : p.kind === 'state' ? (isDown(v) ? 'Down' : 'Up') : `${v} ${s.unit || p.unit}`;
+  const old = p.kind !== 'sunrate' && last >= 0 && latest.to - p.t[last] > Math.max(3 * p.step, 900);
   return (u, v, i, idx) => idx != null ? text(v) : text(s.v[last]) + (old ? ` (${shortStamp(new Date(p.t[last] * 1000))})` : '');
 }
 
 function options(p, width) {
   const axis = { stroke: css('--text-muted'), grid: { stroke: css('--gridline'), width: 1 }, ticks: { stroke: css('--gridline') } };
-  const state = p.kind === 'state', n = p.series.length;
-  const paths = state ? () => null : p.kind === 'bars' ? uPlot.paths.bars({ size: [0.8, 12, 2] }) : p.kind === 'step' ? uPlot.paths.stepped({ align: 1 }) : undefined;
+  const state = p.kind === 'state', stack = p.kind === 'stack', rate = p.kind === 'sunrate', n = p.series.length;
+  const paths = state || stack ? () => null : p.kind === 'bars' ? uPlot.paths.bars({ size: [0.8, 12, 2] }) : p.kind === 'step' ? uPlot.paths.stepped({ align: 1 }) : undefined;
   const y = state ? { ...axis, size: 110, grid: { show: false }, splits: () => p.series.map((s, i) => n - i - 0.5), values: () => p.series.map(s => s.name) } : { ...axis, size: 52 };
   const scales = { x: { range: (u, min, max) => min == null || (min <= p.t[0] && max >= p.t[p.t.length - 1]) ? fixed || [latest.from, latest.to] : [min, max] } };
   if (state) scales.y = { range: () => [0, n] };
+  if (stack) { const most = Math.max(...p.t.map((t, j) => p.series.reduce((a, s) => a + (s.v[j] || 0), 0))); scales.y = { range: () => [0, most * 1.1 || 1] }; }
+  if (rate) {
+    scales.y = { range: (u, min, max) => [0, max > 0 ? max * 1.1 : 1] };
+    scales.x = { range: (u, min, max) => min == null || (min <= p.t[0] && max >= p.t[p.t.length - 1]) ? [p.t[0] - 43200, p.t[p.t.length - 1] + 43200] : [min, max] };
+  }
   if (p.kind === 'bars') scales.y = { range: (u, min, max) => [0, max > 0 ? max * 1.1 : 1] };
   return {
     width, height: state ? 130 : 190, scales,
-    cursor: { sync: { key: 'netmon' }, y: !state, points: { show: !state, size: 8 } },
+    cursor: { ...(rate ? {} : { sync: { key: 'netmon' } }), y: !state, points: { show: !state, size: 8 } },
     axes: [axis, y],
-    series: [{ label: 'Time', value: (u, t, i, idx) => idx == null || t == null ? 'latest readings' : stamp(new Date(t * 1000)) }, ...p.series.map((s, i) => ({ label: s.name, stroke: css(state ? '--text-muted' : `--s${i + 1}`), width: 2, paths,
-      fill: p.kind === 'bars' ? css(`--s${i + 1}`) : undefined, points: state ? { show: false } : p.kind === 'bars' ? { show: false } : { size: 5 },
+    series: [{ label: 'Time', value: (u, t, i, idx) => idx == null || t == null ? 'latest readings' : (rate ? uPlot.fmtDate('{MMM} {D}') : stamp)(new Date(t * 1000)) }, ...p.series.map((s, i) => ({ label: s.name, stroke: css(state ? '--text-muted' : s.color || `--s${i + 1}`), width: 2, paths: rate && i < 2 ? () => null : paths,
+      fill: stack || (rate && i < 2) ? css(s.color) + (rate ? '80' : '') : p.kind === 'bars' ? css(`--s${i + 1}`) : undefined, points: state || stack || rate ? { show: false } : p.kind === 'bars' ? { show: false } : { size: 5 },
       value: legendValue(p, s) }))],
-    hooks: { drawClear: p.night ? [drawNight] : [], draw: [state ? drawStates(p) : drawOutages, drawMaintenance], setSelect: [u => { if (u.select.width > 0) zoomed = true; }] },
+    hooks: { drawClear: p.night ? [drawNight] : [], drawAxes: rate ? [drawPairs(p)] : [], draw: rate ? [] : [...(stack ? [drawStack(p)] : []), state ? drawStates(p) : drawOutages, drawMaintenance], setSelect: [u => { if (u.select.width > 0) zoomed = true; }] },
   };
 }
 
@@ -237,13 +312,19 @@ function render() {
     card.innerHTML = `<div class="ctitle">${esc(p.title)}${p.unit ? ` (${esc(p.unit)})` : ''}</div>${p.note ? `<div class="note">${esc(p.note)}</div>` : ''}<div class="plot"></div>`;
     charts.appendChild(card);
     const box = card.querySelector('.plot');
+    if (p.rows) {
+      box.innerHTML = sunBands(p);
+      const d = box.querySelector('details'); d.addEventListener('toggle', () => d.open ? open.add(p.id) : open.delete(p.id));
+      continue;
+    }
     if (!p.series.some(s => s.v.some(x => x != null))) { box.innerHTML = '<div class="empty">No readings in this period.</div>'; continue; }
-    const u = new uPlot(options(p, box.clientWidth || 460), [p.t, ...p.series.map(s => s.v)], box);
-    u.over.addEventListener('dblclick', () => { zoomed = false; });
+    if (p.kind === 'sunrate') box.insertAdjacentHTML('beforebegin', since(p));
+    const made = p.kind === 'sundrops' ? sunDropsPlots(p, box) : p.kind === 'sunrate' ? sunRatePlot(p, box) : [new uPlot(options(p, box.clientWidth || 460), [p.t, ...p.series.map(s => s.v)], box)];
+    made.forEach(u => u.over.addEventListener('dblclick', () => { zoomed = false; }));
     card.insertAdjacentHTML('beforeend', table(p));
     const d = card.querySelector('details');
     d.addEventListener('toggle', () => d.open ? open.add(p.id) : open.delete(p.id));
-    plots.push(u);
+    plots.push(...made);
   }
   charts.style.minHeight = '';
   window.scrollTo(0, scroll);

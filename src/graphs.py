@@ -11,7 +11,9 @@ from datetime import datetime, timezone
 import requests
 
 import config
+import known_causes
 import netsetup
+import sun_drops
 
 POINTS = 500
 FIVE_MINUTE = 360      # floor for 5-minute readings: they arrive a little over 300 s apart, which would leave 300 s steps empty
@@ -119,6 +121,14 @@ PANELS = [
         one("Global (flat ground)", "weather", 'mean("solar_wm2")'), one("Direct beam", "weather", 'mean("direct_wm2")')],
         "Weather-model estimate for the area. A direct beam of 120 W/m² or more counts as sunshine.", night=True),
     panel("Weather and sun", "cloud", "Cloud cover", "%", 1800, [one("Cloud", "weather", 'mean("cloud_pct")')], night=True),
+    panel("Weather and sun", "sundrops", "Sunlight and short drops", "", 900, [],
+          "Top: sunlight on flat ground. Bottom: short drops, coloured by the sun at that moment. Shaded: night.",
+          kind="sundrops", how="totals", steps=(900, 3600, 10800, 86400), night=True),
+    panel("Weather and sun", "sunrate", "Short drops: sun out or not", "drops per hour", 86400, [],
+          "Daylight only. Bars: each day. Lines: the average so far. Always at least the last 30 days.", kind="sunrate", how="averages"),
+    panel("Weather and sun", "sunbands", "Short drops by strength of the sun", "drops per hour", 86400, [],
+          "Drops for each hour spent in that light, so long and short conditions compare fairly. Always at least the last 30 days. "
+          "It shows when drops happen, not why.", kind="sunbands"),
     panel("Weather and sun", "daylight", "Daylight", "hours", 86400, [one("Sunrise to sunset", "sun_times", 'mean("daylight_h")')],
           kind="step"),
     panel("This Pi", "sdwrites", "SD card writes", "MB/hour", 600, [one("Written", "sd_written_mb_per_hour")], kind="bars"),
@@ -190,19 +200,24 @@ def localized(spec, w):
     return dict(spec, title=names.get(spec["title"], spec["title"]), series=series, note=note)
 
 
-def data(days, network_filter, query, outage_log, now=None, view="graphs"):
+def data(days, network_filter, query, outage_log, now=None, view="graphs", drops=None):
     """network_filter: an InfluxQL condition picking the location, or None for every location.
-    query: runs InfluxQL and returns [(tags, rows)] with "time" in epoch seconds (influx_series)."""
+    query: runs InfluxQL and returns [(tags, rows)] with "time" in epoch seconds (influx_series).
+    drops: gives the logged short drops since a time, for one location; without it the sun and drops charts stay empty."""
     now = int(now or time.time())
     since = now - int(days * 86400)
     window = f"time > {since}s AND time <= {now}s"
     here = f"{window} AND {network_filter}" if network_filter else window
-    panels = []
+    panels, sun = [], None
     w = netsetup.words(None, now, since)
     for p in wanted_panels(view):
         p = localized(p, w)
         step = max(p["floor"], int(days * 86400 / POINTS))
         step = next((s for s in p["steps"] if s >= step), step)
+        if p["kind"] in SUN_KINDS:
+            sun = sun if sun is not None else sun_data(since, now, network_filter, query, drops)
+            panels.append(sun_panel(p, sun, since, step))
+            continue
         lines = [line for spec in p["series"] for line in _lines(spec, window if spec["everywhere"] else here, step, query)]
         loose = {spec["label"] for spec in p["series"] if spec["bridge"] and step <= BRIDGE_MAX_STEP}
         size = p["per_chart"]
@@ -219,6 +234,46 @@ def data(days, network_filter, query, outage_log, now=None, view="graphs"):
     nights = night_spans(since, now, network_filter, query) if any(p["night"] for p in panels) else []
     return {"from": since, "to": now, "panels": panels, "outages": outage_spans(outage_log, since, now), "maintenance": maintenance_times(since, now),
             "night": nights}
+
+
+SUN_KINDS = ("sundrops", "sunrate", "sunbands")
+
+
+def sun_data(since, now, network_filter, query, drops):
+    """What the sun and drops charts share: sunlight readings, drop and outage starts, over at least sun_drops.LOOKBACK_DAYS.
+    Empty for "all locations": one place's sun says nothing about another's drops."""
+    if not (network_filter and drops):
+        return {"rows": [], "drops": [], "known": [], "slots": [], "from": since}
+    start = min(since, now - sun_drops.LOOKBACK_DAYS * 86400)
+    where = f"time > {start}s AND time <= {now}s AND {network_filter}"
+    rows = sun_drops.readings([r for _, found in query(f"SELECT {sun_drops.FIELDS} FROM weather WHERE {where}") for r in found])
+    outages = [r["time"] - r["value"] for _, found in query(f"SELECT value FROM network_outage_duration WHERE {where}") for r in found
+               if r.get("value") is not None]
+    starts = [b["t"] for b in sun_drops.internet_drops(drops(start), now)]
+    known = known_causes.load(start, now)
+    return {"rows": rows, "drops": starts, "known": known, "slots": sun_drops.slots(rows, outages, starts, known),
+            "from": int(max(start, rows[0]["time"])) if rows else since}
+
+
+def sun_panel(p, sun, since, step):
+    out = {**{k: p[k] for k in ("section", "id", "title", "unit", "note", "kind", "how", "night")}, "step": step, "t": [], "series": []}
+    if not sun["rows"]:
+        return out
+    if p["kind"] == "sundrops":
+        inside = [r for r in sun["rows"] if r["time"] > since]
+        d = sun_drops.over_time(inside, [t for t in sun["drops"] if t > since], step, sun["known"])
+        out["t"] = d["t"]
+        out["series"] = [{"name": "Sunlight", "unit": "W/m²", "v": d["solar"]}] + [{"name": label, "unit": "drops", "v": d[k]} for k, label in sun_drops.STATES.items()]
+    elif p["kind"] == "sunrate":
+        d = sun_drops.daily(sun["slots"])
+        out["t"] = d["t"]
+        out["series"] = [{"name": n, "v": d[k]} for k, n in (("sun", "Sun out"), ("other", "No direct sun"),
+                                                              ("sun_avg", "Sun out, average so far"), ("other_avg", "No direct sun, average so far"))]
+        out["from"] = sun["from"]
+    else:
+        out["rows"] = sun_drops.table(sun["slots"])
+        out["from"] = sun["from"]
+    return out
 
 
 def night_spans(since, now, network_filter, query):

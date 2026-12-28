@@ -70,7 +70,12 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
     '/graphs/data': {from: now - 3600, to: now, outages: [[now - 600, now - 500]], tiles: [{group: 'Now', label: 'Latency', value: '250 ms', state: 'bad', note: '2 min 0 s ago'}], panels: [
       {id: 'status', section: 'Connection quality', kind: 'state', how: 'worst result', note: '', title: 'Connectivity status', unit: '', step: 300, t: [now - 3600, now - 1800], series: [{name: 'Internet (ping)', v: [1, 0]}, {name: 'Router (ping)', v: [null, 1], bridged: [0]}]},
       {id: 'speed', section: 'Speed and bandwidth', kind: 'bars', how: 'averages', note: 'A note', title: 'Speedtest throughput', unit: 'Mbps', step: 1800, t: [now - 3600, now - 1800], series: [{name: 'Download', v: [300, null]}, {name: 'Upload', v: [20, 21]}]},
-      {id: 'loss', section: 'Speed and bandwidth', kind: 'line', how: 'averages', note: '', title: 'Packet loss', unit: '%', step: 300, t: [], series: [{name: 'Loss', v: []}]}]},
+      {id: 'loss', section: 'Speed and bandwidth', kind: 'line', how: 'averages', note: '', title: 'Packet loss', unit: '%', step: 300, t: [], series: [{name: 'Loss', v: []}]},
+      {id: 'sundrops', section: 'Weather and sun', kind: 'sundrops', how: 'totals', note: '', title: 'Sunlight and short drops', unit: '', step: 900, night: true, t: [now - 3600, now - 1800], series: [{name: 'Sunlight', unit: 'W/m²', v: [300, null]}, {name: 'Sun out', unit: 'drops', v: [4, 0]}, {name: 'No direct sun', unit: 'drops', v: [2, 1]}, {name: 'Night', unit: 'drops', v: [0, 0]}]},
+      {id: 'sunrate', section: 'Weather and sun', kind: 'sunrate', how: 'averages', note: '', title: 'Sun out or not', unit: 'drops per hour', step: 86400, from: now - 86400 * 2, t: [now - 86400, now], series: [{name: 'Sun out', v: [40, null]}, {name: 'No direct sun', v: [5, 6]}, {name: 'Sun out, average so far', v: [40, 40]}, {name: 'No direct sun, average so far', v: [5, 5.5]}]},
+      {id: 'sunbands', section: 'Weather and sun', kind: 'sunbands', how: 'averages', note: '', title: 'By strength', unit: 'drops per hour', step: 86400, from: now - 86400 * 2, t: [], series: [], rows: {
+        by_condition: [{label: 'Night', hours: 12, outages: 1, drops: 6, outages_per_hour: 0.08, drops_per_hour: 0.5, little_data: false}],
+        by_strength: [{label: '300 W/m² or more', hours: 2, outages: 3, drops: 80, outages_per_hour: 1.5, drops_per_hour: 40, little_data: true}]}}]},
     '/selfimprove/status': {enabled: true, kill_switch: false, halted: null, auto_deploy_allowed: false, auto_deploy_problem: 'the gate changed', deploys_today: 0, deploys_max: 2,
                             gate_changed: true, in_flight: {what: 'x <img src=x onerror=alert(1)>', branch: 'selfimprove/x', stage: 'pr', pr: 5}, features: {tests: false}, proposals_waiting: 1,
                             history: [], log: ['2026-12-06 09:00:00 started: x'], update: {running: false, log: []},
@@ -234,6 +239,8 @@ def test_graphs_page_draws_charts_summaries_and_says_when_there_is_no_data(site)
     assert "No readings in this period." in dom
     assert "latest readings" in dom and ">21 Mbps<" in dom and ">300 Mbps<" in dom      # the key, with nothing pointed at
     assert re.search(r">Down \([A-Z][a-z]{2} \d+ \d+:\d\d[ap]m\)<", dom)                  # an old reading says when it is from
+    assert ">300 W/m² (" in dom and "Sun out, average so far" in dom      # sun and drops: newest readings in the key
+    assert "300 W/m² or more (few hours)" in dom and "<td>Daylight, 300 W/m² or more</td><td>2</td><td>3</td><td>1.50</td><td>80</td><td>40.0</td>" in dom
     assert "250 ms" in dom and "✕ Problem" in dom
     assert "Connectivity status" in dom and "Steps down" in dom and 'href="#sec-speed-and-bandwidth"' in dom
     assert 'href="index.html"' in dom
