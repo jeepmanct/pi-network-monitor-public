@@ -50,6 +50,7 @@ def _days(rows):
         cloud = sorted(r["cloud"] for r in light if r["cloud"] is not None)
         count = lambda key, state: sum(r[key] for r in g if r["state"] == state)
         out.append({"date": day, "daylight_hours": round(len(light) / 4, 1), "sun_out_hours": round(sum(r["state"] == "sun" for r in g) / 4, 1),
+                    "sun_through_cloud_hours": round(sum(bool(r["through"]) for r in g) / 4, 1),
                     "median_daylight_cloud_percent": cloud[len(cloud) // 2] if cloud else None,
                     **{f"{key}_{state}": count(key, state) for key in ("drops", "outages") for state, _ in STATES}})
     return out
@@ -95,9 +96,9 @@ def inspection(rows, same_hours, provider=""):
 def _firmness(data):
     """The conditions and same-hours comparison of some readings, and the comparison again without long runs of outages."""
     weather, outages, drops, loss, known = data
-    d = sun_page.build(weather, outages, drops, loss, known)
+    d = sun_page.build(weather, outages, drops, loss, known, doubt=False)
     runs = long_runs(outages)
-    without = sun_page.build(weather, outages, drops, loss, [*known, *({"start": a, "end": b + 1} for a, b in runs)]) if runs else d
+    without = sun_page.build(weather, outages, drops, loss, [*known, *({"start": a, "end": b + 1} for a, b in runs)], doubt=False) if runs else d
     return {"conditions": d["conditions"], "same_hours_times_as_high_in_sun": d["same_hours"], "leaving_out_long_runs": without["same_hours"],
             "long_runs_of_outages": [{"from": stamp(a), "to": stamp(b)} for a, b in runs]}
 
@@ -144,7 +145,7 @@ def gather(net_id, since, end, query, provider=""):
     for r in day:
         hours[datetime.fromtimestamp(r["t"]).hour].append(r)
     runs = [(a, b) for a, b in long_runs(outages) if b >= since]
-    without = sun_page.build(weather, outages, drops, loss, [*known, *({"start": a, "end": b + 1} for a, b in runs)]) if runs else None
+    without = sun_page.build(weather, outages, drops, loss, [*known, *({"start": a, "end": b + 1} for a, b in runs)], doubt=False) if runs else None
     return {"from": stamp(since), "to": stamp(end),
             "by_condition": named([(label, of(s)) for s, label in STATES]), "by_strength": band(day, "solar", sun_drops.BANDS),
             "cloud_by_day": band(day, "cloud", sun_page.CLOUD), "cloud_at_night": band(night, "cloud", sun_page.CLOUD),
@@ -153,6 +154,7 @@ def gather(net_id, since, end, query, provider=""):
             "same_hours_times_as_high_in_sun": d["same_hours"],
             "long_runs_of_outages": [{"from": stamp(a), "to": stamp(b)} for a, b in runs],
             "same_hours_leaving_out_long_runs": without["same_hours"] if without else None,
+            "leaving_out_doubtful_sun": d["without_doubtful_sun"],
             "conditions_leaving_out_long_runs": without["conditions"] if without else None,
             "by_day": _days(rows), "inspection": inspection(rows, d["same_hours"], provider), "before": before(net_id, since, end, query), "quarter_hours": rows}
 
@@ -167,9 +169,9 @@ def write_csv(stem, sun):
     path = f"{stem}-sunlight.csv"
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["quarter_hour_local", "condition", "sunlight_w_m2", "cloud_percent", "short_drops_begun", "outages_begun", "packet_loss_percent"])
+        w.writerow(["quarter_hour_local", "condition", "sunlight_w_m2", "cloud_percent", "short_drops_begun", "outages_begun", "packet_loss_percent", "sun_out_but_over_80_percent_cloud", "sun_through_cloud"])
         names = dict(STATES)
-        w.writerows([stamp(r["t"]), names[r["state"]], r["solar"], r["cloud"], r["drops"], r["outages"], r["loss"]] for r in sun["quarter_hours"])
+        w.writerows([stamp(r["t"]), names[r["state"]], r["solar"], r["cloud"], r["drops"], r["outages"], r["loss"], "yes" if r["doubt"] else "", r["through"] or ""] for r in sun["quarter_hours"])
     return path
 
 
@@ -215,6 +217,8 @@ def maps(rows, width=490):
                 v = sum(v) if key in ("drops", "outages") else sum(v) / len(v)
                 a = next((a for low, a, _ in reversed(steps) if v >= low), None)
                 dr.add(Rect(x0 + left + h * cw, y, cw - 0.7, rh - 0.7, strokeColor=None, fillColor=tint(colour, a) if a else none))
+                if key == "solar" and any(r["doubt"] for r in cells[day, h]):
+                    dr.add(Rect(x0 + left + h * cw + cw / 2 - 1.4, y + rh / 2 - 1.4, 2, 2, strokeColor=None, fillColor=colors.black))
         x, y = x0 + left, y0 - top - rh * len(days) - 10
         for a, name in ([] if key == "cloud" else [(None, "none")]) + [(a, name) for _, a, name in steps]:
             dr.add(Rect(x, y, 6, 6, strokeColor=None, fillColor=tint(colour, a) if a else none))
@@ -245,6 +249,7 @@ def sections(sun, section, kit):
     """Adds the pages through casechecks' `section(title, note, head, rows, widths)`, which returns the flowables it stored."""
     from reportlab.platypus import KeepTogether, Paragraph, Spacer
     same = sun["same_hours_times_as_high_in_sun"]
+    doubt = sun["leaving_out_doubtful_sun"]
     section("Sunlight and drops", f"From {sun['from']} to {sun['to']}, which can be longer than this report's period so that enough days are "
             "compared; periods with a known cause are left out. Rates are per hour spent in each condition, so a condition that lasted longer "
             "does not look worse. Sun out means a direct beam of 120 W/m² or more. Packet loss is the average of the 5-minute checks and counts those "
@@ -254,7 +259,8 @@ def sections(sun, section, kit):
             "is affected by heating in the sun is one possible explanation worth checking.", HEAD,
             [[r["label"], *_cells(r)] for r in sun["by_condition"]] + [[f"Daylight, {r['label'][0].lower()}{r['label'][1:]}", *_cells(r)] for r in sun["by_strength"]], WIDTHS)
     made = section("Sunlight, cloud and faults, hour by hour", "Each row is a day, newest first; each column is an hour, in local time. The maps line up, so the "
-                   "same square is the same hour on each. Blank squares were not recorded or are left out.", [""], [[""]], [6.8])
+                   "same square is the same hour on each. Blank squares were not recorded or are left out."
+                   + (" A black dot marks an hour that counts as sun out although cloud cover was over 80% and not just thin high cloud: the two estimates disagree there." if doubt else ""), [""], [[""]], [6.8])
     made[:] = [KeepTogether([*made[:2], Spacer(1, 4), maps(sun["quarter_hours"])])]
     section("Cloud cover by day and at night", "The same cloud cover, with and without daylight. If a clear sky by itself went with the faults, clear nights would "
             "look like clear days.", HEAD, [[f"{when}, {r['label'][0].lower()}{r['label'][1:]}", *_cells(r)] for when, key in (("Day", "cloud_by_day"), ("Night", "cloud_at_night")) for r in sun[key]], WIDTHS)
@@ -269,9 +275,12 @@ def sections(sun, section, kit):
     section("How firm the link with sunlight is", "How many times as high each figure was with the sun out as without, at the same hours of the day. The likely range is where 95% of "
             f"results fall when whole days are redrawn at random ({sun_page.RESAMPLES} times). A range that stays above 1 is unlikely to be chance."
             + (f" The second set leaves out long unbroken runs of outages, which are one lasting fault rather than many: outages each beginning within 15 minutes of the one "
-               f"before, for 6 hours or more ({runs}). Both sets are given so that neither is hidden." if left_out else ""),
+               f"before, for 6 hours or more ({runs}). Both sets are given so that neither is hidden." if left_out else "")
+            + (f" The set without doubtful sun leaves out {doubt['hours']} hours that count as sun out although cloud cover was over {doubt['cloud_over']}% and not just thin high cloud. Sunlight and cloud "
+               "are separate estimates and disagree there. All other tables count those hours as sun out." if doubt else ""),
             ["MEASURE", "IN THE SUN", "LIKELY RANGE", "WHAT IT SAYS"],
-            [[name, *_firm(same[k])] for k, name in NAMES.items()] + ([[f"{name}, without long runs", *_firm(left_out[k])] for k, name in NAMES.items()] if left_out else []),
+            [[name, *_firm(same[k])] for k, name in NAMES.items()] + ([[f"{name}, without long runs", *_firm(left_out[k])] for k, name in NAMES.items()] if left_out else [])
+            + ([[f"{name}, without doubtful sun", *_firm(doubt["same_hours"][k])] for k, name in NAMES.items()] if doubt else []),
             [2.1, 1.0, 1.4, 2.3])
     b = sun["before"]
     if b:
@@ -292,10 +301,11 @@ def sections(sun, section, kit):
                 + (f" Short drops before {b['short_drops_confirmed_by_a_second_server_since']} were not yet checked against a second server."
                    if b["short_drops_confirmed_by_a_second_server_since"] else ""),
                 ["MEASURE", "SUN OUT", "NO DIRECT\nSUN", "NIGHT", "SAME HOURS:\nTIMES AS HIGH", "WITHOUT\nLONG RUNS"], rows, [1.9, 0.75, 0.85, 0.7, 1.3, 1.3])
-    section("Sunlight day by day", "Faults begun with the sun out / in daylight without direct sun / at night.",
-            ["DATE", "DAYLIGHT", "SUN OUT", "MEDIAN CLOUD", "OUTAGES", "SHORT DROPS"],
-            [[r["date"], f"{r['daylight_hours']} h", f"{r['sun_out_hours']} h", show(r["median_daylight_cloud_percent"], "%"),
-              *(" / ".join(str(r[f"{k}_{s}"]) for s, _ in STATES) for k in ("outages", "drops"))] for r in sun["by_day"]], [1.2, 0.9, 0.9, 1.1, 1.2, 1.5])
+    section("Sunlight day by day", "Faults begun with the sun out / in daylight without direct sun / at night. SUN THROUGH CLOUD is time with the sun out while more than half the sky was covered, "
+            "by thin or broken cloud.",
+            ["DATE", "DAYLIGHT", "SUN OUT", "SUN THROUGH\nCLOUD", "MEDIAN\nCLOUD", "OUTAGES", "SHORT DROPS"],
+            [[r["date"], f"{r['daylight_hours']} h", f"{r['sun_out_hours']} h", f"{r['sun_through_cloud_hours']} h", show(r["median_daylight_cloud_percent"], "%"),
+              *(" / ".join(str(r[f"{k}_{s}"]) for s, _ in STATES) for k in ("outages", "drops"))] for r in sun["by_day"]], [1.05, 0.85, 0.8, 1.05, 0.8, 1.05, 1.2])
     i = sun["inspection"]
     if i:
         made = section("When an inspection is most likely to find the fault", f"The three daylight hours with the most short drops while the sun was out are {i['from']} to {i['to']}. "

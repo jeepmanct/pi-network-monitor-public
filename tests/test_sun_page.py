@@ -68,7 +68,7 @@ def test_report_reads_one_place_and_leaves_out_known_causes(monkeypatch):
     monkeypatch.setattr(blipmon, "trusted", lambda b: True)
     monkeypatch.setattr(known_causes, "load", lambda a, b: [{"id": "x", "start": at(9), "end": at(10), "reason": "private words"}])
     d = sun_page.report("net-a", "network_id = 'net-a'", 7, query, now=at(12))
-    assert all("network_id = 'net-a'" in q for q in asked) and len(asked) == 3
+    assert all("network_id = 'net-a'" in q for q in asked) and len(asked) == 4
     assert d["conditions"]["sun"] == {"hours": 1.0, "little_data": True, "drops": 1.0, "outages": 0.0, "loss": 5.0}
     assert d["known"] == [{"start": int(at(9)), "end": int(at(10))}]                      # when, not why: shared pages show this too
 
@@ -95,3 +95,47 @@ def test_earlier_connections_are_included_unless_left_out(monkeypatch):
     d = get(7, include_earlier=False)
     assert d["earlier_until"] and not d["earlier_included"] and seen[-1] == "net-a" and "net-b" not in asked[-1]
     assert get(0.05)["earlier_until"] is None and seen[-1] == "net-a"                    # a range that starts after the change needs none
+
+
+def test_sun_under_heavy_cloud_is_flagged_and_shown_both_ways():
+    weather, drops = [], []
+    for day in range(10):
+        weather += hour(9, day, day % 2 == 0)
+        drops += [at(9, day) + i for i in range(8 if day % 2 == 0 else 2)]
+    assert sun_page.build(weather, [], drops, [])["without_doubtful_sun"] is None          # nothing to flag
+    assert not any(sun_page.build(weather, [], drops, [])["slots"]["doubt"])               # overcast without sun is no conflict
+    for r in weather[:4]:
+        r["cloud_pct"] = 99                                                               # the first sunny hour, now under heavy cloud
+    drops = drops[8:]                                                                     # and quiet
+    d = sun_page.build(weather, [], drops, [])
+    w = d["without_doubtful_sun"]
+    assert d["slots"]["doubt"][:5] == [True] * 4 + [False] and sum(d["slots"]["doubt"]) == 4
+    assert w["hours"] == 1.0 and d["conditions"]["sun"]["hours"] == 5.0 and w["conditions"]["sun"]["hours"] == 4.0
+    assert d["same_hours"]["drops"]["times"] == 3.2 and w["same_hours"]["drops"]["times"] == 4.0
+    weather[0]["cloud_pct"] = 80
+    assert sum(sun_page.build(weather, [], drops, [])["slots"]["doubt"]) == 3
+    assert sun_page.build(weather, [], drops, [], doubt=False)["without_doubtful_sun"] is None
+
+
+@pytest.mark.parametrize("state, cloud, layers, kind, doubt", [
+    ("sun out", 98, (0, 10, 98), "thin", False), ("sun out", 95, (60, 0, 95), "broken", True), ("sun out", 60, (60, 0, 0), "broken", False),
+    ("sun out", 100, (100, 0, 0), "solid", True), ("sun out", 99, (0, 99, 99), "solid", True), ("sun out", 99, None, "unknown", True),
+    ("sun out", 50, (50, 0, 0), None, False), ("no direct sun", 100, (100, 100, 0), None, False)])
+def test_what_the_sun_came_through(state, cloud, layers, kind, doubt):
+    row = {**wx(at(12), 300, 600 if state == "sun out" else 0, cloud), "layers": layers}
+    slots = sun_page.build([row], [], [], [])["slots"]
+    assert (slots["through"], slots["doubt"]) == ([kind], [doubt])
+
+
+def test_layers_are_matched_by_the_hour_and_not_needed(monkeypatch):
+    monkeypatch.setattr(blipmon, "load_blips", lambda net, since: [])
+    monkeypatch.setattr(known_causes, "load", lambda a, b: [])
+
+    def query(sql, broken=False):
+        if "cloud_layers" in sql:
+            if broken:
+                raise OSError("no")
+            return [{"time": at(9), "low_pct": 0, "mid_pct": 5, "high_pct": 95}]
+        return [{**r, "cloud_pct": 95} for r in hour(9, 0, True) + hour(10, 0, True)] if "FROM weather" in sql else []
+    assert sun_page.report("net-a", "network_id = 'net-a'", 7, query, now=at(12))["slots"]["through"] == ["thin"] * 4 + ["unknown"] * 4
+    assert sun_page.report("net-a", "network_id = 'net-a'", 7, lambda s: query(s, True), now=at(12))["slots"]["through"] == ["unknown"] * 8

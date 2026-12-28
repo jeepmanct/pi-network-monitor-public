@@ -73,7 +73,9 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
         by_sun: [band('Under 50 W/m²', 6.2), band('50 to 150 W/m²', 15), band('150 to 300 W/m²', 22), band('300 W/m² or more', 73.7)],
         by_cloud: {day: ['a', 'b', 'c', 'd'].map(function (x) { return band(x, 40); }), night: ['a', 'b', 'c', 'd'].map(function (x) { return band(x, 4); })},
         by_hour: [{hour: 12, sun: f(4, 81, 4.15, 10.5), other: f(0, null, null, null)}],
-        slots: {t: [noon, noon + 900, noon + 36000], solar: [350, 20, 0], cloud: [5, null, 90], state: ['sun', 'other', 'night'], drops: [12, 0, 0], outages: [1, 0, 0], loss: [30, null, 0]}};
+        slots: {t: [noon, noon + 900, noon + 36000], solar: [350, 20, 0], cloud: [5, null, 90], state: ['sun', 'other', 'night'], drops: [12, 0, 0], outages: [1, 0, 0], loss: [30, null, 0], doubt: [true, false, false], through: ['solid', null, null]},
+        without_doubtful_sun: {hours: 11.8, cloud_over: 80, conditions: {sun: f(8, 53.6, 2.72, 8), other: f(12, 9.4, 0.99, 3.4), night: f(30, 5.8, 0.56, null)},
+          same_hours: {drops: {times: 5.1, low: 3.1, high: 8.4}, outages: {times: null, low: null, high: null}, loss: {times: null, low: null, high: null}}}};
     })(),
     '/insights/weather/charts': {days: 90, by_temp: [{from_f: 40, hours: 30, outages: 15, per_hour: 0.5, thin: false}],
                         sun_temp: {temps: ['Under 40°F'], hours: 20, rows: [{sun: 'Strong', cells: [{hours: 20, outages: 30, per_hour: 1.5, thin: false}]}]},
@@ -266,6 +268,10 @@ def test_sun_page_draws_the_maps_the_day_and_the_comparisons(site):
     assert dom.count('data-d="2026-12-10" data-h="22"') == 3 and 'data-h="3"' not in dom      # an hour without readings stays blank
     assert "December" in dom and "Cloud cover (%)" in dom and ">73.7<" in dom and "too few to rely on" in dom
     assert "<td>12 PM, no direct sun</td><td>0</td><td>–</td><td>–</td><td>–</td>" in dom
+    assert "11.8 hours count as sun out although cloud cover was over 80% and not just thin high cloud" in dom and "Without them: 5.1 times (likely range 3.1 to 8.4), against 4.6 with them." in dom
+    assert "Black dots at the top" in dom and "Sun out, without the 11.8 flagged hours" in dom and len(re.findall(r'<circle class="flag" cx="\d+\.\d"', dom)) == 2      # on the map and on the day
+    assert "12 PM to 1 PM: low or middle cloud was put at over 80% yet the sunlight was strong" in dom and "· sun through cloud</option>" in dom
+    assert len(re.findall(r'<circle class="ring" cx="\d', dom)) == 1
     assert "taken through your own router, before the monitor was moved onto the modem" in dom and len(re.findall(r'class="switch" x1="0" x2="\d', dom)) == 3
     assert "Left out, because the cause is known: " in dom and "NaN" not in dom and "undefined" not in dom.split("<div class=\"wrap\">")[1].split("<script>")[0]
 

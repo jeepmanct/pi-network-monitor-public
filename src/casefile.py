@@ -97,6 +97,7 @@ as excluded, and never count them as faults. "cross_checks.sunlight" compares fa
 be longer than the period: say so when you use it. If its same-hours range for short drops or outages stays above 1, give one key_evidence
 point to it (the rate with the sun out against without, at the same hours, and that clear nights are not like clear days if the figures show
 that), as a pattern in when the faults happen and never as proof of a cause. Give outages with and without the long runs if both are there.
+"leaving_out_doubtful_sun" repeats the figures without hours whose sunlight and cloud estimates disagree: if you use it, give both.
 Its "before" part is older readings at this address: keep them apart, and say if they were measured through the customer's router.
 When "inspection" is there, its requests are added after yours word for word: do not write your own about an inspection in the sun. Never invent an address that is not in the facts."""
 

@@ -35,6 +35,8 @@
   #headline { font-size: 1.15rem; font-weight: 600; margin: 0 0 0.2rem; max-width: 60rem; }
   #sub { color: var(--text-secondary); font-size: 0.85rem; margin: 0 0 0.9rem; max-width: 60rem; }
   .note { color: var(--text-secondary); font-size: 0.85rem; margin: -0.5rem 0 0.9rem; max-width: 60rem; }
+  .ring { fill: var(--surface-1); stroke: var(--sun); stroke-width: 2; pointer-events: none; }
+  .flag { fill: var(--text-primary); pointer-events: none; } .key svg { display: inline-block; width: 0.8rem; height: 0.8rem; vertical-align: -1px; margin-right: 0.3rem; }
   .switch { stroke: var(--text-primary); stroke-dasharray: 4 3; pointer-events: none; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 0.9rem; }
   .tile { display: block; width: 100%; text-align: left; padding: 0.8rem 0.9rem; border-radius: 10px; }
@@ -91,6 +93,7 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
   <div id="body" hidden>
     <p id="headline"></p>
     <p id="sub"></p>
+    <p id="doubt" class="note" hidden></p>
     <p id="earlier" class="note" hidden></p>
     <div class="tiles" id="tiles" role="group" aria-label="What the charts below show"></div>
 
@@ -101,8 +104,9 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
     </div>
 
     <div class="card" id="dayCard">
-      <div class="dayhead"><h2 id="dayName"></h2><button id="prev">Previous day</button><button id="next">Next day</button></div>
-      <p>Every 15 minutes. Shaded: night.</p>
+      <div class="dayhead"><h2 id="dayName"></h2><select id="dayPick" aria-label="Day"></select><button id="prev">Previous day</button><button id="next">Next day</button></div>
+      <p id="dayNote"></p>
+      <p id="cloudNote" hidden></p>
       <div id="dayChart"></div>
     </div>
 
@@ -125,6 +129,7 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
       <ul class="limits">
         <li>It shows when faults happen, not why. Faults that follow the sun fit outdoor equipment or cable heating up, but do not prove it.</li>
         <li>Sunlight and cloud are weather-model estimates for the area, not measured at the cable. “Sun out” means a direct beam of at least 120 W/m².</li>
+        <li>Sunlight and cloud are separate estimates and can disagree. Thin cloud can cover the whole sky and still let the sun through; thick cloud cannot. High cloud is usually thin; low and middle cloud is usually not. Hours that count as sun out under more than 80% cloud, unless it was only high cloud, are marked with a dot, and the comparison is shown with and without them.</li>
         <li>Packet loss is measured every 5 minutes and includes checks made during an outage, which count as 100%.</li>
         <li id="knownNote"></li>
       </ul>
@@ -159,7 +164,7 @@ function byDay() {                                       // the quarter hours, g
   s.t.forEach((t, i) => {
     const d = new Date(t * 1000), key = dayKey(d);
     if (!map.has(key)) map.set(key, { key, label: d.toLocaleDateString([], { month: 'short', day: 'numeric' }), long: d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), slots: [], hours: Array.from({ length: 24 }, () => []) });
-    const slot = { q: d.getHours() * 4 + Math.floor(d.getMinutes() / 15), solar: s.solar[i], cloud: s.cloud[i], state: s.state[i], drops: s.drops[i], outages: s.outages[i], loss: s.loss[i] };
+    const slot = { q: d.getHours() * 4 + Math.floor(d.getMinutes() / 15), solar: s.solar[i], cloud: s.cloud[i], state: s.state[i], drops: s.drops[i], outages: s.outages[i], loss: s.loss[i], doubt: s.doubt[i], through: s.through[i] };
     map.get(key).slots.push(slot); map.get(key).hours[d.getHours()].push(slot);
   });
   return [...map.values()];
@@ -184,13 +189,14 @@ function heatmap(kind, key, colour) {
       if (v == null) return;
       const st = step(kind, v);
       s += `<rect class="cell${st ? '' : ' none'}" data-d="${d.key}" data-h="${h}" ${st ? `style="fill:${colour}" fill-opacity="${st[2]}"` : ''} x="${(L + h * cw + 0.75).toFixed(1)}" y="${y + 1}" width="${(cw - 1.5).toFixed(1)}" height="${RH - 2}" rx="2"/>`;
+      if (kind === SUN && slots.some(o => o.doubt)) s += `<circle class="flag" cx="${(L + (h + 0.5) * cw).toFixed(1)}" cy="${y + RH / 2}" r="${RH > 12 ? 2 : 1.6}"/>`;
     });
     if (d.key === switched) s += `<line class="switch" x1="0" x2="${W}" y1="${y + RH}" y2="${y + RH}"/>`;
     if (d.key === chosen) s += `<rect class="mark" x="${L - 1}" y="${y}" width="${W - L}" height="${RH}" rx="3"/>`;
   });
   const none = kind === CLOUD ? '' : `<span><i style="background:var(--gridline)"></i>none</span>`;
   return `<div><h3>${kind.name}</h3>${s}</g><rect class="mark at" width="${cw.toFixed(1)}" height="${RH}" rx="3" data-l="${L}" data-t="${T}" data-cw="${cw}" data-rh="${RH}" visibility="hidden"/></svg>
-    <div class="key">${none}${kind.steps.map(x => `<span><i style="background:${colour};opacity:${x[2]}"></i>${x[1]}</span>`).join('')}</div></div>`;
+    <div class="key">${none}${kind.steps.map(x => `<span><i style="background:${colour};opacity:${x[2]}"></i>${x[1]}</span>`).join('')}${kind === SUN && data.without_doubtful_sun ? '<span><svg viewBox="0 0 10 10" aria-hidden="true"><circle class="flag" cx="5" cy="5" r="2.5"/></svg>sun out under heavy cloud</span>' : ''}</div></div>`;
 }
 
 function drawMaps() {
@@ -213,11 +219,28 @@ function tip(e, title, lines) {
 }
 const readings = slots => {
   const v = (kind, key) => { const x = hourValue(slots, key, kind.sum); return x == null ? `${kind.name}: ${NONE}` : kind.one(x); };
-  return [v(SUN, 'solar'), v(CLOUD, 'cloud'), v(M.drops, 'drops'), v(M.outages, 'outages'), v(M.loss, 'loss')];
+  return [v(SUN, 'solar'), v(CLOUD, 'cloud'), v(M.drops, 'drops'), v(M.outages, 'outages'), v(M.loss, 'loss'),
+    ...(slots.some(o => o.doubt) ? ['Flagged: counts as sun out, but the cloud was heavy'] : [])];
 };
 
 function niceTop(v) { if (!(v > 0)) return 1; const p = 10 ** Math.floor(Math.log10(v)); return [1, 1.2, 1.5, 2, 3, 4, 5, 6, 8, 10].find(x => x * p >= v * 0.999) * p; }
 const short = v => +v.toPrecision(3);
+
+// "8 to 10 AM, 4 PM": the hours that hold any of these quarter hours
+function hourList(slots) {
+  const runs = [];
+  [...new Set(slots.map(o => Math.floor(o.q / 4)))].forEach(h => { const r = runs[runs.length - 1]; if (r && h === r[1]) r[1]++; else runs.push([h, h + 1]); });
+  return runs.map(([a, b]) => `${hourName(a)} to ${hourName(b)}`).join(', ');
+}
+const THROUGH = [['thin', 'thin high cloud, which lets sun through'], ['broken', 'broken cloud, with sun between or through it'],
+  ['solid', 'low or middle cloud was put at over 80% yet the sunlight was strong, so it was thin or broken there, or the two estimates disagree'], ['unknown', 'more than half the sky was covered, by cloud of unknown height, and the sun still came through']];
+function cloudNote(d) {
+  const parts = THROUGH.map(([k, text]) => [d.slots.filter(o => o.through === k), text]).filter(([s]) => s.length).map(([s, text]) => `${hourList(s)}: ${text}.`);
+  const light = d.slots.filter(o => o.state !== 'night');
+  if (!parts.length && light.length > 12 && light.every(o => o.state === 'other' && (o.cloud == null || o.cloud > 80))) return 'heavy cloud all day and no direct sun.';
+  return parts.join(' ');
+}
+const dayMark = d => d.slots.some(o => o.through === 'thin') ? ' · sun through thin cloud' : d.slots.some(o => o.through) ? ' · sun through cloud' : '';
 
 function drawDay() {
   const i = days.findIndex(d => d.key === chosen), d = days[i];
@@ -231,6 +254,10 @@ function drawDay() {
   const dark = [];
   d.slots.filter(o => o.state === 'night').forEach(o => { const last = dark[dark.length - 1]; if (last && last[1] === o.q) last[1]++; else dark.push([o.q, o.q + 1]); });
   dark.forEach(([a, b]) => { s += `<rect x="${x(a).toFixed(1)}" y="0" width="${((b - a) * qw).toFixed(1)}" height="${total - 16}" style="fill:var(--dark)"/>`; });
+  d.slots.filter(o => o.doubt).forEach(o => { s += `<circle class="flag" cx="${(x(o.q) + qw / 2).toFixed(1)}" cy="14" r="2"/>`; });
+  $('dayNote').textContent = `Every 15 minutes. Shaded: night.${d.slots.some(o => o.doubt) ? ' Black dots at the top: counts as sun out, but the cloud was heavy.' : ''}${d.slots.some(o => o.through) ? ' Rings on the cloud: sun came through it.' : ''}`;
+  const note = cloudNote(d); $('cloudNote').hidden = !note; $('cloudNote').innerHTML = note ? `<b>Cloud that day:</b> ${esc(note)}` : '';
+  $('dayPick').innerHTML = [...days].reverse().map(z => `<option value="${z.key}"${z.key === chosen ? ' selected' : ''}>${esc(z.label)}${dayMark(z)}</option>`).join('');
   for (const [name, key, h, colour, kind] of lanes) {
     const top = y + 18, base = top + h, seen = d.slots.filter(o => o[key] != null);
     // the scale comes from every day shown, so that days can be compared by stepping through them
@@ -246,6 +273,7 @@ function drawDay() {
         s += `<path d="M${(x(r[0].q) + qw / 2).toFixed(1)},${base}L${line.join('L')}L${(x(r[r.length - 1].q) + qw / 2).toFixed(1)},${base}Z" style="fill:${colour}" fill-opacity="0.18"/><path d="M${line.join('L')}" fill="none" style="stroke:${colour}" stroke-width="2" stroke-linejoin="round"/>`;
       });
     } else seen.forEach(o => { if (o[key]) s += `<rect x="${(x(o.q) + 0.5).toFixed(1)}" y="${yy(o[key]).toFixed(1)}" width="${Math.max(1.5, qw - 1).toFixed(1)}" height="${(base - yy(o[key])).toFixed(1)}" style="fill:${colour}" rx="1"/>`; });
+    if (key === 'cloud') d.slots.filter(o => o.through).forEach(o => { s += `<circle class="ring" cx="${(x(o.q) + qw / 2).toFixed(1)}" cy="${yy(o.cloud).toFixed(1)}" r="2.6"/>`; });
     y = base + 6;
   }
   for (let h = 0; h <= 24; h += W < 560 ? 6 : 3) s += `<text x="${x(h * 4)}" y="${y + 10}" text-anchor="${h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}">${hourName(h % 24)}</text>`;
@@ -294,6 +322,10 @@ function draw() {
   $('sub').textContent = same.times == null ? '' : same.low == null ? 'Under 7 days of readings: too few to say how firm this is.'
     : same.low > 1 ? `Likely range: ${same.low} to ${same.high} times. The whole range is above 1, so chance alone is an unlikely explanation.`
     : `Likely range: ${same.low} to ${same.high} times. That includes 1 (no difference), so this could still be chance.`;
+  const w = data.without_doubtful_sun, x = w && w.same_hours[measure];
+  $('doubt').hidden = !w;
+  $('doubt').textContent = w ? `${w.hours} hours count as sun out although cloud cover was over ${w.cloud_over}% and not just thin high cloud: the sunlight and cloud estimates disagree there. ` +
+    (x.times == null ? 'Too little is left to compare without them.' : `Without them: ${x.times} times${x.low == null ? '' : ` (likely range ${x.low} to ${x.high})`}, against ${same.times ?? '–'} with them.`) : '';
   const cut = data.earlier_included ? new Date(data.earlier_until * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' }) : '';
   $('earlier').hidden = !cut;
   $('earlier').textContent = `Includes earlier readings${data.behind_router ? ' taken through your own router, before the monitor was moved onto the modem' : ' from an earlier connection at this address'}. A dashed line on the maps marks the change on ${cut}. The case file keeps the two apart.`;
@@ -311,7 +343,7 @@ function draw() {
   columns('byHour', data.by_hour.map(h => ({ title: hourName(h.hour), bars: [{ label: 'sun out', colour: 'var(--sun)', f: h.sun }, { label: 'no direct sun', colour: 'var(--other)', f: h.other }] })), 170, false);
   const line = (name, f) => `<tr><td>${esc(name)}</td><td>${f.hours}</td>${Object.entries(M).map(([k, q]) => `<td>${show(f[k], q)}</td>`).join('')}</tr>`;
   $('table').innerHTML = `<table><thead><tr><th>Condition</th><th>Hours</th><th>Short drops per hour</th><th>Outages per hour</th><th>Packet loss</th></tr></thead><tbody>
-    ${line('Sun out', c.sun)}${line('No direct sun', c.other)}${line('Night', c.night)}${data.by_sun.map(f => line(`Daylight, ${f.label}`, f)).join('')}
+    ${line('Sun out', c.sun)}${w ? line(`Sun out, without the ${w.hours} flagged hours`, w.conditions.sun) : ''}${line('No direct sun', c.other)}${line('Night', c.night)}${data.by_sun.map(f => line(`Daylight, ${f.label}`, f)).join('')}
     ${data.by_cloud.day.map(f => line(`Day, ${f.label}`, f)).join('')}${data.by_cloud.night.map(f => line(`Night, ${f.label}`, f)).join('')}
     ${data.by_hour.flatMap(h => [line(`${hourName(h.hour)}, sun out`, h.sun), line(`${hourName(h.hour)}, no direct sun`, h.other)]).join('')}</tbody></table>`;
   $('knownNote').textContent = data.known.length ? `Left out, because the cause is known: ${data.known.map(k => new Date(k.start * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })).join('; ')}. Blank squares are hours left out or not recorded.`
@@ -350,7 +382,7 @@ $('maps').onpointerleave = () => { pointAt(null); $('tip').hidden = true; };
   $(id).onpointerleave = () => { $('tip').hidden = true; };
 });
 const move = by => { const d = days[days.findIndex(x => x.key === chosen) + by]; if (d) pick(d.key); };
-$('prev').onclick = () => move(-1); $('next').onclick = () => move(1);
+$('dayPick').onchange = e => pick(e.target.value); $('prev').onclick = () => move(-1); $('next').onclick = () => move(1);
 $('days').onchange = load; $('conn').onchange = load; $('refresh').onclick = load;
 let timer, was = innerWidth;
 addEventListener('resize', () => { if (innerWidth === was) return; was = innerWidth; clearTimeout(timer); timer = setTimeout(() => { if (data && !$('body').hidden) draw(); }, 150); });

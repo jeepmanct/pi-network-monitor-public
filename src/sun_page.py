@@ -5,6 +5,7 @@ Same rules as the Graphs page and the case file (sun_drops.py): quarter hours wi
 condition, periods with a known cause left out. Packet loss is the average of the 5-minute checks and includes those made
 during an outage (100%).
 """
+import logging
 import random
 import time
 from collections import defaultdict
@@ -18,6 +19,7 @@ import sun_drops
 SLOT = sun_drops.SLOT
 MEASURES = ("drops", "outages", "loss")
 CLOUD = ((20, "Clear (20% or less)"), (50, "Partly cloudy (to 50%)"), (80, "Mostly cloudy (to 80%)"), (float("inf"), "Overcast (over 80%)"))
+DOUBT_CLOUD = 80                  # "sun out" under more cloud than this, unless it is only thin high cloud: the estimates disagree, so it is flagged
 MIN_DAYS = 7                      # fewer days than this cannot say how far the ratio might be off
 RESAMPLES = 400
 
@@ -77,18 +79,46 @@ def compare(rows, key):
     return out
 
 
-def build(weather, outage_starts, drop_starts, loss, known=()):
-    """weather: rows with "time" and the logged fields; loss: [(time, percent)]."""
+def through_cloud(state, cloud, layers):
+    """How the sun came through when more than half the sky was covered: "thin" (high cloud only, which lets sun through), "broken"
+    (some low or middle cloud), "solid" (over DOUBT_CLOUD % low or middle cloud, so thin or broken there, or the estimates disagree),
+    "unknown" without layers. None when there was no sun or little cloud."""
+    if state != "sun out" or cloud is None or cloud <= 50:
+        return None
+    if not layers:
+        return "unknown"
+    low, mid, high = layers
+    lower = max(low, mid)
+    return "thin" if lower <= 50 < high else "solid" if lower > DOUBT_CLOUD else "broken"
+
+
+def without_doubt(rows):
+    """The figures again without the flagged quarter hours, beside how many hours those are; None when there are none."""
+    kept = [r for r in rows if not r["doubt"]]
+    if len(kept) == len(rows):
+        return None
+    of = lambda state: [r for r in kept if r["state"] == state]
+    return {"hours": round((len(rows) - len(kept)) * SLOT / 3600, 1), "cloud_over": DOUBT_CLOUD,
+            "conditions": {"sun": _figures(of("sun out")), "other": _figures(of("no direct sun")), "night": _figures(of("night"))},
+            "same_hours": {m: compare(kept, m) for m in MEASURES}}
+
+
+def build(weather, outage_starts, drop_starts, loss, known=(), doubt=True):
+    """weather: rows with "time" and the logged fields; loss: [(time, percent)]. doubt: also work the figures out without the
+    flagged quarter hours."""
     rows = sun_drops.slots(sun_drops.readings(weather), outage_starts, drop_starts, known)
-    cloud, lost = {}, defaultdict(list)
+    cloud, layers, lost = {}, {}, defaultdict(list)
     for r in sorted(weather, key=lambda r: r["time"]):
         if r.get("cloud_pct") is not None:
             cloud.setdefault(int(r["time"] // SLOT) * SLOT, r["cloud_pct"])
+            layers.setdefault(int(r["time"] // SLOT) * SLOT, r.get("layers"))
     for t, v in loss:
         lost[int(t // SLOT) * SLOT].append(v)
     for r in rows:
         got = lost.get(r["t"])
         r["cloud"], r["loss"] = cloud.get(r["t"]), round(sum(got) / len(got), 1) if got else None
+        r["through"] = through_cloud(r["state"], r["cloud"], layers.get(r["t"]))
+        r["doubt"] = bool(r["through"]) and r["through"] != "thin" and r["cloud"] > DOUBT_CLOUD
     day, night = ([r for r in rows if (r["state"] == "night") == dark] for dark in (False, True))
     of = lambda state, some=rows: [r for r in some if r["state"] == state]
     hours = defaultdict(list)
@@ -96,10 +126,11 @@ def build(weather, outage_starts, drop_starts, loss, known=()):
         hours[datetime.fromtimestamp(r["t"]).hour].append(r)
     return {"conditions": {"sun": _figures(of("sun out")), "other": _figures(of("no direct sun")), "night": _figures(night)},
             "same_hours": {m: compare(rows, m) for m in MEASURES},
+            "without_doubtful_sun": without_doubt(rows) if doubt else None,
             "by_sun": _bands(day, "solar", sun_drops.BANDS),
             "by_cloud": {"day": _bands(day, "cloud", CLOUD), "night": _bands(night, "cloud", CLOUD)},
             "by_hour": [{"hour": h, "sun": _figures(of("sun out", g)), "other": _figures(of("no direct sun", g))} for h, g in sorted(hours.items())],
-            "slots": {k: [r[k] for r in rows] for k in ("t", "solar", "cloud", "drops", "outages", "loss")}
+            "slots": {k: [r[k] for r in rows] for k in ("t", "solar", "cloud", "drops", "outages", "loss", "doubt", "through")}
             | {"state": [{"sun out": "sun", "no direct sun": "other"}.get(r["state"], "night") for r in rows]}}
 
 
@@ -108,6 +139,13 @@ def fetch(net_id, network_filter, since, end, query):
     with "time" in epoch seconds."""
     where = f"time > {int(since)}s AND time <= {int(end)}s AND {network_filter}"
     weather = query(f"SELECT {sun_drops.FIELDS}, cloud_pct FROM weather WHERE {where}")
+    try:
+        hours = {int(r["time"] // 3600): (r["low_pct"], r["mid_pct"], r["high_pct"])
+                 for r in query(f"SELECT low_pct, mid_pct, high_pct FROM cloud_layers WHERE {where}") if r.get("low_pct") is not None}
+    except Exception as e:
+        logging.warning("sun figures: cloud layers unavailable: %s", e)
+        hours = {}
+    weather = [{**r, "layers": hours.get(int(r["time"] // 3600))} for r in weather]
     outages = [r["time"] - r["value"] for r in query(f"SELECT value FROM network_outage_duration WHERE {where}") if r.get("value") is not None]
     loss = [(r["time"], r["value"]) for r in query(f"SELECT value FROM packet_loss_percent WHERE {where}") if r.get("value") is not None]
     drops = [b["t"] for b in sun_drops.internet_drops(blipmon.load_blips(net_id, since), end)]

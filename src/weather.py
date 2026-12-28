@@ -18,6 +18,7 @@ sun), cloud_pct and is_day. The sun counts as "out" in daylight when the direct 
 of sunshine). These are weather-model estimates for the area, so shade and passing clouds at the equipment are not seen.
 
 Measurement `weather` (tagged network_id): temp_c, humidity_pct, precip_mm, wind_kmh, solar_wm2, direct_wm2, cloud_pct, is_day.
+Measurement `cloud_layers` (tagged network_id), hourly: low_pct, mid_pct, high_pct, to tell thin high cloud from thick.
 Measurement `sun_times` (tagged network_id), one point per day at local midnight: sunrise_ts, sunset_ts (epoch seconds),
 daylight_h. Logged once a day with the weather; the Graphs page shades the night from it.
 `weather.py backfill [days]` adds the sunshine fields to readings logged before they were collected.
@@ -54,6 +55,9 @@ ARCHIVE_API = "https://archive-api.open-meteo.com/v1/archive"
 RECENT_DAYS = 90                 # history newer than this comes every 15 minutes (forecast API); older is hourly (archive)
 MAX_HISTORY_DAYS = 3650
 SUN_FILE = config.state_file("weather_sun_day.json")
+LAYERS = {"low_pct": "cloud_cover_low", "mid_pct": "cloud_cover_mid", "high_pct": "cloud_cover_high"}
+LAYERS_FILE = config.state_file("weather_cloud_layers.json")
+LAYERS_EVERY = 3000              # hourly figures; the first time, everything the service still has (92 days) is stored
 
 
 def c_to_f(c):
@@ -184,6 +188,10 @@ def collect(net_id=None):
         log_sun_times(net_id, where[0], where[1])
     except Exception as e:
         logging.error("Could not log sunrise and sunset: %s", e)
+    try:
+        log_cloud_layers(net_id, where[0], where[1])
+    except Exception as e:
+        logging.error("Could not log the cloud layers: %s", e)
     logging.info("Weather (%s): %s", where[2], describe(reading))
     return reading, where[2]
 
@@ -276,6 +284,30 @@ def log_sun_times(net_id, lat, lon, now=None, write=None):
     with open(SUN_FILE, "w") as f:
         json.dump(done, f)
     return len(days)
+
+
+def log_cloud_layers(net_id, lat, lon, now=None, write=None):
+    """Store the hourly low, middle and high cloud (measurement cloud_layers): the last two days again each hour, since the service
+    corrects recent hours, or 92 days the first time. Returns how many hours were written."""
+    now = now or time.time()
+    done = _read(LAYERS_FILE)
+    last = done.get(net_id)
+    if last and now - last < LAYERS_EVERY:
+        return 0
+    past = 92 if not last else max(2, min(92, int((now - last) / 86400) + 2))
+    r = requests.get(API, params={"latitude": round(lat, 2), "longitude": round(lon, 2), "timezone": "GMT", "timeformat": "unixtime",
+                                  "past_days": past, "forecast_days": 1, "hourly": ",".join(LAYERS.values())}, timeout=30)
+    r.raise_for_status()
+    block, lines = r.json()["hourly"], []
+    for i, ts in enumerate(block["time"]):
+        values = {k: block[v][i] for k, v in LAYERS.items()}
+        if ts <= now and all(v is not None for v in values.values()):
+            lines.append(f"cloud_layers,host={config.HOSTNAME},network_id={net_id} " + ",".join(f"{k}={float(v)}" for k, v in values.items()) + f" {int(ts) * 10**9}")
+    _write_lines(lines, write)
+    done[net_id] = now
+    with open(LAYERS_FILE, "w") as f:
+        json.dump(done, f)
+    return len(lines)
 
 
 def _readings(block, sun=None):

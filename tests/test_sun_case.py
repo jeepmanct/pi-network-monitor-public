@@ -55,7 +55,7 @@ def test_day_and_night_cloud_hours_and_days(monkeypatch):
     assert s["by_condition"][0]["drops_count"] == 480 and s["by_condition"][0]["drops"] == 10.0 and s["by_condition"][0]["loss"] == 10.0
     assert [r["label"] for r in s["cloud_by_day"]] == ["Clear (20% or less)", "Overcast (over 80%)"] and [r["drops"] for r in s["cloud_at_night"]] == [0.0]
     assert s["by_hour"][2]["hour"] == "10:00" and s["by_hour"][2]["sun_out"]["drops"] == 20.0 and s["by_hour"][2]["no_direct_sun"]["drops"] == 1.0
-    assert s["by_day"][0] == {"date": "2026-12-01", "daylight_hours": 8.0, "sun_out_hours": 8.0, "median_daylight_cloud_percent": 5, "drops_sun": 80, "drops_other": 0,
+    assert s["by_day"][0] == {"date": "2026-12-01", "daylight_hours": 8.0, "sun_out_hours": 8.0, "sun_through_cloud_hours": 0.0, "median_daylight_cloud_percent": 5, "drops_sun": 80, "drops_other": 0,
                               "drops_night": 0, "outages_sun": 0, "outages_other": 0, "outages_night": 0}
 
 
@@ -151,3 +151,20 @@ def test_earlier_readings_at_the_address_are_kept_apart(monkeypatch):
     assert "customer's own router" in text and "before 2026-12-05 08:00 were not yet checked" in text and "None" not in text
     monkeypatch.setattr(sun_case, "same_location_ids", lambda n: [NET])
     assert sun_case.gather(NET, at(0, 11), at(22, 11), by_id)["before"] is None
+
+
+def test_doubtful_sun_is_marked_and_both_results_are_in_the_file(monkeypatch, tmp_path):
+    query, _ = month(drops=IN_SUN)
+    for r in query("FROM weather")[:4]:
+        r["cloud_pct"] = 95
+    assert gather(monkeypatch, drops=IN_SUN)["leaving_out_doubtful_sun"] is None
+    monkeypatch.setitem(globals(), "month", lambda **kw: (query, month_blips))
+    month_blips = _
+    s = gather(monkeypatch)
+    assert s["leaving_out_doubtful_sun"]["hours"] == 1.0
+    made = casechecks.sections(pdfutil.Kit(), {**EMPTY, "sunlight": s})
+    firm = made["How firm the link with sunlight is"]
+    assert "leaves out 1.0 hours that count as sun out although cloud cover was over 80% and not just thin high cloud" in firm[1].text
+    assert [row[0].text for row in firm[2]._cellvalues[1:]][-3:] == [f"{n}, without doubtful sun" for n in ("Short drops", "Outages", "Packet loss")]
+    rows = list(csv.reader(open(sun_case.write_csv(str(tmp_path / "x"), s))))
+    assert [r[-2:] for r in rows[1:6]] == [["yes", "unknown"]] * 4 + [["", ""]]
