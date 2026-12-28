@@ -18,12 +18,22 @@ sun), cloud_pct and is_day. The sun counts as "out" in daylight when the direct 
 of sunshine). These are weather-model estimates for the area, so shade and passing clouds at the equipment are not seen.
 
 Measurement `weather` (tagged network_id): temp_c, humidity_pct, precip_mm, wind_kmh, solar_wm2, direct_wm2, cloud_pct, is_day.
+Measurement `sun_times` (tagged network_id), one point per day at local midnight: sunrise_ts, sunset_ts (epoch seconds),
+daylight_h. Logged once a day with the weather; the Graphs page shades the night from it.
 `weather.py backfill [days]` adds the sunshine fields to readings logged before they were collected.
+`weather.py history [days] [--dry-run] [--no-rematch]` (netmon weather-history) replaces the location's stored weather with
+Open-Meteo's record for the coordinates set by hand (every 15 minutes for the last 90 days, hourly before that, from the
+archive), plus sunrise and sunset for each day. Default: since the first data stored for the location. The readings it
+replaces are saved first as data/weather-backup-<network>-<time>.lp (restore: curl -XPOST '<influx>/write?db=netmon'
+--data-binary @FILE). Then each logged outage is matched with the new readings again (`weather.py rematch` does only that).
 """
+import bisect
 import json
 import logging
+import shutil
 import sys
 import time
+from datetime import datetime
 
 import requests
 
@@ -38,6 +48,12 @@ API = "https://api.open-meteo.com/v1/forecast"
 SUN_OUT_WM2 = 120                # direct beam at or above this is "sunshine" (WMO definition)
 SUN_FIELDS = {"solar_wm2": "shortwave_radiation", "direct_wm2": "direct_normal_irradiance", "cloud_pct": "cloud_cover",
               "is_day": "is_day"}   # our name -> Open-Meteo's
+WX_FIELDS = {"temp_c": "temperature_2m", "humidity_pct": "relative_humidity_2m", "precip_mm": "precipitation",
+             "wind_kmh": "wind_speed_10m", **SUN_FIELDS}
+ARCHIVE_API = "https://archive-api.open-meteo.com/v1/archive"
+RECENT_DAYS = 90                 # history newer than this comes every 15 minutes (forecast API); older is hourly (archive)
+MAX_HISTORY_DAYS = 3650
+SUN_FILE = config.state_file("weather_sun_day.json")
 
 
 def c_to_f(c):
@@ -164,6 +180,10 @@ def collect(net_id=None):
         return None
     reading = fetch(where[0], where[1])
     requests.post(config.INFLUX_WRITE_URL, data=influx_line(reading, net_id), timeout=5)
+    try:
+        log_sun_times(net_id, where[0], where[1])
+    except Exception as e:
+        logging.error("Could not log sunrise and sunset: %s", e)
     logging.info("Weather (%s): %s", where[2], describe(reading))
     return reading, where[2]
 
@@ -216,6 +236,193 @@ def backfill(days=30, net_id=None, query=None, history=None, write=None):
     return len(lines)
 
 
+# ------------------------------------------------------------------ sunrise/sunset and the full history
+def _get(url, lat, lon, **params):
+    r = requests.get(url, params={"latitude": round(lat, 2), "longitude": round(lon, 2), "timezone": "auto", "timeformat": "unixtime",
+                                  **params}, timeout=60)
+    r.raise_for_status()
+    return r.json()
+
+
+def _write_lines(lines, write=None):
+    write = write or (lambda body: requests.post(config.INFLUX_WRITE_URL, data=body, timeout=60).raise_for_status())
+    for i in range(0, len(lines), 5000):
+        write("\n".join(lines[i:i + 5000]))
+
+
+def sun_days(daily):
+    """{local midnight ts: {sunrise_ts, sunset_ts, daylight_h}} from an Open-Meteo daily block (unixtime)."""
+    out = {}
+    for day, rise, sets in zip(daily.get("time", []), daily.get("sunrise", []), daily.get("sunset", [])):
+        if rise and sets:                                  # none during polar day or night
+            out[int(day)] = {"sunrise_ts": float(rise), "sunset_ts": float(sets), "daylight_h": round((sets - rise) / 3600, 2)}
+    return out
+
+
+def sun_line(day, sun, net_id):
+    fields = ",".join(f"{k}={v}" for k, v in sun.items())
+    return f"sun_times,host={config.HOSTNAME},network_id={net_id} {fields} {int(day) * 10**9}"
+
+
+def log_sun_times(net_id, lat, lon, now=None, write=None):
+    """Store today's and tomorrow's sunrise and sunset (measurement sun_times), once a day. Returns how many days were written."""
+    today = time.strftime("%Y-%m-%d", time.gmtime(now or time.time()))
+    done = _read(SUN_FILE)
+    if done.get(net_id) == today:
+        return 0
+    days = sun_days(_get(API, lat, lon, daily="sunrise,sunset", forecast_days=2)["daily"])
+    _write_lines([sun_line(d, s, net_id) for d, s in sorted(days.items())], write)
+    done[net_id] = today
+    with open(SUN_FILE, "w") as f:
+        json.dump(done, f)
+    return len(days)
+
+
+def _readings(block, sun=None):
+    """{ts: reading} from an Open-Meteo hourly or minutely_15 block. Steps without temperature and humidity are skipped.
+    sun: daily sun times, to work out is_day where the block has none (the archive)."""
+    out, days = {}, sorted(sun or {})
+    for i, ts in enumerate(block.get("time", [])):
+        r = {k: (block.get(v) or [None] * (i + 1))[i] for k, v in WX_FIELDS.items()}
+        if r["temp_c"] is None or r["humidity_pct"] is None:
+            continue
+        if r["is_day"] is None and days:
+            d = days[max(0, bisect.bisect_right(days, ts) - 1)]
+            r["is_day"] = 1 if sun[d]["sunrise_ts"] <= ts < sun[d]["sunset_ts"] else 0
+        out[int(ts)] = {k: float(v) for k, v in r.items() if v is not None}
+    return out
+
+
+def fetch_history(lat, lon, start, now):
+    """({ts: reading}, {day: sun times}) from `start` to `now`: 15-minute steps for the last RECENT_DAYS days (forecast API),
+    hourly before that (archive API, which runs a few days behind, so the two overlap)."""
+    split = max(start, now - RECENT_DAYS * 86400)
+    readings, sun = {}, {}
+    if start < split:
+        day = lambda t: time.strftime("%Y-%m-%d", time.gmtime(t))
+        d = _get(ARCHIVE_API, lat, lon, start_date=day(start - 86400), end_date=day(split + 86400), daily="sunrise,sunset",
+                 hourly=",".join(v for k, v in WX_FIELDS.items() if k != "is_day"))
+        sun.update(sun_days(d["daily"]))
+        readings.update({t: r for t, r in _readings(d["hourly"], sun).items() if t < split})
+    d = _get(API, lat, lon, past_days=min(92, int((now - split) / 86400) + 2), forecast_days=1, daily="sunrise,sunset",
+             minutely_15=",".join(WX_FIELDS.values()))
+    sun.update(sun_days(d["daily"]))
+    readings.update({t: r for t, r in _readings(d["minutely_15"]).items() if split <= t})
+    return {t: r for t, r in readings.items() if start <= t <= now}, {d: s for d, s in sun.items() if start - 86400 <= d <= now}
+
+
+def earliest(net_id, query):
+    """Epoch seconds of the first connection check or weather reading stored for this location, or None."""
+    times = []
+    for sql in (f"SELECT first(\"value\") FROM network_up WHERE network_id = '{net_id}'",
+                f"SELECT first(temp_c) FROM weather WHERE network_id = '{net_id}'"):
+        times += [int(r["time"]) // 10**9 for r in query(sql)]
+    return min(times) if times else None
+
+
+def _influxql(sql):
+    """Run a statement that changes data (DELETE): those must be POSTed."""
+    r = requests.post(config.INFLUX_QUERY_URL, params={"db": config.INFLUX_DB, "q": sql}, timeout=120)
+    r.raise_for_status()
+    err = (r.json().get("results") or [{}])[0].get("error")
+    if err:
+        raise RuntimeError(err)
+
+
+def backup_line(row):
+    """A stored row (SELECT * with epoch ns) back as a line of InfluxDB line protocol."""
+    fields = ",".join(f"{k}={v}" for k, v in row.items() if k not in ("time", "host", "network_id") and v is not None)
+    return f"weather,host={row.get('host') or config.HOSTNAME},network_id={row['network_id']} {fields} {int(row['time'])}"
+
+
+def history(days=None, net_id=None, dry_run=False, rematch_outages=True, now=None, query=None, fetch=None, write=None, run=None, out=print):
+    """Replace this location's weather log with Open-Meteo's record for the coordinates set for it, and log the daily sun times.
+    days: how far back; default since the first data stored for this location. Readings already stored in that range (which
+    may have come from the IP-address location) are saved to a file under data/ first, then deleted and written again.
+    Returns a summary dict; with dry_run nothing is changed."""
+    net_id = net_id or get_network_id()
+    query, run = query or _query_ns, run or _influxql
+    now = int(now or time.time())
+    where = place(net_id) if net_id != "unknown" else None
+    if not where or where[2] != "set manually":
+        out("Set this location's exact coordinates first (netmon weather-set LAT LON): the history is fetched for them.")
+        return None
+    start = now - int(float(days) * 86400) if days else earliest(net_id, query)
+    if start is None:
+        out("Nothing stored for this location yet.")
+        return None
+    start = max(start, now - MAX_HISTORY_DAYS * 86400)
+    readings, sun = (fetch or fetch_history)(where[0], where[1], start, now)
+    if not readings:
+        out("Open-Meteo returned no readings for that range; nothing changed.")
+        return None
+    end = max(readings)
+    old = query(f"SELECT * FROM weather WHERE network_id = '{net_id}' AND time >= {start}s AND time <= {end}s")
+    stamp = lambda t: time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(t))
+    backup = config.DATA_DIR / f"weather-backup-{net_id}-{now}.lp"
+    summary = {"from": start, "to": end, "old_rows": len(old), "new_rows": len(readings), "sun_days": len(sun),
+               "hourly_until": now - RECENT_DAYS * 86400 if start < now - RECENT_DAYS * 86400 else None, "backup": str(backup)}
+    out(f"{'Would replace' if dry_run else 'Replacing'} weather for {net_id} at {where[0]}, {where[1]} from {stamp(start)} to {stamp(end)}:")
+    out(f"  {len(old)} stored readings {'would be' if dry_run else 'are'} saved to {backup} and deleted,")
+    out(f"  {len(readings)} readings from Open-Meteo written in their place"
+        + (f" (hourly before {stamp(summary['hourly_until'])}, every 15 minutes after)" if summary["hourly_until"] else " (every 15 minutes)") + ",")
+    out(f"  sunrise and sunset for {len(sun)} days.")
+    if dry_run:
+        summary["outages"] = rematch(net_id, dry_run=True, out=out) if rematch_outages else 0
+        return summary
+    with open(backup, "w") as f:
+        f.write("\n".join(backup_line(r) for r in old) + "\n")
+    run(f"DELETE FROM weather WHERE network_id = '{net_id}' AND time >= {start}s AND time <= {end}s")
+    try:
+        _write_lines([influx_line(r, net_id, t) for t, r in sorted(readings.items())], write)
+    except Exception:
+        out(f"Writing failed. To put the old readings back: curl -XPOST '{config.INFLUX_WRITE_URL}' --data-binary @{backup}")
+        raise
+    _write_lines([sun_line(d, s, net_id) for d, s in sorted(sun.items())], write)
+    summary["outages"] = rematch(net_id, out=out) if rematch_outages else 0
+    out("Done.")
+    return summary
+
+
+def rematch(net_id=None, dry_run=False, near=None, out=print):
+    """Match this location's logged outages with the weather now stored for their start and end (outage_log.json fields
+    weather and weather_end). A copy of the log is kept under data/ first. Returns how many outages changed."""
+    import outage_diag
+    net_id = net_id or get_network_id()
+    near = near or reading_near
+    log = outage_diag._read(outage_diag.LOG_FILE, [])
+    mine = [e for e in log if e.get("network_id") == net_id]
+    if dry_run:
+        out(f"  the weather for {len(mine)} logged outages would be matched again.")
+        return len(mine)
+    found = {}                                             # (start, end) -> {key: reading or None}
+    for e in mine:
+        for key, moment in (("weather", "start"), ("weather_end", "end")):
+            try:
+                ts = datetime.fromisoformat(e[moment].replace("Z", "+00:00")).timestamp()
+            except (KeyError, AttributeError, ValueError):
+                continue
+            found.setdefault((e.get("start"), e.get("end")), {})[key] = near(ts, net_id)
+    log = outage_diag._read(outage_diag.LOG_FILE, [])     # again: an outage may have been logged while those were looked up
+    changed = 0
+    for e in log:
+        new = found.get((e.get("start"), e.get("end"))) if e.get("network_id") == net_id else None
+        if not new:
+            continue
+        before = (e.get("weather"), e.get("weather_end"))
+        for key, w in new.items():
+            if w:
+                e[key] = w
+            else:
+                e.pop(key, None)                           # the old reading was for the wrong place
+        changed += (e.get("weather"), e.get("weather_end")) != before
+    if changed:
+        shutil.copy(outage_diag.LOG_FILE, config.DATA_DIR / f"outage_log-before-rematch-{int(time.time())}.json")
+        outage_diag._write(outage_diag.LOG_FILE, log)
+    out(f"Weather matched again for {changed} of {len(mine)} logged outages.")
+    return changed
+
+
 def new_location_note(net_id):
     """Called the moment the Pi lands on a network: starts the weather log there straight away (no waiting for the
     15-minute timer) and says, in a sentence for the arrival message, what location it is using. Never includes
@@ -255,5 +462,11 @@ if __name__ == "__main__":
     elif len(sys.argv) >= 2 and sys.argv[1] == "backfill":
         n = backfill(int(sys.argv[2]) if len(sys.argv) > 2 else 30)
         print(f"Added sunshine to {n} earlier readings.")
+    elif len(sys.argv) >= 2 and sys.argv[1] == "history":
+        args = sys.argv[2:]
+        days = next((a for a in args if not a.startswith("--")), None)
+        history(days, dry_run="--dry-run" in args, rematch_outages="--no-rematch" not in args)
+    elif len(sys.argv) >= 2 and sys.argv[1] == "rematch":
+        rematch(dry_run="--dry-run" in sys.argv)
     else:
         main()

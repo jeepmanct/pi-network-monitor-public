@@ -69,6 +69,10 @@
   .bar { display: inline-block; height: 0.5rem; border-radius: 3px; background: var(--series-1); vertical-align: middle; min-width: 2px; }
   pre.pack { white-space: pre-wrap; font: 0.82rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; max-height: 22rem; overflow: auto; margin: 0.6rem 0 0; }
   input[type=text] { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem 0.7rem; min-width: 12rem; }
+  table.t tr.acts td { border-top: 0; padding: 0 0.4rem 0.6rem; width: auto; overflow: visible; }
+  .btns { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
+  .btns button { white-space: nowrap; }
+  @media (max-width: 560px) { .btns { justify-content: flex-start; } .btns button { font-size: 0.84rem; padding: 0.35rem 0.6rem; } }
   .linkrow { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline; justify-content: space-between; border-top: 1px solid var(--gridline); padding: 0.45rem 0; font-size: 0.88rem; }
   .newlink { background: var(--series-1-wash); border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.6rem 0; word-break: break-all; font: 0.82rem ui-monospace, Menlo, monospace; }
   .chart svg { width: 100%; height: auto; display: block; }
@@ -141,18 +145,19 @@ function renderShare() {
   const banner = shares.base_url ? '' : `<div class="base worse">No address could be worked out because Tailscale isn't signed in here. Set <code>SHARE_URL</code> in <code>netmon.conf</code>.</div>`;
   const a = shares.access;
   const rows = shares.links.length ? shares.links.map(l => `<tr><td><b>${esc(l.name)}</b>${l.note ? `<div class="note" style="margin:0">${esc(l.note)}</div>` : ''}
-      <div class="note" style="margin:0">created ${fdate(l.created)}${l.expires ? (l.expired ? ' · <b class="err">expired</b>' : ' · expires ' + fdate(l.expires)) : ' · never expires'} · up to ${l.max_days} days of history${l.sections.length ? ' · only: ' + l.sections.join(', ') : ''}${l.welcome ? ' · welcome note' : ''}${l.graphs ? ' · <b>drops, speeds and graphs</b>' : ''}${l.notify ? '' : ' · no push on open'}${l.idle_days >= 30 && !l.expired ? ' · <b style="color:var(--warning)">unused for ' + l.idle_days + ' days</b>' : ''}</div></td>
+      <div class="note" style="margin:0">created ${fdate(l.created)}${l.expires ? (l.expired ? ' · <b class="err">expired</b>' : ' · expires ' + fdate(l.expires)) : ' · never expires'} · up to ${l.max_days} days of history${l.sections.length ? ' · only: ' + l.sections.join(', ') : ''}${l.welcome ? ' · welcome note' : ''}${l.graphs ? ' · <b>drops, speeds and graphs</b>' : ''}${l.full ? ` · <b style="color:var(--warning)">full read-only view</b> (<a href="${esc(linkUrl(l) + 'app/index.html')}" target="_blank" rel="noopener">open</a>)` : ''}${l.notify ? '' : ' · no push on open'}${l.idle_days >= 30 && !l.expired ? ' · <b style="color:var(--warning)">unused for ' + l.idle_days + ' days</b>' : ''}</div></td>
       <td class="n">${l.week}</td><td class="n">${l.visits}</td><td>${l.last ? ago(l.last) : 'never'}</td>
-      <td style="text-align:right;white-space:normal">
+    </tr><tr class="acts"><td colspan="4"><div class="btns">
         <button data-sh="copy" data-url="${esc(linkUrl(l))}">Copy link</button>
         ${navigator.share ? `<button data-sh="send" data-url="${esc(linkUrl(l))}" data-name="${esc(l.name)}">Share…</button>` : ''}
         <button data-sh="qr" data-url="${esc(linkUrl(l))}" data-name="${esc(l.name)}">QR</button>
         <button data-sh="invite" data-url="${esc(linkUrl(l))}" data-name="${esc(l.name)}" data-exp="${l.expires || 0}">Copy invite</button>
         ${l.expires ? `<button data-sh="extend" data-id="${l.id}" title="Push the end date out 30 days">Extend 30 d</button>` : ''}
         <button data-sh="graphs" data-id="${l.id}" data-name="${esc(l.name)}" data-on="${l.graphs ? '' : '1'}">${l.graphs ? 'Hide graphs' : 'Add graphs'}</button>
+        <button data-sh="full" data-id="${l.id}" data-name="${esc(l.name)}" data-on="${l.full ? '' : '1'}" title="Every page of the app, with every control taken out">${l.full ? 'Remove full view' : 'Add full view'}</button>
         <button data-sh="rotate" data-id="${l.id}">New link</button>
-        <button data-sh="revoke" data-id="${l.id}" data-name="${esc(l.name)}">Revoke</button></td></tr>`).join('')
-    : '<tr><td colspan="5" class="note">No links yet.</td></tr>';
+        <button data-sh="revoke" data-id="${l.id}" data-name="${esc(l.name)}">Revoke</button></div></td></tr>`).join('')
+    : '<tr><td colspan="4" class="note">No links yet.</td></tr>';
   const idle = shares.links.filter(l => l.idle_days >= 30);
   const idleBox = idle.length ? `<div class="card"><b>${idle.length} link${idle.length === 1 ? '' : 's'} unused for 30+ days:</b> <span class="note">${idle.map(l => esc(l.name)).join(', ')}.</span> <button data-sh="revoke_idle">Revoke ${idle.length === 1 ? 'it' : 'them'}</button></div>` : '';
   const act = a.recent.length ? `<table class="t"><tr><th>When</th><th>Who</th><th>What</th><th>From</th></tr>${a.recent.slice(0, 15).map(r => `<tr><td>${ago(r.ts)}</td><td>${esc(r.name)}</td><td>${esc(r.what)}${r.code >= 400 ? ` <span class="err">${r.code}</span>` : ''}</td><td class="note" style="margin:0">${esc(r.ip)}</td></tr>`).join('')}</table>` : '<div class="note">Nothing yet.</div>';
@@ -169,7 +174,7 @@ function renderShare() {
     <details style="border:0;padding:0;margin:0"><summary class="note">Limit which sections this link can open (default: all)</summary>
       <div id="shSecs" style="display:flex;gap:0.8rem;flex-wrap:wrap;margin-top:0.4rem">${shares.sections.map(x => `<label class="note" style="margin:0"><input type="checkbox" value="${esc(x.key)}"> ${esc(x.label)}</label>`).join('')}</div></details>
     <div id="shMsg" class="note"></div></div>
-    <div class="card"><h2>Links</h2><table class="t"><tr><th>Name</th><th class="n">Visits 7 d</th><th class="n">Total</th><th>Last</th><th></th></tr>${rows}</table></div>${idleBox}
+    <div class="card"><h2>Links</h2><table class="t"><tr><th>Name</th><th class="n">Visits 7 d</th><th class="n">Total</th><th>Last</th></tr>${rows}</table></div>${idleBox}
     <div class="card"><h2>Recent activity</h2><div class="note" style="margin:0 0 0.4rem">Last 14 days, kept on this Pi only. ${a.failed_24h ? `<b class="err">${a.failed_24h} failed attempt${a.failed_24h === 1 ? '' : 's'} in the last 24 hours</b>${a.failed_ips.length ? ' (top: ' + a.failed_ips.map(([ip, n]) => esc(ip) + ' x' + n).join(', ') + ')' : ''}.` : 'No failed attempts in the last 24 hours.'}</div>${act}</div>
     <details class="card"><summary><b>How links reach the internet</b> ${on ? '<span class="pill">on</span>' : '<span class="pill medium">off</span>'}</summary>
       <div class="note" style="margin-top:0.5rem">Links are served by Tailscale Funnel: only <code>${esc(shares.base_url || 'https://<this-pi>.ts.net:' + shares.port + '/netmon')}/…</code> is public, and every page there needs a valid link. The monitor itself, the API and every other page stay tailnet-only.
@@ -203,6 +208,9 @@ document.addEventListener('click', async e => {
     } else if (act === 'graphs') {
       const on = b.dataset.on === '1';
       if (!on || confirm(`Let ${b.dataset.name}'s link also show short drops, speeds and graphs?`)) { shares = await post(`/outage-summary/shares/${b.dataset.id}/graphs`, { on }); document.getElementById('shareCard').outerHTML = renderShare(); }
+    } else if (act === 'full') {
+      const on = b.dataset.on === '1';
+      if (!on || confirm(`Let ${b.dataset.name}'s link open a read-only copy of the whole app?\n\nThey can see every page except Settings, Sharing, Self-improve, Support Call, Case File and Report & Export, including device names and addresses, the router log, your locations and outside login attempts. They can run a ping test, but nothing else: no other tests, reports or changes. Passwords, keys, account numbers and email addresses are always hidden.`)) { shares = await post(`/outage-summary/shares/${b.dataset.id}/full`, { on }); document.getElementById('shareCard').outerHTML = renderShare(); }
     } else if (act === 'extend') { shares = await post(`/outage-summary/shares/${b.dataset.id}/extend`, { days: 30 }); document.getElementById('shareCard').outerHTML = renderShare(); }
     else if (act === 'rotate') { if (confirm('Make a new link for this person? The old one stops working right away.')) { shares = await post(`/outage-summary/shares/${b.dataset.id}/rotate`); document.getElementById('shareCard').outerHTML = renderShare(); } }
     else if (act === 'revoke') { if (confirm(`Revoke the link for ${b.dataset.name}? They lose access immediately.`)) { shares = await api(`/outage-summary/shares/${b.dataset.id}`, { method: 'DELETE' }); document.getElementById('shareCard').outerHTML = renderShare(); } }

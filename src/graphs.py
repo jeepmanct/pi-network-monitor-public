@@ -26,10 +26,12 @@ def one(label, measurement, expression='mean("value")', tag=None, everywhere=Fal
             "bridge": bridge}
 
 
-def panel(section, pid, title, unit, floor, series, note="", kind="line", how="averages", per_chart=PER_CHART):
-    """floor: narrowest step in seconds. kind: line, step, bars or state (up/down strips). how: what one step's value is."""
+def panel(section, pid, title, unit, floor, series, note="", kind="line", how="averages", per_chart=PER_CHART, steps=(), night=False):
+    """floor: narrowest step in seconds. kind: line, step, bars or state (up/down strips). how: what one step's value is.
+    steps: if given, the step is rounded up to one of these (counts per hour or per day read better than per 1.4 h).
+    night: shade the hours between sunset and sunrise."""
     return {"section": section, "id": pid, "title": title, "unit": unit, "floor": floor, "series": series, "note": note,
-            "kind": kind, "how": how, "per_chart": per_chart}
+            "kind": kind, "how": how, "per_chart": per_chart, "steps": steps, "night": night}
 
 
 ALL_BUT_PI = None      # every panel except the Pi's own, which is on Monitor Health
@@ -76,6 +78,9 @@ PANELS = [
     panel("Connection quality", "mos", "Call quality (MOS)", "score", 600, [one("MOS", "call_quality_mos")],
           "Estimated from latency, jitter and loss. Below 3.6 sounds poor."),
     panel("Connection quality", "loss", "Packet loss", "%", FIVE_MINUTE, [one("Loss", "packet_loss_percent")]),
+    panel("Connection quality", "outagecount", "Outage frequency", "outages", 3600,
+          [one("Outages", "network_outage_duration", 'count("value")')], "How many outages ended in each hour, or each day on longer ranges.",
+          kind="bars", how="totals", steps=(3600, 86400)),
     panel("Connection quality", "jitter", "Ping jitter", "ms", FIVE_MINUTE, [one("Jitter", "ping_jitter_ms")]),
     panel("Connection quality", "pathloss", "Path loss", "%", 1200, [one("Final hop", "path_final_loss_percent")],
           "Loss on the last hop of the route to the internet."),
@@ -107,8 +112,15 @@ PANELS = [
         one("Online", "devices_online"), one("Unknown", "devices_unknown")], kind="step"),
     panel("Network and devices", "wifi", "Wi-Fi channel crowding", "networks", 1200,
           [one("GHz", "wifi_overlapping_aps", tag="band")], "Other networks competing with your router's channel.", kind="step"),
-    panel("Weather", "temp", "Outdoor temperature", "°F", 1800, [one("Temperature", "weather", 'mean("temp_c") * 9 / 5 + 32')]),
-    panel("Weather", "humidity", "Outdoor humidity", "%", 1800, [one("Humidity", "weather", 'mean("humidity_pct")')]),
+    panel("Weather and sun", "temp", "Outdoor temperature", "°F", 1800, [one("Temperature", "weather", 'mean("temp_c") * 9 / 5 + 32')],
+          "Shaded: night (sunset to sunrise).", night=True),
+    panel("Weather and sun", "humidity", "Outdoor humidity", "%", 1800, [one("Humidity", "weather", 'mean("humidity_pct")')], night=True),
+    panel("Weather and sun", "solar", "Solar irradiance", "W/m²", 1800, [
+        one("Global (flat ground)", "weather", 'mean("solar_wm2")'), one("Direct beam", "weather", 'mean("direct_wm2")')],
+        "Weather-model estimate for the area. A direct beam of 120 W/m² or more counts as sunshine.", night=True),
+    panel("Weather and sun", "cloud", "Cloud cover", "%", 1800, [one("Cloud", "weather", 'mean("cloud_pct")')], night=True),
+    panel("Weather and sun", "daylight", "Daylight", "hours", 86400, [one("Sunrise to sunset", "sun_times", 'mean("daylight_h")')],
+          kind="step"),
     panel("This Pi", "sdwrites", "SD card writes", "MB/hour", 600, [one("Written", "sd_written_mb_per_hour")], kind="bars"),
 ]
 
@@ -190,6 +202,7 @@ def data(days, network_filter, query, outage_log, now=None, view="graphs"):
     for p in wanted_panels(view):
         p = localized(p, w)
         step = max(p["floor"], int(days * 86400 / POINTS))
+        step = next((s for s in p["steps"] if s >= step), step)
         lines = [line for spec in p["series"] for line in _lines(spec, window if spec["everywhere"] else here, step, query)]
         loose = {spec["label"] for spec in p["series"] if spec["bridge"] and step <= BRIDGE_MAX_STEP}
         size = p["per_chart"]
@@ -197,13 +210,33 @@ def data(days, network_filter, query, outage_log, now=None, view="graphs"):
         for n, group in enumerate(groups):
             times = sorted(set().union(*[values for _, values in group]))
             title = p["title"] if len(groups) == 1 else f"{p['title']}, {group[0][0]} to {group[-1][0]}"
-            panels.append({**{k: p[k] for k in ("section", "unit", "note", "kind", "how")}, "id": f"{p['id']}{n or ''}",
+            panels.append({**{k: p[k] for k in ("section", "unit", "note", "kind", "how", "night")}, "id": f"{p['id']}{n or ''}",
                            "title": title, "step": step, "t": times,
                            "series": [{"name": name, "v": [values.get(t) for t in times]} for name, values in group]})
             for line in panels[-1]["series"]:
                 if line["name"] in loose:
                     line["bridged"] = bridged(line["v"])
-    return {"from": since, "to": now, "panels": panels, "outages": outage_spans(outage_log, since, now), "maintenance": maintenance_times(since, now)}
+    nights = night_spans(since, now, network_filter, query) if any(p["night"] for p in panels) else []
+    return {"from": since, "to": now, "panels": panels, "outages": outage_spans(outage_log, since, now), "maintenance": maintenance_times(since, now),
+            "night": nights}
+
+
+def night_spans(since, now, network_filter, query):
+    """[start, end] of the dark hours in the window, from the daily sunrise and sunset (measurement sun_times, one point
+    per day at local midnight): midnight to sunrise and sunset to the next midnight. [] when none were logged."""
+    where = f"time > {since}s - 1d AND time <= {now}s" +(f" AND {network_filter}" if network_filter else "")
+    try:
+        found = query(f'SELECT "sunrise_ts", "sunset_ts" FROM "sun_times" WHERE {where}')
+    except Exception:
+        return []
+    days = {r["time"]: r for _, rows in found for r in rows if r.get("sunrise_ts") and r.get("sunset_ts")}
+    spans = []
+    for day in sorted(days):
+        r = days[day]
+        for a, b in ((day, r["sunrise_ts"]), (r["sunset_ts"], day + 86400)):
+            if b > since and a < now:
+                spans.append([int(max(a, since)), int(min(b, now))])
+    return spans
 
 
 def maintenance_times(since, now):

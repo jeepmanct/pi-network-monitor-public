@@ -14,6 +14,11 @@
   var TABS = [['index.html', 'Dashboard', 'wifi'], ['alerts.html', 'Alerts', 'bell', 'alerts'], ['devices.html', 'Devices', 'monitor', 'devices']];
   var KEYS = { d: 'index.html', g: 'glance.html', t: 'timeline.html', a: 'alerts.html', v: 'devices.html', i: 'insights.html',
                o: 'outage_summary.html', l: 'locations.html', c: 'call.html', p: 'report.html', n: 'incidents.html', x: 'diagnostics.html', h: 'health.html', r: 'graphs.html', u: 'router_log.html', y: 'patterns.html', e: 'outside_logins.html', k: 'sharing.html', f: 'selfimprove.html', s: 'settings.html' };
+  if (window.NETMON_READONLY) {   // a shared read-only view (share_app.py): list only the pages it serves
+    var ok = function (it) { return window.NETMON_READONLY.pages.indexOf(it[0]) >= 0; };
+    GROUPS = GROUPS.map(function (g) { return [g[0], g[1].filter(ok)]; }).filter(function (g) { return g[1].length; });
+    Object.keys(KEYS).forEach(function (k) { if (!ok([KEYS[k]])) delete KEYS[k]; });
+  }
   var page = (location.pathname.split('/').pop() || 'index.html');
 
   var css = [

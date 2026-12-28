@@ -993,6 +993,8 @@ def outage_shares_act(link_id, action):
             share.rotate_link(link_id)
         elif action == "graphs":
             share.set_graphs(link_id, (request.get_json(silent=True) or {}).get("on") is True)
+        elif action == "full":
+            share.set_full(link_id, (request.get_json(silent=True) or {}).get("on") is True)
         elif action == "extend":
             share.extend_link(link_id, int((request.get_json(silent=True) or {}).get("days", 30)))
         else:

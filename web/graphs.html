@@ -77,7 +77,7 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
 <body>
 <div class="wrap">
   <header class="top">
-    <div><h1>Graphs</h1><div class="subtitle" id="sub">Drag across a graph to zoom, double-click to zoom out. The key under a graph shows the latest readings, or the values where you point. Red marks along the bottom of a graph are logged outages. A dashed grey line is the monitor updating itself (a restart), not a real drop.</div></div>
+    <div><h1>Graphs</h1><div class="subtitle" id="sub">Drag across a graph to zoom, double-click to zoom out. The key under a graph shows the latest readings, or the values where you point. Red marks along the bottom of a graph are logged outages. A dashed grey line is the monitor updating itself (a restart), not a real drop. On the weather graphs, shaded hours are night.</div></div>
   </header>
   <nav class="tabs" aria-label="Graphs views"><a href="graphs.html" id="tabGraphs">Graphs</a><a href="graphs.html?view=tiles" id="tabNow">Current values</a></nav>
   <div class="toolbar">
@@ -130,6 +130,18 @@ function drawMaintenance(u) {
     if (t < u.scales.x.min || t > u.scales.x.max) continue;
     const x = Math.round(u.valToPos(t, 'x', true));
     ctx.beginPath(); ctx.moveTo(x, bbox.top); ctx.lineTo(x, bbox.top + bbox.height); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Weather graphs: the hours between sunset and sunrise shaded, drawn before the lines so they sit on top.
+function drawNight(u) {
+  const { ctx, bbox } = u;
+  ctx.save(); ctx.fillStyle = css('--gridline'); ctx.globalAlpha = 0.6;
+  for (const [from, to] of latest.night || []) {
+    if (to < u.scales.x.min || from > u.scales.x.max) continue;
+    const a = Math.max(bbox.left, u.valToPos(from, 'x', true)), b = Math.min(bbox.left + bbox.width, u.valToPos(to, 'x', true));
+    if (b > a) ctx.fillRect(a, bbox.top, b - a, bbox.height);
   }
   ctx.restore();
 }
@@ -195,7 +207,7 @@ function options(p, width) {
     series: [{ label: 'Time', value: (u, t, i, idx) => idx == null || t == null ? 'latest readings' : stamp(new Date(t * 1000)) }, ...p.series.map((s, i) => ({ label: s.name, stroke: css(state ? '--text-muted' : `--s${i + 1}`), width: 2, paths,
       fill: p.kind === 'bars' ? css(`--s${i + 1}`) : undefined, points: state ? { show: false } : p.kind === 'bars' ? { show: false } : { size: 5 },
       value: legendValue(p, s) }))],
-    hooks: { draw: [state ? drawStates(p) : drawOutages, drawMaintenance], setSelect: [u => { if (u.select.width > 0) zoomed = true; }] },
+    hooks: { drawClear: p.night ? [drawNight] : [], draw: [state ? drawStates(p) : drawOutages, drawMaintenance], setSelect: [u => { if (u.select.width > 0) zoomed = true; }] },
   };
 }
 

@@ -169,6 +169,11 @@ def set_graphs(lid, on):
     return _update(lid, lambda l: l.update(graphs=bool(on)))
 
 
+def set_full(lid, on):
+    """Allow or stop this link opening the full read-only view (share_app.py): every page, no controls, device names included."""
+    return _update(lid, lambda l: l.update(full=bool(on)))
+
+
 def revoke_link(lid):
     with _locked():
         ls = links()
@@ -267,7 +272,7 @@ def summary(now=None):
         idle = int((now - max(d.get("last", 0), l.get("created", 0))) / 86400)
         out.append({"id": l["id"], "name": l["name"], "note": l["note"], "token": l["token"], "created": l["created"], "expires": l["expires"],
                     "expired": expired(l, now), "max_days": l["max_days"], "sections": l["sections"], "welcome": bool(l["welcome"]), "notify": l["notify"], "graphs": bool(l.get("graphs")),
-                    "visits": d.get("total", 0), "last": d.get("last", 0), "idle_days": idle,
+                    "full": bool(l.get("full")), "visits": d.get("total", 0), "last": d.get("last", 0), "idle_days": idle,
                     "week": sum(n for day, n in d.get("days", {}).items() if day >= week)})
     return sorted(out, key=lambda r: -r["created"])
 

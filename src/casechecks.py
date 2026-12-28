@@ -11,6 +11,7 @@ import evidence
 import hop_loss
 import known_causes
 import insights
+import weather as wx
 import web_check
 import netsetup
 from network_id import influx_scope, same_location_ids
@@ -121,7 +122,19 @@ def _conditions(rows):
     mid = lambda xs: round(statistics.median(xs)) if xs else None
     return {"temp_f": mid([r["temp_c"] * 9 / 5 + 32 for r in rows]), "humidity_pct": mid([r["humidity_pct"] for r in rows]),
             "wind_mph": mid([(r.get("wind_kmh") or 0) * 0.621 for r in rows]),
-            "rain_share_pct": round(100 * sum((r.get("precip_mm") or 0) > 0 for r in rows) / len(rows)), "readings": len(rows)}
+            "rain_share_pct": round(100 * sum((r.get("precip_mm") or 0) > 0 for r in rows) / len(rows)), "readings": len(rows),
+            **_sunshine(rows)}
+
+
+def _sunshine(rows):
+    """Cloud cover, and how much of the time was night or (in daylight) sun out. None where sunshine was not logged."""
+    share = lambda part, whole: round(100 * len(part) / len(whole)) if whole else None
+    states = [s for s in (wx.sun_state(r.get("direct_wm2"), r.get("is_day")) for r in rows) if s]
+    day = [s for s in states if s != "night"]
+    clouds = [r["cloud_pct"] for r in rows if r.get("cloud_pct") is not None]
+    return {"cloud_pct": round(statistics.median(clouds)) if clouds else None,
+            "night_share_pct": share([s for s in states if s == "night"], states),
+            "sun_out_share_pct": share([s for s in day if s == "sun out"], day)}
 
 
 def weather(readings, outages, drops):
@@ -194,7 +207,7 @@ def gather(d, query=None):
                           "near_an_outage": f"in a period left out: {known['reason']}" if known else "yes" if near else "no"})
 
     try:
-        readings = query(f"SELECT temp_c, humidity_pct, precip_mm, wind_kmh FROM weather WHERE {where}")
+        readings = query(f"SELECT temp_c, humidity_pct, precip_mm, wind_kmh, cloud_pct, direct_wm2, is_day FROM weather WHERE {where}")
     except Exception as e:
         logging.warning("case file: weather unavailable: %s", e)
         readings = []
@@ -239,9 +252,11 @@ def sections(kit, c):
                 "It shows what the conditions were, not that they caused anything.")
         a, p = w.get("at_events"), w["whole_period"]
         section("Weather during outages and drops", note, ["MEASURE", "AT OUTAGES AND DROPS (MEDIAN)", "WHOLE PERIOD (MEDIAN)"],
-                [[label, f"{a[key]}{unit}" if a else "-", f"{p[key]}{unit}"] for label, key, unit in
+                [[label, f"{a[key]}{unit}" if a and a.get(key) is not None else "-", f"{p[key]}{unit}"] for label, key, unit in
                  (("Temperature", "temp_f", " F"), ("Humidity", "humidity_pct", "%"), ("Wind", "wind_mph", " mph"),
-                  ("Share of readings with rain", "rain_share_pct", "%"))], [2.6, 2.4, 1.8])
+                  ("Share of readings with rain", "rain_share_pct", "%"), ("Cloud cover", "cloud_pct", "%"),
+                  ("Share of readings at night", "night_share_pct", "%"),
+                  ("Sun out (share of daylight readings)", "sun_out_share_pct", "%")) if p.get(key) is not None], [2.6, 2.4, 1.8])
         section("Weather day by day", "Lows, highs and rain for each day, beside that day's outages and drops.",
                 ["DATE", "LOW", "HIGH", "TOP WIND", "READINGS WITH RAIN", "OUTAGES", "SHORT DROPS"],
                 [[r["date"], f"{r['low_f']} F", f"{r['high_f']} F", f"{r['max_wind_mph']} mph", r["readings_with_rain"], r["outages"], r["drops"]]

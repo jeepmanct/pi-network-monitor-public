@@ -128,6 +128,18 @@ def test_weather_at_drops_is_set_beside_the_whole_period():
     assert casechecks.weather([], [], []) is None
 
 
+def test_case_file_weather_includes_sunshine_when_logged():
+    at = datetime(2026, 7, 9, 13, 0).timestamp()
+    readings = [{"time": at, "temp_c": 30, "humidity_pct": 40, "cloud_pct": 10, "direct_wm2": 700, "is_day": 1},
+                {"time": at + 3600, "temp_c": 28, "humidity_pct": 45, "cloud_pct": 90, "direct_wm2": 20, "is_day": 1},
+                {"time": at + 36000, "temp_c": 20, "humidity_pct": 70, "cloud_pct": 50, "direct_wm2": 0, "is_day": 0}]
+    w = casechecks.weather(readings, [{"start": datetime.fromtimestamp(at), "seconds": 60}], [])
+    assert w["at_events"]["sun_out_share_pct"] == 100 and w["at_events"]["night_share_pct"] == 0 and w["at_events"]["cloud_pct"] == 10
+    assert w["whole_period"]["sun_out_share_pct"] == 50 and w["whole_period"]["night_share_pct"] == 33 and w["whole_period"]["cloud_pct"] == 50
+    old = casechecks.weather([{"time": at, "temp_c": 0, "humidity_pct": 90}], [], [])
+    assert old["whole_period"]["cloud_pct"] is None and old["whole_period"]["sun_out_share_pct"] is None
+
+
 def test_long_lists_are_summed_up_with_a_few_examples():
     drops = [{"t": i, "seconds": s, "where": w} for i, (s, w) in enumerate([(2, "beyond")] * 8 + [(20, "local"), (90, None)])]
     t = casefile.drop_totals(drops)

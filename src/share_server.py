@@ -9,27 +9,34 @@ whitelisted copy of the data (see share.py).
     /s/<token>/data?days   the data (JSON)
     /s/<token>/live        up or down now, and the last 24 hours (JSON), if the link may open it
     /s/<token>/more[/data] short drops, speeds and graphs, only if the owner switched that on for this link
+    /s/<token>/app/...     the full read-only view (share_app.py): the owner's pages with every control taken out, and only the
+                           API routes that read, GET only, scrubbed; only if the owner switched that on for this link
     /healthz               "ok"
 Everything else is a plain 404. A wrong link is a 404; an expired link says so (410) so the person knows to ask for a new one.
 """
 import html
 import logging
 import re
+import subprocess
 import threading
 import time
 from collections import defaultdict
 from pathlib import Path
 
-from flask import Flask, Response, abort, jsonify, request
+import requests
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
 
 import config
 import outage_pdf
 import outage_summary
 import share
 import share_live
+import share_app
 import share_more
 
 PORT = config.get_int("SHARE_LOCAL_PORT", 5060)
+API = f"http://127.0.0.1:{config.get_int('API_PORT', 5050)}"
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 WEB = Path(__file__).resolve().parent.parent / "web" / "outage_summary.html"
 MORE_WEB = WEB.with_name("share_more.html")
 CACHE_SECONDS = 300                  # one expensive build serves every viewer for 5 minutes
@@ -76,9 +83,16 @@ HEADERS = {
 }
 
 
+# the full read-only view loads its own scripts and styles and frames its own pages (the dashboard does), so it needs a little more
+APP_HEADERS = {**HEADERS, "X-Frame-Options": "SAMEORIGIN",
+               "Content-Security-Policy": ("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                                           "connect-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'; "
+                                           "frame-ancestors 'self'")}
+
+
 @app.after_request
 def _headers(resp):
-    for k, v in HEADERS.items():
+    for k, v in (APP_HEADERS if "/app/" in request.path else HEADERS).items():
         resp.headers[k] = v
     return resp
 
@@ -165,6 +179,9 @@ def _page(link):
                  '<link rel="apple-touch-icon" href="apple-touch-icon.png">', '<script src="pwa.js" defer></script>'):
         page = page.replace(drop, "")
     page = page.replace("<title>Outage Summary</title>", "<title>" + html.escape("Internet outage report - for " + link["name"]) + "</title>", 1)
+    if link.get("full"):
+        page = page.replace('<div class="wrap">', '<div class="wrap">\n<p><a id="appLink">Open the full read-only view &rarr;</a></p>\n'
+                            "<script>document.getElementById('appLink').href = location.pathname.replace(/\\/$/, '') + '/app/index.html';</script>", 1)
     if link.get("graphs"):
         page = page.replace('<div class="wrap">', '<div class="wrap">\n<p><a id="moreLink">Drops, speeds and graphs &rarr;</a></p>\n'
                             "<script>document.getElementById('moreLink').href = location.pathname.replace(/\\/$/, '') + '/more';</script>", 1)
@@ -314,6 +331,99 @@ def report(token):
     except Exception:
         logging.exception("share: could not build the PDF")
     return _plain(503, "This report is unavailable right now.")
+
+
+def _gate_app(token):
+    link, who = _gate(token)
+    if not link.get("full"):
+        abort(404)
+    return link, who
+
+
+@app.get("/s/<token>/app")
+@app.get("/s/<token>/app/")
+def app_home(token):
+    _gate_app(token)
+    return Response("", 302, headers={"Location": "index.html" if request.path.endswith("/") else "app/index.html"})
+
+
+@app.get("/s/<token>/app/api/auth/status")
+def app_auth(token):
+    _gate_app(token)
+    return jsonify({"required": False, "mode": "readonly"})
+
+
+PING_GAP, PING_HOUR = 15, 20         # a link may run the ping test once every 15 s, and 20 times an hour
+_ping_hits = defaultdict(list)       # link id -> timestamps
+_ping_running = threading.Lock()     # one ping at a time, whoever asks
+
+
+@app.post("/s/<token>/app/api/run/ping")
+def app_ping(token):
+    """The one test a full view may run: 4 pings to the monitor's own target, a fixed command with nothing from the browser in it."""
+    link, who = _gate_app(token)
+    now = time.time()
+    with _lock:
+        hits = [t for t in _ping_hits[link["id"]] if t > now - 3600]
+        _ping_hits[link["id"]] = hits
+        wait = int(PING_GAP - (now - hits[-1])) + 1 if hits and now - hits[-1] < PING_GAP else 0
+        if not wait and len(hits) >= PING_HOUR:
+            wait = int(hits[0] + 3600 - now) + 1
+        if not wait:
+            hits.append(now)
+    if wait:
+        return jsonify({"action": "ping", "status": "error", "output": f"Please wait {wait} s before running the ping test again."})
+    if not _ping_running.acquire(blocking=False):
+        return jsonify({"action": "ping", "status": "error", "output": "A ping test is already running. Try again in a few seconds."})
+    try:
+        r = subprocess.run(["ping", "-c", "4", "-w", "10", config.PING_TARGET], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, timeout=20)
+        out, ok = r.stdout.strip(), r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as e:
+        out, ok = f"Error: {e}", False
+    finally:
+        _ping_running.release()
+    share.log_access(link["id"], who, "full view: ping test", 200)
+    return jsonify({"action": "ping", "status": "success" if ok else "error", "output": share_app.scrub(out)})
+
+
+@app.route("/s/<token>/app/api/<path:route>", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+def app_api(token, route):
+    """Pass a read-only API request on, from this machine. Anything not on share_app's list, or not a GET, is a 404."""
+    link, _ = _gate_app(token)
+    if request.method != "GET" or not share_app.readable(route):
+        abort(404)
+    url = f"{API}/{route}"
+    q = share_app.query(request.args)
+    try:     # nothing from the browser goes with it: no login, cookies or body
+        r = requests.get(url + ("?" + q if q else ""), headers={"Accept": "application/json"}, timeout=(5, 60), allow_redirects=False)
+    except requests.RequestException:
+        logging.exception("share: the API did not answer")
+        return jsonify({"error": "The monitor did not answer."}), 502
+    if r.status_code in (401, 403):       # never 401: that would make the page ask for a password
+        return jsonify({"error": "Not available in this view."}), 403
+    body = share_app.scrub_json(r.content)
+    if body is None:                      # every read route answers JSON; anything else is refused, not passed on unchecked
+        return _plain(404, "not found")
+    return Response(body, r.status_code if r.status_code < 500 else 503, mimetype="application/json")
+
+
+@app.get("/s/<token>/app/config.js")
+def app_config(token):
+    _gate_app(token)
+    return Response(share_app.CONFIG_JS, mimetype="application/javascript")
+
+
+@app.get("/s/<token>/app/<path:name>")
+def app_page(token, name):
+    link, who = _gate_app(token)
+    if name in share_app.PAGES:
+        if "embed" not in request.args:
+            share.log_access(link["id"], who, "full view: " + name[:-5], 200)
+        return Response(share_app.page((WEB_DIR / name).read_text()), mimetype="text/html")
+    if name in share_app.ASSETS:
+        return send_from_directory(WEB_DIR, name, max_age=0)
+    abort(404)
 
 
 @app.errorhandler(404)

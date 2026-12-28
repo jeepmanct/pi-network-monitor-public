@@ -11,6 +11,9 @@ record (data/outage_log.json) with a most-likely cause and a plain sentence:
   provider  router answers but nothing beyond it does -> modem / line / provider
   route     other internet addresses still answered; only the ping target failed
 
+An outage first seen as no_link becomes "router" when the router plugged into the same gateway logged its own link
+going down during it, while this Pi is plugged into the gateway too: both cables lost the gateway at once, so the gateway was off or restarting, not this Pi's cable.
+
 The sentence is used in alert messages, the outage report and the evidence PDF.
 `python3 outage_diag.py` runs a diagnosis right now.
 """
@@ -115,9 +118,23 @@ def diagnose(ping=ping_ok, gateway=default_gateway, carrier=has_carrier, targets
     return snap
 
 
+def router_link_dropped(start, end, network_id=None, events=None):
+    """Did the router log its link to the gateway going down between `start` (less one check interval) and `end`?"""
+    if events is None:
+        try:
+            import router_analysis
+            events = router_analysis.key_events(days=1, net_id=network_id, now=end + 60)
+        except Exception:
+            return False                                  # no router log: keep the plain diagnosis
+    return any(e.get("type") == "wan" and "link down" in e.get("text", "").lower()
+               and start - CHECK_EVERY_S - 60 <= e["t"] <= end + 60 for e in events)
+
+
 def sentence(cause, snap=None, w=None):
     snap = snap or {}
     base = _sentence(cause, snap, w or netsetup.words())
+    if cause == "router" and snap.get("router_link_down"):
+        base += " The router plugged into it lost its link at the same moment, so the NetMonitor Tool's own cable was not the cause."
     b = snap.get("backup")
     if b and cause:
         base += (f" A second connection ({b['iface']}) reached the internet at the same time, so the fault is on your main connection."
@@ -199,10 +216,16 @@ def finish(start_dt, end_dt, duration, network_id=None):
         snap = next(c for c in reversed(checks) if c["cause"] == cause)
     else:
         cause, snap = "unknown", {}
+    as_ts = lambda d: d.replace(tzinfo=timezone.utc).timestamp() if d.tzinfo is None else d.timestamp()
+    if (cause == "no_link" and netsetup.words(network_id or get_network_id(), as_ts(start_dt)).at_modem
+            and router_link_dropped(as_ts(start_dt), as_ts(end_dt), network_id or get_network_id())):
+        cause, snap = "router", dict(snap, router_link_down=True)     # both cables lost the gateway: it was off or restarting
     to_iso = lambda d: (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     entry = {"network_id": network_id or get_network_id(), "start": to_iso(start_dt), "end": to_iso(end_dt), "seconds": round(duration),
              "cause": cause, "summary": sentence(cause, snap),
              "phases": [{"cause": k, "checks": v} for k, v in sorted(counts.items(), key=lambda kv: ORDER.get(kv[0], 9))]}
+    if snap.get("router_link_down"):
+        entry["router_link_down"] = True
     try:
         import weather
         as_ts = lambda d: d.replace(tzinfo=timezone.utc).timestamp() if d.tzinfo is None else d.timestamp()

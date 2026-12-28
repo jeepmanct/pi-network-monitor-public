@@ -34,6 +34,7 @@ Usage: netmon <command>
   evidence [days]   write an ISP evidence report (PDF + CSVs) to data/evidence/
   weather-set LAT LON  set this location's exact coordinates for the weather log; also takes a pasted map link (default: found from the public IP; 'weather-set clear' undoes it)
   weather-report [days]  do outages line up with temperature, humidity or rain? (default: last 90 days)
+  weather-history [days] [--dry-run]  replace this location's stored weather with the record for the coordinates set (default: since its first data); saves the old readings to data/ first
   modem-test [FILE] show what was read from the cable modem page (or from a saved .html page)
   selfimprove CMD   the monitor fixes small problems itself, behind a fixed gate (OFF by default): on, off, status, run-now, log, resume, feature NAME on|off, proposals, approve ID, reject ID
   remote CMD        the whole app from anywhere behind a sign-in: setup, on, off, signout, status
@@ -160,6 +161,7 @@ PYEOF
   evidence)         "$PY" "$APP_DIR/src/evidence.py" "${2:-30}" ;;
   weather-set)      if [ "${2:-}" = clear ]; then "$PY" "$APP_DIR/src/weather.py" clear; else shift; "$PY" "$APP_DIR/src/weather.py" set "$@"; fi ;;
   weather-report)   "$PY" "$APP_DIR/src/weather_report.py" ${2:+"$2"} ;;
+  weather-history)  shift; "$PY" "$APP_DIR/src/weather.py" history "$@" ;;
   modem-test)       "$PY" "$APP_DIR/src/modem_stats.py" ${2:+"$2"} ;;
   verify)           "$PY" "$APP_DIR/src/ledger.py" verify "${2:?usage: netmon verify FILE.pdf}" ;;
   router-log)       "$PY" "$APP_DIR/src/router_log.py" show ${2:+"$2"} ;;
