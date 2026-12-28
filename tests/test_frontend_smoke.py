@@ -67,7 +67,7 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
     '/insights/sun': (function () {
       var f = function (h, d, o, l) { return {hours: h, little_data: h < 5, drops: d, outages: o, loss: l}; }, noon = new Date(2026, 11, 10, 12).getTime() / 1000;
       var band = function (label, d) { return Object.assign({label: label}, f(10, d, 1.25, 2.5)); };
-      return {from: noon - 86400, to: noon, known: [{start: noon - 7200, end: noon - 7000}],
+      return {from: noon - 86400, to: noon, earlier_until: noon + 900, earlier_included: true, behind_router: true, known: [{start: noon - 7200, end: noon - 7000}],
         conditions: {sun: f(20, 48.6, 2.46, 7.3), other: f(12, 9.4, 0.99, 3.4), night: f(30, 5.8, 0.56, null)},
         same_hours: {drops: {times: 4.6, low: 2.9, high: 7.7}, outages: {times: 2.3, low: 1, high: 6.8}, loss: {times: null, low: null, high: null}},
         by_sun: [band('Under 50 W/m²', 6.2), band('50 to 150 W/m²', 15), band('150 to 300 W/m²', 22), band('300 W/m² or more', 73.7)],
@@ -266,6 +266,7 @@ def test_sun_page_draws_the_maps_the_day_and_the_comparisons(site):
     assert dom.count('data-d="2026-12-10" data-h="22"') == 3 and 'data-h="3"' not in dom      # an hour without readings stays blank
     assert "December" in dom and "Cloud cover (%)" in dom and ">73.7<" in dom and "too few to rely on" in dom
     assert "<td>12 PM, no direct sun</td><td>0</td><td>–</td><td>–</td><td>–</td>" in dom
+    assert "taken through your own router, before the monitor was moved onto the modem" in dom and len(re.findall(r'class="switch" x1="0" x2="\d', dom)) == 3
     assert "Left out, because the cause is known: " in dom and "NaN" not in dom and "undefined" not in dom.split("<div class=\"wrap\">")[1].split("<script>")[0]
 
 

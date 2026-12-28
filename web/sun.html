@@ -34,6 +34,8 @@
   #body.busy { opacity: 0.5; }
   #headline { font-size: 1.15rem; font-weight: 600; margin: 0 0 0.2rem; max-width: 60rem; }
   #sub { color: var(--text-secondary); font-size: 0.85rem; margin: 0 0 0.9rem; max-width: 60rem; }
+  .note { color: var(--text-secondary); font-size: 0.85rem; margin: -0.5rem 0 0.9rem; max-width: 60rem; }
+  .switch { stroke: var(--text-primary); stroke-dasharray: 4 3; pointer-events: none; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 0.9rem; }
   .tile { display: block; width: 100%; text-align: left; padding: 0.8rem 0.9rem; border-radius: 10px; }
   .tile[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--fault); }
@@ -82,12 +84,14 @@ if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETM
   <div class="subtitle">Whether short drops, outages and packet loss follow the sun. This location.</div>
   <div class="toolbar">
     <select id="days" aria-label="Time range"><option value="7">7 days</option><option value="14">14 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select>
+    <select id="conn" aria-label="Which readings" hidden><option value="1">All readings at this address</option><option value="0">Present connection only</option></select>
     <button id="refresh">Refresh</button>
   </div>
   <div id="msg" role="status">Loading…</div>
   <div id="body" hidden>
     <p id="headline"></p>
     <p id="sub"></p>
+    <p id="earlier" class="note" hidden></p>
     <div class="tiles" id="tiles" role="group" aria-label="What the charts below show"></div>
 
     <div class="card">
@@ -149,10 +153,11 @@ let data = null, days = [], measure = 'drops', chosen = null, request = 0;
 const show = (v, m = M[measure]) => v == null ? '–' : v.toFixed(m.digits) + m.unit;
 const widthOf = (id, most = 1360) => Math.max(280, Math.min(most, $(id).clientWidth || 700));
 
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function byDay() {                                       // the quarter hours, grouped into local days and hours
   const s = data.slots, map = new Map();
   s.t.forEach((t, i) => {
-    const d = new Date(t * 1000), key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const d = new Date(t * 1000), key = dayKey(d);
     if (!map.has(key)) map.set(key, { key, label: d.toLocaleDateString([], { month: 'short', day: 'numeric' }), long: d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), slots: [], hours: Array.from({ length: 24 }, () => []) });
     const slot = { q: d.getHours() * 4 + Math.floor(d.getMinutes() / 15), solar: s.solar[i], cloud: s.cloud[i], state: s.state[i], drops: s.drops[i], outages: s.outages[i], loss: s.loss[i] };
     map.get(key).slots.push(slot); map.get(key).hours[d.getHours()].push(slot);
@@ -168,6 +173,7 @@ const step = (kind, v) => { let hit = null; for (const s of kind.steps) if (v >=
 function heatmap(kind, key, colour) {
   const box = Math.max(280, $('maps').clientWidth || 1000), cols = Math.max(1, Math.min(3, Math.floor((box + 18) / 348)));
   const W = Math.floor((box - (cols - 1) * 18) / cols), L = 46, T = 16, RH = days.length > 45 ? 11 : 17, cw = (W - L) / 24;
+  const switched = data.earlier_included ? dayKey(new Date(data.earlier_until * 1000)) : null;
   let s = `<svg viewBox="0 0 ${W} ${T + days.length * RH + 2}" role="img" aria-label="${kind.name} by day and hour"><g>`;
   for (let h = 0; h < 24; h += 6) s += `<text x="${L + h * cw}" y="11">${hourName(h)}</text>`;
   [...days].reverse().forEach((d, i) => {
@@ -179,6 +185,7 @@ function heatmap(kind, key, colour) {
       const st = step(kind, v);
       s += `<rect class="cell${st ? '' : ' none'}" data-d="${d.key}" data-h="${h}" ${st ? `style="fill:${colour}" fill-opacity="${st[2]}"` : ''} x="${(L + h * cw + 0.75).toFixed(1)}" y="${y + 1}" width="${(cw - 1.5).toFixed(1)}" height="${RH - 2}" rx="2"/>`;
     });
+    if (d.key === switched) s += `<line class="switch" x1="0" x2="${W}" y1="${y + RH}" y2="${y + RH}"/>`;
     if (d.key === chosen) s += `<rect class="mark" x="${L - 1}" y="${y}" width="${W - L}" height="${RH}" rx="3"/>`;
   });
   const none = kind === CLOUD ? '' : `<span><i style="background:var(--gridline)"></i>none</span>`;
@@ -287,6 +294,9 @@ function draw() {
   $('sub').textContent = same.times == null ? '' : same.low == null ? 'Under 7 days of readings: too few to say how firm this is.'
     : same.low > 1 ? `Likely range: ${same.low} to ${same.high} times. The whole range is above 1, so chance alone is an unlikely explanation.`
     : `Likely range: ${same.low} to ${same.high} times. That includes 1 (no difference), so this could still be chance.`;
+  const cut = data.earlier_included ? new Date(data.earlier_until * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' }) : '';
+  $('earlier').hidden = !cut;
+  $('earlier').textContent = `Includes earlier readings${data.behind_router ? ' taken through your own router, before the monitor was moved onto the modem' : ' from an earlier connection at this address'}. A dashed line on the maps marks the change on ${cut}. The case file keeps the two apart.`;
   $('tiles').innerHTML = Object.entries(M).map(([key, k]) => {
     const top = Math.max(...['sun', 'other', 'night'].map(z => c[z][key] ?? 0)) || 1, r = data.same_hours[key];
     const row = (z, name) => `<span class="row"><span>${name}</span><i style="width:${100 * (c[z][key] ?? 0) / top}%;background:var(--${z})"></i><span>${show(c[z][key], k)}</span></span>`;
@@ -312,10 +322,10 @@ async function load() {
   const mine = ++request;
   $('body').classList.add('busy');
   try {
-    const r = await fetch(`${API}/insights/sun?days=${$('days').value}`), d = await r.json();
+    const r = await fetch(`${API}/insights/sun?days=${$('days').value}&earlier=${$('conn').value}`), d = await r.json();
     if (mine !== request) return;
     if (!r.ok || !d.slots) throw new Error(d.error || `error ${r.status}`);
-    data = d; days = byDay();
+    data = d; days = byDay(); $('conn').hidden = !d.earlier_until;
     if (!days.length) { $('msg').textContent = 'No sunlight readings in this period yet. They are logged every 15 minutes with the weather.'; $('body').hidden = true; return; }
     if (!days.some(x => x.key === chosen)) chosen = ([...days].reverse().find(x => x.slots.some(o => o.state !== 'night')) || days[days.length - 1]).key;
     $('msg').textContent = ''; $('msg').className = ''; $('body').hidden = false;
@@ -341,7 +351,7 @@ $('maps').onpointerleave = () => { pointAt(null); $('tip').hidden = true; };
 });
 const move = by => { const d = days[days.findIndex(x => x.key === chosen) + by]; if (d) pick(d.key); };
 $('prev').onclick = () => move(-1); $('next').onclick = () => move(1);
-$('days').onchange = load; $('refresh').onclick = load;
+$('days').onchange = load; $('conn').onchange = load; $('refresh').onclick = load;
 let timer, was = innerWidth;
 addEventListener('resize', () => { if (innerWidth === was) return; was = innerWidth; clearTimeout(timer); timer = setTimeout(() => { if (data && !$('body').hidden) draw(); }, 150); });
 load();

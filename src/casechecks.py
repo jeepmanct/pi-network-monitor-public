@@ -11,7 +11,7 @@ import evidence
 import hop_loss
 import known_causes
 import insights
-import sun_drops
+import sun_case
 import weather as wx
 import web_check
 import netsetup
@@ -214,7 +214,7 @@ def gather(d, query=None):
         readings = []
 
     try:
-        sun = sun_drops.case_table(nid, d["since_ts"], d["end_ts"], query)
+        sun = sun_case.gather(nid, d["since_ts"], d["end_ts"], query, (d.get("provider") or {}).get("name") or "")
     except Exception as e:
         logging.warning("case file: sunlight table unavailable: %s", e)
         sun = None
@@ -237,6 +237,7 @@ def sections(kit, c):
         if rows:
             out[title] = [Paragraph(title, kit.H2), Paragraph(note, kit.S),
                           kit.table([head] + [[Paragraph(str(x), kit.B) for x in r] for r in rows], [w * inch for w in widths])]
+        return out.get(title)
 
     t = c.get("timing") or {}
     cols = ["OUTAGES", "DOWNTIME", "SHORT DROPS", "TIME LOST IN DROPS"]
@@ -270,17 +271,7 @@ def sections(kit, c):
                  for r in w["by_day"]], [1.2, 0.7, 0.7, 0.9, 1.3, 0.9, 1.1])
     sun = c.get("sunlight")
     if sun:
-        ratio = sun["same_hours_drops_times_as_frequent_in_sun"]
-        rate = lambda r: [r["label"], r["hours"], r["outages"], r["outages_per_hour"], r["drops"], r["drops_per_hour"]]
-        section("Sunlight and drops", f"From {sun['from']} to {sun['to']}, which can be longer than this report's period so that enough days are "
-                "compared; periods with a known cause are left out. Rates are per hour spent in each condition, so a condition that lasted longer "
-                "does not look worse. Sun out means a direct beam of 120 W/m² or more."
-                + (f" Comparing daylight at the same hours of the day, short drops were {ratio} times as frequent with the sun out." if ratio else "")
-                + " Sunlight is a weather-model estimate for the area. This shows when the faults happen, not what causes them; equipment that "
-                "is affected by heating in the sun is one possible explanation worth checking.",
-                ["CONDITION", "HOURS", "OUTAGES", "PER HOUR", "SHORT DROPS", "PER HOUR"],
-                [rate(r) for r in sun["by_condition"]] + [rate({**r, "label": f"Daylight, {r['label'][0].lower()}{r['label'][1:]}"}) for r in sun["by_strength"]],
-                [2.1, 0.7, 0.8, 1.1, 0.95, 1.15])
+        sun_case.sections(sun, section, kit)
     section("Loss to each server during drops", "Independent servers run by different organisations. Similar loss to all of them points away from any one site.",
             ["SERVER", "BURSTS", "BURSTS WITH LOSS", "AVERAGE LOSS"],
             [[r["server"], r["bursts"], r["bursts_with_loss"], f"{r['average_loss_percent']}%"] for r in c["per_server"]], [2.6, 1.2, 1.6, 1.4])

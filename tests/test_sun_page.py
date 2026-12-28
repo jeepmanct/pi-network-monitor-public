@@ -76,3 +76,22 @@ def test_report_reads_one_place_and_leaves_out_known_causes(monkeypatch):
 def test_nothing_recorded_yet():
     d = sun_page.build([], [], [], [])
     assert d["slots"]["t"] == [] and d["conditions"]["sun"]["drops"] is None and d["by_hour"] == []
+
+
+def test_earlier_connections_are_included_unless_left_out(monkeypatch):
+    asked = []
+
+    def query(sql):
+        asked.append(sql)
+        return [{"time": at(9, 1), "v": 0}] if "first(" in sql else hour(9, 0, True) if "FROM weather" in sql else []
+    seen = []
+    monkeypatch.setattr(blipmon, "load_blips", lambda ids, since: seen.append(ids) or [])
+    monkeypatch.setattr(known_causes, "load", lambda a, b: [])
+    monkeypatch.setattr(sun_page.netsetup, "move_for", lambda n: True)
+    get = lambda days, **kw: sun_page.report("net-a", "network_id = 'net-a'", days, query, now=at(12, 1), earlier=["net-b"], **kw)
+    d = get(7)
+    assert d["earlier_until"] == int(at(9, 1)) and d["earlier_included"] and d["behind_router"] and seen[-1] == ["net-a", "net-b"]
+    assert "(network_id = 'net-a' OR (network_id = 'net-b'))" in asked[-1]
+    d = get(7, include_earlier=False)
+    assert d["earlier_until"] and not d["earlier_included"] and seen[-1] == "net-a" and "net-b" not in asked[-1]
+    assert get(0.05)["earlier_until"] is None and seen[-1] == "net-a"                    # a range that starts after the change needs none

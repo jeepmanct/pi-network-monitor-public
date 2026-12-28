@@ -1,12 +1,7 @@
-"""Outages and short drops against sunlight: rates per hour of each condition, for the Graphs page and the case file."""
+"""Outages and short drops against sunlight: rates per hour of each condition, for the Graphs page."""
 from datetime import datetime
 
-import blipmon
-import casechecks
-import casefile
 import graphs
-import known_causes
-import pdfutil
 import pytest
 import sun_drops
 
@@ -80,22 +75,3 @@ def test_graphs_have_the_three_charts_for_one_location_and_none_for_all(two_days
     assert min(got["sundrops"]["t"]) >= at(20, 0) - 900 and got["sundrops"]["step"] == 900
     everywhere = get(None)
     assert not any(everywhere[i]["series"] or everywhere[i].get("rows") for i in ("sundrops", "sunrate", "sunbands"))
-
-
-def test_case_file_table_looks_back_a_month_and_reaches_the_pdf(two_days, monkeypatch):
-    asked = []
-
-    def query(sql):
-        asked.append(sql)
-        return two_days if "FROM weather" in sql else [{"time": at(9) + 60, "value": 60}]
-    monkeypatch.setattr(blipmon, "load_blips", lambda nid, since: [blip(at(9)), blip(at(9) + 9), blip(at(9, 1)), blip(at(23, 3))])
-    monkeypatch.setattr(known_causes, "load", lambda *a: [])
-    end = at(20, 1)
-    c = sun_drops.case_table(NET, end - 86400, end, query)
-    assert f"time > {int(end - 30 * 86400)}s" in asked[0] and c["from"] == "2026-12-10 08:00"
-    assert c["by_condition"][0]["drops"] == 2 and c["by_condition"][0]["outages"] == 1 and c["same_hours_drops_times_as_frequent_in_sun"] == 2.0
-    assert sun_drops.case_table(NET, end - 86400, end, lambda sql: []) is None
-    empty = {"per_server": [], "web": [], "other_checks": [], "equipment": [], "link_changes": []}
-    made = casechecks.sections(pdfutil.Kit(), {**empty, "sunlight": c})
-    assert list(made) == ["Sunlight and drops"] and "2.0 times as frequent" in made["Sunlight and drops"][1].text
-    assert ("ours", "check:Sunlight and drops") in casefile.LAYOUT

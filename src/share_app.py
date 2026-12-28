@@ -44,7 +44,7 @@ ACTION = {"/mail/settings", "/settings/intervals", "/recovery", "/outage-summary
           "/report/outages.csv", "/report/evidence.pdf", "/incidents/<incident_id>/case.json", "/incidents/<incident_id>/case.pdf",
           "/callmode/<job_id>", "/talking-points", "/ledger/lookup", "/case-file", "/case-file/<draft_id>", "/router-log/outside/draft",
           "/router-wifi/networks", "/selfimprove/status", "/selfimprove/prs", "/auth/status", "/static/<path:filename>"}
-PARAMS = ("days", "hours", "network", "view", "kinds", "router", "metric", "months", "at", "limit", "window", "kind", "process", "q",
+PARAMS = ("days", "earlier", "hours", "network", "view", "kinds", "router", "metric", "months", "at", "limit", "window", "kind", "process", "q",
           "before", "type")
 
 # Keys whose values never leave, at any depth, whatever route they come from.

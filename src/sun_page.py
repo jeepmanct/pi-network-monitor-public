@@ -12,6 +12,7 @@ from datetime import datetime
 
 import blipmon
 import known_causes
+import netsetup
 import sun_drops
 
 SLOT = sun_drops.SLOT
@@ -31,14 +32,19 @@ def _figures(rows):
             "loss": round(sum(loss) / len(loss), 1) if loss else None}
 
 
-def _bands(rows, key, bands):
+def split(rows, key, bands):
+    """[(label, rows)] for each band of `key`."""
     out, low = [], float("-inf")
     for high, label in bands:
         # sunlight bands start at their lower figure, cloud bands end at their upper one, as their labels say
         inside = (lambda v: low <= v < high) if key == "solar" else (lambda v: low < v <= high)
-        out.append({"label": label, **_figures([r for r in rows if r[key] is not None and inside(r[key])])})
+        out.append((label, [r for r in rows if r[key] is not None and inside(r[key])]))
         low = high
     return out
+
+
+def _bands(rows, key, bands):
+    return [{"label": label, **_figures(some)} for label, some in split(rows, key, bands)]
 
 
 def compare(rows, key):
@@ -97,15 +103,38 @@ def build(weather, outage_starts, drop_starts, loss, known=()):
             | {"state": [{"sun out": "sun", "no direct sun": "other"}.get(r["state"], "night") for r in rows]}}
 
 
-def report(net_id, network_filter, days, query, now=None):
-    """query: runs InfluxQL and returns rows with "time" in epoch seconds."""
-    now = int(now or time.time())
-    since = now - int(days * 86400)
-    where = f"time > {since}s AND time <= {now}s AND {network_filter}"
+def fetch(net_id, network_filter, since, end, query):
+    """(weather, outage starts, drop starts, loss, known causes), as `build` takes them. query: runs InfluxQL and returns rows
+    with "time" in epoch seconds."""
+    where = f"time > {int(since)}s AND time <= {int(end)}s AND {network_filter}"
     weather = query(f"SELECT {sun_drops.FIELDS}, cloud_pct FROM weather WHERE {where}")
     outages = [r["time"] - r["value"] for r in query(f"SELECT value FROM network_outage_duration WHERE {where}") if r.get("value") is not None]
     loss = [(r["time"], r["value"]) for r in query(f"SELECT value FROM packet_loss_percent WHERE {where}") if r.get("value") is not None]
-    drops = [b["t"] for b in sun_drops.internet_drops(blipmon.load_blips(net_id, since), now)]
-    known = known_causes.load(since, now)
-    return {"from": since, "to": now, "known": [{"start": int(p["start"]), "end": int(p["end"])} for p in known],
+    drops = [b["t"] for b in sun_drops.internet_drops(blipmon.load_blips(net_id, since), end)]
+    return weather, outages, drops, loss, known_causes.load(since, end)
+
+
+def began(net_id, query):
+    """When this connection was first measured (epoch seconds), or None."""
+    found = query(f"SELECT first(value) AS v FROM packet_loss_percent WHERE network_id = '{net_id}'")
+    return int(found[0]["time"]) if found else None
+
+
+def any_of(ids):
+    return "(" + " OR ".join(f"network_id = '{n}'" for n in ids) + ")"
+
+
+def report(net_id, network_filter, days, query, now=None, earlier=(), include_earlier=True):
+    """earlier: network ids this same address had before (a changed router, or before the monitor was moved onto the modem). Their
+    readings are added unless include_earlier is False; "earlier_until" says up to when the readings are theirs."""
+    now = int(now or time.time())
+    since = now - int(days * 86400)
+    start = began(net_id, query) if earlier else None
+    until = start if start and start > since else None
+    ids = net_id
+    if until and include_earlier:
+        ids, network_filter = [net_id, *earlier], f"({network_filter} OR {any_of(earlier)})"
+    weather, outages, drops, loss, known = fetch(ids, network_filter, since, now, query)
+    return {"from": since, "to": now, "earlier_until": until, "earlier_included": bool(until and include_earlier),
+            "behind_router": bool(until and netsetup.move_for(net_id)), "known": [{"start": int(p["start"]), "end": int(p["end"])} for p in known],
             **build(weather, outages, drops, loss, known)}

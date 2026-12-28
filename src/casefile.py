@@ -34,6 +34,7 @@ import evidence_pack
 import insights
 import ledger
 import router_analysis
+import sun_case
 import technical
 import web_check
 import netsetup
@@ -92,7 +93,12 @@ begins past the gateway, ask for it to go to the provider's network operations o
 say plainly that the cable signal at the home can read fine while this happens, so a signal check is not an answer to it.
 Say whether the monitor is cabled straight into the provider's gateway. Periods in "left_out_known_causes" were caused by the customer or by the
 provider's own support staff (for example moving equipment); they are already excluded from every figure: mention them briefly
-as excluded, and never count them as faults. Never invent an address that is not in the facts."""
+as excluded, and never count them as faults. "cross_checks.sunlight" compares faults with sun and cloud over its own dates, which can
+be longer than the period: say so when you use it. If its same-hours range for short drops or outages stays above 1, give one key_evidence
+point to it (the rate with the sun out against without, at the same hours, and that clear nights are not like clear days if the figures show
+that), as a pattern in when the faults happen and never as proof of a cause. Give outages with and without the long runs if both are there.
+Its "before" part is older readings at this address: keep them apart, and say if they were measured through the customer's router.
+When "inspection" is there, its requests are added after yours word for word: do not write your own about an inspection in the sun. Never invent an address that is not in the facts."""
 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": list(SECTIONS),
           "properties": {**{k: {"type": "string"} for k in SECTIONS[:4]},
@@ -210,6 +216,8 @@ def facts(d, provider="", tech=None):
     cross = dict(d.get("checks") or {})
     if cross.get("timing"):          # keep what the AI reads short: the busiest bursts only
         cross["timing"] = {**cross["timing"], "bursts": sorted(cross["timing"]["bursts"], key=lambda b: -b["drops"])[:10]}
+    if cross.get("sunlight"):
+        cross["sunlight"] = sun_case.facts(cross["sunlight"])
     if d.get("left_out"):
         out["left_out_known_causes"] = [{"from": f"{datetime.fromtimestamp(x['period']['start']):%Y-%m-%d %H:%M}",
                                          "to": f"{datetime.fromtimestamp(x['period']['end']):%Y-%m-%d %H:%M}", "reason": x["period"]["reason"],
@@ -406,6 +414,7 @@ def draft(form, net_id=None, ai=ask_ai):
         sections, cost = ai(data)
     except CaseError as e:
         sections, problem = plain_draft(data), str(e)
+    sections["requests"] += ((d["checks"].get("sunlight") or {}).get("inspection") or {}).get("requests", [])
     sections["email_body"] = f"{sections['email_body']}\n\n{evidence.FCC_NOTICE}".strip()      # in the review box, so it is seen before sending
     created = time.time()
     out = {"id": f"{datetime.fromtimestamp(created):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}", "created": created, "since": since, "end": end,
@@ -433,7 +442,7 @@ LAYOUT = (("where", "tech:path"), ("where", "pdf:pack_path"), ("where", "drops:S
           ("when", "check:Bursts of drops"),
           ("ours", "tech:setup"), ("ours", "check:The customer's own equipment"), ("ours", "check:Cable link changes"), ("ours", "pdf:left_out"),
           ("ours", "pdf:modem"), ("ours", "pdf:summary"), ("ours", "pdf:speed"), ("ours", "pdf:servers"),
-          ("ours", "check:Weather during outages and drops"), ("ours", "check:Sunlight and drops"), ("ours", "check:Weather day by day"), ("ours", "drops:Router internet-link log"),
+          ("ours", "check:Weather during outages and drops"), *(("ours", f"check:{title}") for title in sun_case.TITLES), ("ours", "check:Weather day by day"), ("ours", "drops:Router internet-link log"),
           ("appendix", "tech:routes"), ("appendix", "tech:points"), ("appendix", "tech:changes"), ("appendix", "tech:outages"),
           ("appendix", "tech:drops"), ("appendix", "drops:Short drops: examples"), ("appendix", "drops:Measurements taken during drops: examples"),
           ("appendix", "tech:captures"), ("appendix", "pdf:pack_incidents"), ("appendix", "pdf:method"), ("appendix", "glossary"),
@@ -678,6 +687,8 @@ def build(draft_id, sections=None, as_zip=False):
             return pdf.read_bytes(), pdf.name
         stem = str(pdf)[:-len(".pdf")]
         files = [pdf] + ([Path(p) for p in evidence_pack.write_csvs(stem, d)] if d.get("pack") else [])
+        if checks.get("sunlight"):
+            files.append(Path(sun_case.write_csv(stem, checks["sunlight"])))
         if tech:
             files += [Path(p) for p in technical.write_csvs(stem, tech)]
             man = Path(tmp) / "manifest.txt"

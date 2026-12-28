@@ -127,20 +127,3 @@ def over_time(rows, drop_starts, step, known=()):
 
 
 FIELDS = "solar_wm2, direct_wm2, is_day"
-
-
-def case_table(net_id, since, end, query):
-    """The case file's table: this connection over the case's period, or the LOOKBACK_DAYS before its end if that is longer
-    (it starts later if sunlight or the connection was not recorded that far back). None without readings in daylight."""
-    since = min(since, end - LOOKBACK_DAYS * 86400)
-    where = f"time > {int(since)}s AND time <= {int(end)}s AND network_id = '{net_id}'"
-    rows = readings(query(f"SELECT {FIELDS} FROM weather WHERE {where}"))
-    if not any(r["state"] != "night" for r in rows):
-        return None
-    since = max(since, rows[0]["time"] // SLOT * SLOT)
-    known = known_causes.load(since, end)
-    outages = [r["time"] - r["value"] for r in query(f"SELECT value FROM network_outage_duration WHERE {where}") if r.get("value") is not None]
-    drops = [b["t"] for b in internet_drops(blipmon.load_blips(net_id, since), end)]
-    s = slots(rows, outages, drops, known)
-    stamp = lambda t: f"{datetime.fromtimestamp(t):%Y-%m-%d %H:%M}"
-    return {"from": stamp(since), "to": stamp(end), **table(s), "same_hours_drops_times_as_frequent_in_sun": same_hour_ratio(s)}
