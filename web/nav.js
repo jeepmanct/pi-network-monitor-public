@@ -7,13 +7,13 @@
   if (window.parent !== window && new URLSearchParams(location.search).has('embed')) return;   // a page framed by the dashboard, which has its own
   var GROUPS = [
     ['Monitor', [['index.html', 'Dashboard', 'wifi'], ['glance.html', 'At a Glance', 'phone'], ['alerts.html', 'Alerts', 'bell', 'alerts'], ['live_drops.html', 'Live Drops', 'activity'], ['case_file.html', 'Case File', 'clock'], ['timeline.html', 'Timeline', 'clock'], ['graphs.html', 'Graphs', 'activity']]],
-    ['Outages', [['outage_summary.html', 'Outage Summary', 'search'], ['patterns.html', 'Outage Patterns', 'clock'], ['sun.html', 'Sun and Drops', 'sun'], ['report.html', 'Report & Export', 'file'], ['incidents.html', 'Incidents', 'ticket'], ['call.html', 'Support Call', 'call']]],
+    ['Outages', [['outage_summary.html', 'Outage Summary', 'search'], ['patterns.html', 'Outage Patterns', 'clock'], ['sun.html', 'Sun and Drops', 'sun'], ['rain.html', 'Rain and Wind', 'rain'], ['report.html', 'Report & Export', 'file'], ['incidents.html', 'Incidents', 'ticket'], ['call.html', 'Support Call', 'call']]],
     ['Network', [['devices.html', 'Devices', 'monitor', 'devices'], ['diagnostics.html', 'Diagnostics', 'activity'], ['insights.html', 'Insights', 'bulb'], ['router_log.html', 'Router Log', 'file'], ['router_wifi.html', 'Router Wi-Fi', 'wifi'], ['outside_logins.html', 'Outside Logins', 'shield'], ['locations.html', 'Locations', 'pin']]],
     ['System', [['health.html', 'Monitor Health', 'shield'], ['selfimprove.html', 'Self-improve', 'zap'], ['sharing.html', 'Sharing', 'send'], ['settings.html', 'Settings', 'sliders'], ['about.html', 'How it works', 'info'], ['reference.html', 'Reference', 'file']]]
   ];
   var TABS = [['index.html', 'Dashboard', 'wifi'], ['alerts.html', 'Alerts', 'bell', 'alerts'], ['devices.html', 'Devices', 'monitor', 'devices']];
   var KEYS = { d: 'index.html', g: 'glance.html', t: 'timeline.html', a: 'alerts.html', v: 'devices.html', i: 'insights.html',
-               o: 'outage_summary.html', l: 'locations.html', c: 'call.html', p: 'report.html', n: 'incidents.html', x: 'diagnostics.html', h: 'health.html', r: 'graphs.html', u: 'router_log.html', y: 'patterns.html', w: 'sun.html', e: 'outside_logins.html', k: 'sharing.html', f: 'selfimprove.html', s: 'settings.html' };
+               o: 'outage_summary.html', l: 'locations.html', c: 'call.html', p: 'report.html', n: 'incidents.html', x: 'diagnostics.html', h: 'health.html', r: 'graphs.html', u: 'router_log.html', y: 'patterns.html', w: 'sun.html', b: 'rain.html', e: 'outside_logins.html', k: 'sharing.html', f: 'selfimprove.html', s: 'settings.html' };
   if (window.NETMON_READONLY) {   // a shared read-only view (share_app.py): list only the pages it serves
     var ok = function (it) { return window.NETMON_READONLY.pages.indexOf(it[0]) >= 0; };
     GROUPS = GROUPS.map(function (g) { return [g[0], g[1].filter(ok)]; }).filter(function (g) { return g[1].length; });

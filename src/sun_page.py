@@ -3,7 +3,7 @@
 
 Same rules as the Graphs page and the case file (sun_drops.py): quarter hours with a weather reading, rates per hour of each
 condition, periods with a known cause left out. Packet loss is the average of the 5-minute checks and includes those made
-during an outage (100%).
+during an outage (100%). Rain (mm in the quarter hour, snow as melted) and wind (km/h) are only passed on, for the day chart.
 """
 import logging
 import random
@@ -49,24 +49,29 @@ def _bands(rows, key, bands):
     return [{"label": label, **_figures(some)} for label, some in split(rows, key, bands)]
 
 
-def compare(rows, key):
-    """How many times as high `key` was with the sun out as without, at the same hours of the day, and the range that 95% of
-    redraws of the days fall in (whole days are redrawn, since faults come in runs). None for what cannot be worked out."""
+def compare(rows, key, inside=lambda r: r["state"] == "sun out", among=lambda r: r["state"] != "night"):
+    """How many times as high `key` was with the sun out as without (or in the rows `inside` picks as in the rest of those `among`
+    keeps), at the same hours of the day, and the range that 95% of redraws of the days fall in (whole days are redrawn, since
+    faults come in runs). None for what cannot be worked out."""
     days = defaultdict(lambda: defaultdict(lambda: [0, 0, 0, 0]))        # day -> hour -> sun total, sun n, other total, other n
     for r in rows:
-        if r["state"] != "night" and r[key] is not None:
+        if r[key] is not None and among(r):
             t = datetime.fromtimestamp(r["t"])
-            cell, i = days[t.date()][t.hour], 0 if r["state"] == "sun out" else 2
+            cell, i = days[t.date()][t.hour], 0 if inside(r) else 2
             cell[i] += r[key]
             cell[i + 1] += 1
 
     def ratio(chosen):
-        hours = defaultdict(lambda: [0, 0, 0, 0])
+        hours = [[0, 0, 0, 0] for _ in range(24)]
         for d in chosen:
-            for h, cell in d.items():
-                hours[h] = [a + b for a, b in zip(hours[h], cell)]
-        sun = sum(a * m / (n + m) for a, n, _, m in hours.values())
-        other = sum(b * n / (n + m) for _, n, b, m in hours.values())
+            for h, (a, n, b, m) in d.items():
+                cell = hours[h]
+                cell[0] += a
+                cell[1] += n
+                cell[2] += b
+                cell[3] += m
+        sun = sum(a * m / (n + m) for a, n, _, m in hours if n and m)
+        other = sum(b * n / (n + m) for _, n, b, m in hours if n and m)
         return sun / other if other else None
 
     whole, every = ratio(days.values()), list(days.values())
@@ -103,12 +108,12 @@ def without_doubt(rows):
             "same_hours": {m: compare(kept, m) for m in MEASURES}}
 
 
-def build(weather, outage_starts, drop_starts, loss, known=(), doubt=True):
-    """weather: rows with "time" and the logged fields; loss: [(time, percent)]. doubt: also work the figures out without the
-    flagged quarter hours."""
+def quarter_hours(weather, outage_starts, drop_starts, loss, known=()):
+    """sun_drops.slots with the cloud, loss, rain (mm), wind and gusts (km/h) of each quarter hour, and how the sun came through."""
     rows = sun_drops.slots(sun_drops.readings(weather), outage_starts, drop_starts, known)
-    cloud, layers, lost = {}, {}, defaultdict(list)
+    cloud, layers, outside, lost = {}, {}, {}, defaultdict(list)
     for r in sorted(weather, key=lambda r: r["time"]):
+        outside.setdefault(int(r["time"] // SLOT) * SLOT, (r.get("precip_mm"), r.get("wind_kmh"), r.get("gust_kmh")))
         if r.get("cloud_pct") is not None:
             cloud.setdefault(int(r["time"] // SLOT) * SLOT, r["cloud_pct"])
             layers.setdefault(int(r["time"] // SLOT) * SLOT, r.get("layers"))
@@ -117,8 +122,16 @@ def build(weather, outage_starts, drop_starts, loss, known=(), doubt=True):
     for r in rows:
         got = lost.get(r["t"])
         r["cloud"], r["loss"] = cloud.get(r["t"]), round(sum(got) / len(got), 1) if got else None
+        r["rain"], r["wind"], r["gust"] = outside.get(r["t"], (None, None, None))
         r["through"] = through_cloud(r["state"], r["cloud"], layers.get(r["t"]))
         r["doubt"] = bool(r["through"]) and r["through"] != "thin" and r["cloud"] > DOUBT_CLOUD
+    return rows
+
+
+def build(weather, outage_starts, drop_starts, loss, known=(), doubt=True):
+    """weather: rows with "time" and the logged fields; loss: [(time, percent)]. doubt: also work the figures out without the
+    flagged quarter hours."""
+    rows = quarter_hours(weather, outage_starts, drop_starts, loss, known)
     day, night = ([r for r in rows if (r["state"] == "night") == dark] for dark in (False, True))
     of = lambda state, some=rows: [r for r in some if r["state"] == state]
     hours = defaultdict(list)
@@ -130,7 +143,7 @@ def build(weather, outage_starts, drop_starts, loss, known=(), doubt=True):
             "by_sun": _bands(day, "solar", sun_drops.BANDS),
             "by_cloud": {"day": _bands(day, "cloud", CLOUD), "night": _bands(night, "cloud", CLOUD)},
             "by_hour": [{"hour": h, "sun": _figures(of("sun out", g)), "other": _figures(of("no direct sun", g))} for h, g in sorted(hours.items())],
-            "slots": {k: [r[k] for r in rows] for k in ("t", "solar", "cloud", "drops", "outages", "loss", "doubt", "through")}
+            "slots": {k: [r[k] for r in rows] for k in ("t", "solar", "cloud", "drops", "outages", "loss", "doubt", "through", "rain", "wind")}
             | {"state": [{"sun out": "sun", "no direct sun": "other"}.get(r["state"], "night") for r in rows]}}
 
 
@@ -138,7 +151,7 @@ def fetch(net_id, network_filter, since, end, query):
     """(weather, outage starts, drop starts, loss, known causes), as `build` takes them. query: runs InfluxQL and returns rows
     with "time" in epoch seconds."""
     where = f"time > {int(since)}s AND time <= {int(end)}s AND {network_filter}"
-    weather = query(f"SELECT {sun_drops.FIELDS}, cloud_pct FROM weather WHERE {where}")
+    weather = query(f"SELECT {sun_drops.FIELDS}, cloud_pct, precip_mm, wind_kmh, gust_kmh FROM weather WHERE {where}")
     try:
         hours = {int(r["time"] // 3600): (r["low_pct"], r["mid_pct"], r["high_pct"])
                  for r in query(f"SELECT low_pct, mid_pct, high_pct FROM cloud_layers WHERE {where}") if r.get("low_pct") is not None}

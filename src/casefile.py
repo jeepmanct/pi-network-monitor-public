@@ -33,6 +33,7 @@ import evidence
 import evidence_pack
 import insights
 import ledger
+import rain_case
 import router_analysis
 import sun_case
 import technical
@@ -99,7 +100,11 @@ point to it (the rate with the sun out against without, at the same hours, and t
 that), as a pattern in when the faults happen and never as proof of a cause. Give outages with and without the long runs if both are there.
 "leaving_out_doubtful_sun" repeats the figures without hours whose sunlight and cloud estimates disagree: if you use it, give both.
 Its "before" part is older readings at this address: keep them apart, and say if they were measured through the customer's router.
-When "inspection" is there, its requests are added after yours word for word: do not write your own about an inspection in the sun. Never invent an address that is not in the facts."""
+When "inspection" is there, its requests are added after yours word for word: do not write your own about an inspection in the sun.
+"cross_checks.rain_and_wind" compares faults in rain with strong wind against dry, calm weather, leaving out time with the sun out. If a same-hours
+range there for short drops or outages stays above 1, you may say in one key_evidence point that faults were also more frequent then, with that
+multiple, its range and the number of such days (few days: say so). It is a second pattern beside the sun, never proof of a cause. If the range
+includes 1, do not claim a link. Its "requests" are added after yours word for word. Never invent an address that is not in the facts."""
 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": list(SECTIONS),
           "properties": {**{k: {"type": "string"} for k in SECTIONS[:4]},
@@ -416,6 +421,7 @@ def draft(form, net_id=None, ai=ask_ai):
     except CaseError as e:
         sections, problem = plain_draft(data), str(e)
     sections["requests"] += ((d["checks"].get("sunlight") or {}).get("inspection") or {}).get("requests", [])
+    sections["requests"] += (d["checks"].get("rain_and_wind") or {}).get("requests", [])
     sections["email_body"] = f"{sections['email_body']}\n\n{evidence.FCC_NOTICE}".strip()      # in the review box, so it is seen before sending
     created = time.time()
     out = {"id": f"{datetime.fromtimestamp(created):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}", "created": created, "since": since, "end": end,
@@ -443,7 +449,7 @@ LAYOUT = (("where", "tech:path"), ("where", "pdf:pack_path"), ("where", "drops:S
           ("when", "check:Bursts of drops"),
           ("ours", "tech:setup"), ("ours", "check:The customer's own equipment"), ("ours", "check:Cable link changes"), ("ours", "pdf:left_out"),
           ("ours", "pdf:modem"), ("ours", "pdf:summary"), ("ours", "pdf:speed"), ("ours", "pdf:servers"),
-          ("ours", "check:Weather during outages and drops"), *(("ours", f"check:{title}") for title in sun_case.TITLES), ("ours", "check:Weather day by day"), ("ours", "drops:Router internet-link log"),
+          ("ours", "check:Weather during outages and drops"), *(("ours", f"check:{title}") for title in (*sun_case.TITLES, *rain_case.TITLES)), ("ours", "check:Weather day by day"), ("ours", "drops:Router internet-link log"),
           ("appendix", "tech:routes"), ("appendix", "tech:points"), ("appendix", "tech:changes"), ("appendix", "tech:outages"),
           ("appendix", "tech:drops"), ("appendix", "drops:Short drops: examples"), ("appendix", "drops:Measurements taken during drops: examples"),
           ("appendix", "tech:captures"), ("appendix", "pdf:pack_incidents"), ("appendix", "pdf:method"), ("appendix", "glossary"),

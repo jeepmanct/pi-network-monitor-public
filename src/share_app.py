@@ -20,15 +20,15 @@ from urllib.parse import urlencode
 # The pages a link holder may open. Not here (they run, send, generate or change things): settings, sharing, selfimprove, call,
 # case_file, report (Report & Export), widget, share_more.
 PAGES = ("index.html", "glance.html", "alerts.html", "live_drops.html", "timeline.html", "graphs.html", "tiles.html", "outage_summary.html",
-         "patterns.html", "sun.html", "incidents.html", "devices.html", "diagnostics.html", "insights.html", "router_log.html", "router_wifi.html",
+         "patterns.html", "sun.html", "rain.html", "incidents.html", "devices.html", "diagnostics.html", "insights.html", "router_log.html", "router_wifi.html",
          "outside_logins.html", "locations.html", "health.html", "about.html", "reference.html", "status.html")
-ASSETS = ("nav.js", "icons.js", "pwa.js", "vendor/uPlot.iife.min.js", "vendor/uPlot.min.css", "icon-192.png", "apple-touch-icon.png")
+ASSETS = ("nav.js", "icons.js", "pwa.js", "weather_page.js", "weather_page.css", "vendor/uPlot.iife.min.js", "vendor/uPlot.min.css", "icon-192.png", "apple-touch-icon.png")
 
 # API routes that only read. Patterns match the whole route (no leading slash).
 READ = tuple(re.compile(p + r"\Z") for p in (
     r"report/(status|connectivity|patterns|spark|networks|summary|outages|timeseries)",
     r"health/services", r"monitor-health",
-    r"insights/(trends|isp|blips|servers|outage-patterns|weather|weather/charts|sun|plan|dns|wifi)",
+    r"insights/(trends|isp|blips|servers|outage-patterns|weather|weather/charts|sun|rain|plan|dns|wifi)",
     r"network/(overview|list|setup)", r"networks", r"sla",
     r"graphs/data", r"outage-summary", r"events", r"alerts", r"devices", r"ports",
     r"diagnostics/(path|link|modem|lan|quality|services)",

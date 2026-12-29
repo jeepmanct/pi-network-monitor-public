@@ -1109,13 +1109,21 @@ def insights_outage_patterns():
 
 @app.route("/insights/sun")
 def insights_sun():
-    import graphs
     import sun_page
-    net = _network_param() or get_network_id()              # one place only: its sun says nothing about another's drops
+    return _weather_page(sun_page)
+
+@app.route("/insights/rain")
+def insights_rain():
+    import rain_page
+    return _weather_page(rain_page)
+
+def _weather_page(page):
+    import graphs
+    net = _network_param() or get_network_id()              # one place only: its weather says nothing about another's drops
     where = f"(network_id = '{net}' OR network_id = '')" if net == get_network_id() else f"network_id = '{net}'"
     rows = lambda sql: [r for _, found in graphs.influx_series(sql) for r in found]
     earlier = [n for n in same_location_ids(net) if n != net]
-    return jsonify(sun_page.report(net, where, min(parse_days(30), 90), rows, earlier=earlier, include_earlier=request.args.get("earlier") != "0"))
+    return jsonify(page.report(net, where, min(parse_days(30), 90), rows, earlier=earlier, include_earlier=request.args.get("earlier") != "0"))
 
 @app.route("/insights/weather/charts")
 def insights_weather_charts():

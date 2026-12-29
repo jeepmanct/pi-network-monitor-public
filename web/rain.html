@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Rain and Wind</title>
+<link rel="stylesheet" href="weather_page.css">
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="icons.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <h1>Rain and Wind</h1>
+  <div class="subtitle">Whether short drops, outages and packet loss follow rain and wind. This location.</div>
+  <div class="toolbar">
+    <select id="days" aria-label="Time range"><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option><option value="90" selected>90 days</option></select>
+    <select id="conn" aria-label="Which readings" hidden><option value="1">All readings at this address</option><option value="0">Present connection only</option></select>
+    <button id="refresh">Refresh</button>
+  </div>
+  <div id="msg" role="status">Loading…</div>
+  <div id="body" hidden>
+    <p id="headline"></p>
+    <p id="sub"></p>
+    <p id="alone" class="note"></p>
+    <p id="runs" class="note" hidden></p>
+    <p id="earlier" class="note" hidden></p>
+    <div class="tiles" id="tiles" role="group" aria-label="What the charts below show"></div>
+
+    <div class="card">
+      <h2>Every day, hour by hour</h2>
+      <p>Each row is a day, newest at the top; each column is an hour. The three maps line up: look for blue where there is both rain and strong wind. A dot marks an hour with the sun out, when drops are common anyway. Select a square to see that day in detail.</p>
+      <div class="maps" id="maps"></div>
+    </div>
+
+    <div class="card" id="dayCard">
+      <div class="dayhead"><h2 id="dayName"></h2><select id="dayPick" aria-label="Day"></select><button id="prev">Previous day</button><button id="next">Next day</button></div>
+      <p id="dayNote"></p>
+      <p id="wxNote" hidden></p>
+      <div id="dayChart"></div>
+    </div>
+
+    <div class="card">
+      <h2>Wet and windy days</h2>
+      <p>Days with at least 0.1 in of rain, or a steady wind of 20 mph at some time. Faults with the sun out are counted apart. Select a day to see it above.</p>
+      <div class="scroll" id="dayList"></div>
+    </div>
+
+    <div class="pair">
+      <div class="card"><h2>By amount of rain</h2><p>Rain in the hour before, with the sun not out.</p><div id="byRain"></div></div>
+      <div class="card"><h2>After the rain stops</h2><p>If water were getting in and drying out slowly, faults would stay high for hours afterwards.</p><div id="afterRain"></div></div>
+      <div class="card"><h2>By strength of the wind</h2><p>Steady wind, with the sun not out.</p><div id="byWind"></div></div>
+      <div class="card"><h2>By strength of the gusts</h2><p>The strongest gust of each 15 minutes, with the sun not out.</p><div id="byGust"></div></div>
+    </div>
+
+    <details class="card" id="tables"><summary>All figures as a table</summary><div class="scroll" id="table"></div></details>
+
+    <div class="card">
+      <h2>What this can and cannot show</h2>
+      <ul class="limits">
+        <li>It shows when faults happen, not why. Faults in wet and windy weather fit a loose or damaged outdoor cable or connector, but do not prove it.</li>
+        <li>Rain and wind are weather-model estimates for the area, not measured at the cable. Snow counts as the water it melts to.</li>
+        <li>“Rain” means some fell in the hour before. “Windy” means a steady wind of 15 mph or more.</li>
+        <li>Time with the sun out is left out of the comparisons, because drops follow the sun as well (see <a href="sun.html">Sun and Drops</a>).</li>
+        <li>Rain and strong wind come together, on few days. A few more such days could change these figures a good deal.</li>
+        <li>The amounts of rain, wind and gusts are not compared at the same hours of the day, so those charts can also reflect the time of day.</li>
+        <li>Packet loss is measured every 5 minutes and includes checks made during an outage, which count as 100%.</li>
+        <li id="knownNote"></li>
+      </ul>
+    </div>
+  </div>
+</div>
+<div id="tip" hidden></div>
+<script src="weather_page.js"></script>
+<script>
+const WET = { ...RAIN, steps: [[0.0001, 'under 0.02 in', 0.25], [0.02, '0.02 to 0.1', 0.5], [0.1, '0.1 to 0.2', 0.75], [0.2, '0.2 or more', 1]] };
+const BLOW = { ...WIND, steps: [[0, 'to 5 mph', 0.08], [5, 'to 10', 0.22], [10, 'to 15', 0.42], [15, 'to 20', 0.7], [20, '20 or more', 1]], flag: o => o.kind === 'sun', flagName: 'sun out' };
+const GUSTS = { name: 'Gusts', one: v => `Gusts to ${Math.round(v)} mph` };
+const KINDS = [['both', 'Rain and wind', 'var(--fault)'], ['rain', 'Rain only', 'var(--rain)'], ['wind', 'Wind only', 'var(--wind)'], ['neither', 'Dry and calm', 'var(--other)'], ['sun', 'Sun out', 'var(--sun)']];
+const date = t => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const range = r => r.low == null ? '' : ` (likely range ${r.low} to ${r.high})`;
+
+function drawMaps() {
+  $('maps').innerHTML = heatmap(WET, 'rain', 'var(--rain)') + heatmap(BLOW, 'wind', 'var(--wind)') + heatmap(M[measure], measure, 'var(--fault)');
+}
+const readings = slots => {
+  const v = (kind, key) => { const x = hourValue(slots, key, kind.sum); return x == null ? `${kind.name}: ${NONE}` : kind.one(x); };
+  return [v(RAIN, 'rain'), v(WIND, 'wind'), v(GUSTS, 'gust'), v(M.drops, 'drops'), v(M.outages, 'outages'), v(M.loss, 'loss'),
+    ...(slots.some(o => o.kind === 'sun') ? ['Sun out: not in the comparisons'] : []), ...(slots.some(o => o.run) ? ['In a long run of outages: not in the comparisons'] : [])];
+};
+
+const PAGE = {
+  route: 'rain', charts: ['byRain', 'afterRain', 'byWind', 'byGust'], dots: o => o.kind === 'sun',
+  firstDay: () => (data.days[0] || { date: days[days.length - 1].key }).date,
+  lanes: [['Rain (inches in 15 minutes)', 'rain', 70, 'var(--rain)', 'bar', 0.1], ['Wind (mph)', 'wind', 58, 'var(--wind)', 'area', 10], ['Strongest gust (mph)', 'gust', 58, 'var(--wind)', 'area', 10],
+          ['Sunlight (W/m²)', 'solar', 40, 'var(--sun)', 'area'],
+          ['Short drops', 'drops', 70, 'var(--fault)', 'bar'], ['Outages', 'outages', 44, 'var(--fault)', 'bar'], ['Packet loss (%)', 'loss', 58, 'var(--fault)', 'bar']],
+  dayNote: d => `${d.slots.some(o => o.kind === 'sun') ? ' Dots at the top: sun out.' : ''}${d.slots.some(o => o.run) ? ' Part of this day is in a long run of outages, which the comparisons leave out.' : ''}`,
+  dayExtra: () => {},
+  dayMark: d => { const w = Math.max(...d.slots.map(o => o.wind ?? 0)); return wetMark(d) + (w >= 20 ? ` · wind ${Math.round(w)} mph` : ''); }
+};
+
+function draw() {
+  const m = M[measure], c = data.conditions, same = data.same_hours.both[measure], n = c.both.days, lower = m.name.toLowerCase();
+  const tail = `${m.often} in rain with wind as in dry, calm weather, at the same hours of the day`, rests = `It rests on ${n} day${n === 1 ? '' : 's'} with both.`;
+  $('headline').textContent = same.times == null ? `Not enough wet and windy hours to compare ${lower} yet.`
+    : same.times === 1 ? `${m.name} ${m.more} about ${tail}.` : `${m.name} ${m.more} ${same.times} times ${tail}.`;
+  $('sub').textContent = same.times == null ? '' : same.low == null ? `Too few days to say how firm this is. ${rests}`
+    : `Likely range: ${same.low} to ${same.high} times. ` + (same.low > 1 ? `The whole range is above 1, so chance is a less likely explanation. ${rests}` : `That includes 1 (no difference), so this could still be chance. ${rests}`);
+  const part = (k, name) => { const r = data.same_hours[k][measure]; return r.times == null ? `${name}: too little to compare` : `${name}: ${r.times} times${range(r)}`; };
+  $('alone').textContent = `${part('rain', 'Rain without wind')}. ${part('wind', 'Wind without rain')}. Sunny hours are left out throughout.`;
+  const w = data.with_long_runs && data.with_long_runs[measure], N = data.long_runs.length;
+  $('runs').hidden = !w;
+  $('runs').textContent = w ? `Left out: ${N === 1 ? 'a long unbroken run' : `${N} long unbroken runs`} of outages (${data.long_runs.map(r => `${date(r.start)} to ${date(r.end)}`).join('; ')}), each one lasting fault that would count dozens of times. ` +
+    (w.times == null ? '' : `With ${N === 1 ? 'it' : 'them'} in: ${w.times} times${range(w)}.`) : '';
+  const cut = data.earlier_included ? new Date(data.earlier_until * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' }) : '';
+  $('earlier').hidden = !cut;
+  $('earlier').textContent = `Includes earlier readings${data.behind_router ? ' taken through your own router, before the monitor was moved onto the modem' : ' from an earlier connection at this address'}. A dashed line on the maps marks the change on ${cut}. The case file keeps the two apart.`;
+  $('tiles').innerHTML = Object.entries(M).map(([key, k]) => {
+    const top = Math.max(...KINDS.map(([z]) => c[z][key] ?? 0)) || 1, r = data.same_hours.both[key];
+    const row = ([z, name, colour]) => `<span class="row"><span>${name}</span><i style="width:${100 * (c[z][key] ?? 0) / top}%;background:${colour}"></i><span>${show(c[z][key], k)}${c[z].little_data && c[z][key] != null ? '*' : ''}</span></span>`;
+    return `<button class="tile" data-m="${key}" aria-pressed="${key === measure}"><b>${k.name}</b><small>${k.rate}${r.times == null ? '' : `; rain and wind ${r.times}× at the same hours`}</small>${KINDS.map(row).join('')}${KINDS.some(([z]) => c[z].little_data && c[z][key] != null) ? '<small>* under 5 hours: too few to rely on</small>' : ''}</button>`;
+  }).join('');
+  drawMaps(); drawDay();
+  const mph = v => v == null ? '–' : `${Math.round(v * 0.6214)} mph`;
+  $('dayList').innerHTML = data.days.length ? `<table><thead><tr><th>Day</th><th>Rain</th><th>Top wind</th><th>Top gust</th><th>Outages</th><th>Short drops</th><th>With the sun out</th></tr></thead><tbody>${data.days.map(d => {
+    const z = days.find(x => x.key === d.date);
+    return `<tr><td><button data-day="${d.date}">${esc(z ? z.label : d.date)}</button>${d.in_long_run ? ' (long run)' : ''}</td><td>${inches(d.rain_mm / 25.4)}</td><td>${mph(d.wind_kmh)}</td><td>${mph(d.gust_kmh)}</td><td>${d.outages}</td><td>${d.drops}</td><td>${d.sun_out_hours ? `${d.outages_in_sun} outages, ${d.drops_in_sun} drops in ${d.sun_out_hours} h` : 'no sun'}</td></tr>`;
+  }).join('')}</tbody></table>` : '<p>None in this period.</p>';
+  const bars = (id, list, short) => columns(id, [{ title: '', bars: list.map((f, i) => ({ label: f.label, short: short[i], colour: 'var(--fault)', f })) }], 150);
+  bars('byRain', data.by_rain, [['None'], ['Trace'], ['Light'], ['Heavier']]);
+  bars('afterRain', data.after_rain, [['Raining'], ['1 to 3', 'hours'], ['3 to 6', 'hours'], ['6 to 12', 'hours'], ['Over 12', 'hours']]);
+  bars('byWind', data.by_wind, [['Under', '5 mph'], ['5 to 10'], ['10 to 15'], ['15 to 20'], ['20 or', 'more']]);
+  bars('byGust', data.by_gust, [['Under', '15 mph'], ['15 to 25'], ['25 to 35'], ['35 or', 'more']]);
+  const line = (name, f) => `<tr><td>${esc(name)}</td><td>${f.hours}</td><td>${f.days}</td>${Object.entries(M).map(([k, q]) => `<td>${show(f[k], q)}</td>`).join('')}</tr>`;
+  $('table').innerHTML = `<table><thead><tr><th>Condition</th><th>Hours</th><th>Days</th><th>Short drops per hour</th><th>Outages per hour</th><th>Packet loss</th></tr></thead><tbody>
+    ${KINDS.map(([k, name]) => line(name, c[k])).join('')}${[['Rain', 'by_rain'], ['After rain', 'after_rain'], ['Wind', 'by_wind'], ['Gusts', 'by_gust']].map(([name, k]) => data[k].map(f => line(`${name}: ${f.label}`, f)).join('')).join('')}</tbody></table>`;
+  $('knownNote').textContent = data.known.length ? `Left out, because the cause is known: ${data.known.map(k => date(k.start)).join('; ')}. Blank squares are hours left out or not recorded.` : 'Blank squares are hours not recorded.';
+}
+
+$('dayList').onclick = e => { const b = e.target.closest('[data-day]'); if (b && days.some(d => d.key === b.dataset.day)) { chosen = b.dataset.day; drawMaps(); drawDay(); $('dayCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } };
+wire();
+</script>
+</body>
+</html>

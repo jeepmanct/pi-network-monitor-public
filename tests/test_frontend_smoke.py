@@ -72,9 +72,20 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
         by_sun: [band('Under 50 W/m²', 6.2), band('50 to 150 W/m²', 15), band('150 to 300 W/m²', 22), band('300 W/m² or more', 73.7)],
         by_cloud: {day: ['a', 'b', 'c', 'd'].map(function (x) { return band(x, 40); }), night: ['a', 'b', 'c', 'd'].map(function (x) { return band(x, 4); })},
         by_hour: [{hour: 12, sun: f(4, 81, 4.15, 10.5), other: f(0, null, null, null)}],
-        slots: {t: [noon, noon + 900, noon + 36000], solar: [350, 20, 0], cloud: [5, null, 90], state: ['sun', 'other', 'night'], drops: [12, 0, 0], outages: [1, 0, 0], loss: [30, null, 0], doubt: [true, false, false], through: ['solid', null, null]},
+        slots: {t: [noon, noon + 900, noon + 36000], solar: [350, 20, 0], cloud: [5, null, 90], state: ['sun', 'other', 'night'], drops: [12, 0, 0], outages: [1, 0, 0], loss: [30, null, 0], doubt: [true, false, false], through: ['solid', null, null], rain: [0, 5.08, 0], wind: [16.1, 32.2, null]},
         without_doubtful_sun: {hours: 11.8, cloud_over: 80, conditions: {sun: f(8, 53.6, 2.72, 8), other: f(12, 9.4, 0.99, 3.4), night: f(30, 5.8, 0.56, null)},
           same_hours: {drops: {times: 5.1, low: 3.1, high: 8.4}, outages: {times: null, low: null, high: null}, loss: {times: null, low: null, high: null}}}};
+    })(),
+    '/insights/rain': (function () {
+      var f = function (h, d, o, l) { return {hours: h, days: 6, little_data: h < 5, drops: d, outages: o, loss: l}; }, noon = new Date(2026, 11, 10, 12).getTime() / 1000;
+      var r = function (t, a, b) { return {times: t, low: a, high: b}; }, band = function (x) { return Object.assign({label: x}, f(10, 21.9, 1.25, 2.5)); };
+      return {from: noon - 86400, to: noon, earlier_until: noon + 900, earlier_included: true, behind_router: false, known: [],
+        conditions: {both: f(48, 17.2, 1.08, 3.4), rain: f(62, 5.6, 0.55, 1.7), wind: f(4, 5.7, 0.64, null), neither: f(668, 5.7, 0.34, 1), sun: f(266, 44.3, 2.57, 6.6)},
+        same_hours: {both: {drops: r(1.7, 1.1, 4.4), outages: r(1.9, 0.9, 7), loss: r(null, null, null)}, rain: {drops: r(0.9, 0.3, 1.9), outages: r(null, null, null), loss: r(null, null, null)}, wind: {drops: r(null, null, null), outages: r(null, null, null), loss: r(null, null, null)}},
+        with_long_runs: {drops: r(1.6, 1, 3.9), outages: r(1.3, 0.7, 4.2), loss: r(null, null, null)}, long_runs: [{start: noon - 7200, end: noon - 3600}],
+        by_rain: [band('No rain'), band('Trace'), band('Light'), band('Heavier')], by_wind: ['a', 'b', 'c', 'd', 'e'].map(band), by_gust: ['a', 'b', 'c'].map(band).concat([Object.assign({label: 'none'}, f(0, null, null, null))]), after_rain: ['a', 'b', 'c', 'd', 'e'].map(band),
+        days: [{date: '2026-12-10', rain_mm: 25.4, wind_kmh: 40.2, gust_kmh: null, sun_out_hours: 0.25, hours: 0.75, in_long_run: true, drops: 7, drops_in_sun: 2, outages: 3, outages_in_sun: 1}], limits: {wet_mm: 0.1, windy_kmh: 24},
+        slots: {t: [noon, noon + 900, noon + 36000], solar: [350, 20, 0], state: ['sun', 'other', 'night'], kind: ['sun', 'both', null], run: [false, true, false], drops: [2, 7, 0], outages: [1, 3, 0], loss: [30, null, 0], rain: [0, 25.4, null], wind: [16.1, 40.2, null], gust: [null, 64.4, null]}};
     })(),
     '/insights/weather/charts': {days: 90, by_temp: [{from_f: 40, hours: 30, outages: 15, per_hour: 0.5, thin: false}],
                         sun_temp: {temps: ['Under 40°F'], hours: 20, rows: [{sun: 'Strong', cells: [{hours: 20, outages: 30, per_hour: 1.5, thin: false}]}]},
@@ -108,7 +119,7 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
 """
 
 PAGES = ["index.html", "alerts.html", "devices.html", "timeline.html", "call.html", "glance.html", "diagnostics.html",
-         "insights.html", "locations.html", "incidents.html", "outage_summary.html", "status.html", "health.html", "selfimprove.html", "graphs.html", "tiles.html", "patterns.html", "sun.html", "router_log.html", "live_drops.html", "case_file.html", "router_wifi.html", "widget.html",
+         "insights.html", "locations.html", "incidents.html", "outage_summary.html", "status.html", "health.html", "selfimprove.html", "graphs.html", "tiles.html", "patterns.html", "sun.html", "rain.html", "router_log.html", "live_drops.html", "case_file.html", "router_wifi.html", "widget.html",
          "settings.html", "sharing.html", "report.html", "outside_logins.html", "about.html", "reference.html"]
 
 
@@ -266,9 +277,25 @@ def test_sun_page_draws_the_maps_the_day_and_the_comparisons(site):
     assert "11.8 hours count as sun out although cloud cover was over 80% and not just thin high cloud" in dom and "Without them: 5.1 times (likely range 3.1 to 8.4), against 4.6 with them." in dom
     assert "Black dots at the top" in dom and "Sun out, without the 11.8 flagged hours" in dom and len(re.findall(r'<circle class="flag" cx="\d+\.\d"', dom)) == 2      # on the map and on the day
     assert "12 PM to 1 PM: low or middle cloud was put at over 80% yet the sunlight was strong" in dom and "· sun through cloud</option>" in dom
+    assert "0.20 in of rain (12 PM to 1 PM); wind up to 20 mph (around 12 PM)." in dom and "· rain 0.20 in · sun through cloud</option>" in dom
+    assert "Rain (inches in 15 minutes)" in dom and "Wind (mph)" in dom
     assert len(re.findall(r'<circle class="ring" cx="\d', dom)) == 1
     assert "taken through your own router, before the monitor was moved onto the modem" in dom and len(re.findall(r'class="switch" x1="0" x2="\d', dom)) == 3
     assert "Left out, because the cause is known: " in dom and "NaN" not in dom and "undefined" not in dom.split("<div class=\"wrap\">")[1].split("<script>")[0]
+
+
+def test_rain_page_draws_the_maps_the_day_the_list_and_the_comparisons(site):
+    dom, err = load(site, "rain.html")
+    assert not js_errors(err), "\n".join(js_errors(err))
+    assert "Short drops came 1.7 times as often in rain with wind as in dry, calm weather" in dom and "It rests on 6 days with both." in dom
+    assert "Rain without wind: 0.9 times (likely range 0.3 to 1.9). Wind without rain: too little to compare." in dom
+    assert "Left out: a long unbroken run of outages" in dom and "With it in: 1.6 times (likely range 1 to 3.9)." in dom
+    assert dom.count('data-d="2026-12-10" data-h="12"') == 3 and dom.count('data-d="2026-12-10" data-h="22"') == 1        # nothing recorded there but the drops
+    assert "Strongest gust (mph)" in dom and "1.00 in of rain (12 PM to 1 PM); wind up to 25 mph (around 12 PM)." in dom and "· rain 1.00 in · wind 25 mph</option>" in dom
+    assert '<button data-day="2026-12-10">' in dom and "1 outages, 2 drops in 0.25 h" in dom and "(long run)" in dom
+    assert len(re.findall(r'<circle class="flag" cx="\d+\.\d"', dom)) == 2 and "Part of this day is in a long run of outages" in dom
+    assert "* under 5 hours: too few to rely on" in dom and ">21.9<" in dom and "<td>Gusts: none</td><td>0</td><td>6</td><td>–</td><td>–</td><td>–</td>" in dom
+    assert "NaN" not in dom and "undefined" not in dom.split("<div class=\"wrap\">")[1].split("<script")[0]
 
 
 def test_the_old_tiles_address_lands_on_current_values(site):

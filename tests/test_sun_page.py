@@ -139,3 +139,9 @@ def test_layers_are_matched_by_the_hour_and_not_needed(monkeypatch):
         return [{**r, "cloud_pct": 95} for r in hour(9, 0, True) + hour(10, 0, True)] if "FROM weather" in sql else []
     assert sun_page.report("net-a", "network_id = 'net-a'", 7, query, now=at(12))["slots"]["through"] == ["thin"] * 4 + ["unknown"] * 4
     assert sun_page.report("net-a", "network_id = 'net-a'", 7, lambda s: query(s, True), now=at(12))["slots"]["through"] == ["unknown"] * 8
+
+
+def test_rain_and_wind_are_passed_on_for_the_day_chart():
+    rows = [{**wx(at(12), 40, 0, 95), "precip_mm": 0.6, "wind_kmh": 30}, {**wx(at(12) + 60, 40, 0, 95), "precip_mm": 9, "wind_kmh": 9}, wx(at(13), 40, 0, 95)]
+    slots = sun_page.build(rows, [], [], [])["slots"]
+    assert (slots["rain"], slots["wind"]) == ([0.6, None], [30, None])      # the first reading of a quarter hour counts; missing is not zero

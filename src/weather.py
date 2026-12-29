@@ -17,11 +17,13 @@ Sunshine is logged too, to check solar heating: solar_wm2 (sunlight on flat grou
 sun), cloud_pct and is_day. The sun counts as "out" in daylight when the direct beam is at least 120 W/m2 (the WMO definition
 of sunshine). These are weather-model estimates for the area, so shade and passing clouds at the equipment are not seen.
 
-Measurement `weather` (tagged network_id): temp_c, humidity_pct, precip_mm, wind_kmh, solar_wm2, direct_wm2, cloud_pct, is_day.
+Measurement `weather` (tagged network_id): temp_c, humidity_pct, precip_mm, wind_kmh, solar_wm2, direct_wm2, cloud_pct, is_day,
+gust_kmh (the strongest gust of the 15 minutes; not in readings logged before it was collected, see `gusts`).
 Measurement `cloud_layers` (tagged network_id), hourly: low_pct, mid_pct, high_pct, to tell thin high cloud from thick.
 Measurement `sun_times` (tagged network_id), one point per day at local midnight: sunrise_ts, sunset_ts (epoch seconds),
 daylight_h. Logged once a day with the weather; the Graphs page shades the night from it.
 `weather.py backfill [days]` adds the sunshine fields to readings logged before they were collected.
+`weather.py gusts [--dry-run]` adds the gusts to earlier readings, those of this address's earlier connections included.
 `weather.py history [days] [--dry-run] [--no-rematch]` (netmon weather-history) replaces the location's stored weather with
 Open-Meteo's record for the coordinates set by hand (every 15 minutes for the last 90 days, hourly before that, from the
 archive), plus sunrise and sunset for each day. Default: since the first data stored for the location. The readings it
@@ -40,7 +42,7 @@ import requests
 
 import config
 import netsettings
-from network_id import get_network_id
+from network_id import get_network_id, same_location_ids
 
 PLACE_FILE = config.state_file("weather_place.json")
 GEO_REFRESH = 12 * 3600          # re-run the IP lookup this often (the Pi may have moved; a move also changes network_id)
@@ -50,7 +52,7 @@ SUN_OUT_WM2 = 120                # direct beam at or above this is "sunshine" (W
 SUN_FIELDS = {"solar_wm2": "shortwave_radiation", "direct_wm2": "direct_normal_irradiance", "cloud_pct": "cloud_cover",
               "is_day": "is_day"}   # our name -> Open-Meteo's
 WX_FIELDS = {"temp_c": "temperature_2m", "humidity_pct": "relative_humidity_2m", "precip_mm": "precipitation",
-             "wind_kmh": "wind_speed_10m", **SUN_FIELDS}
+             "wind_kmh": "wind_speed_10m", "gust_kmh": "wind_gusts_10m", **SUN_FIELDS}
 ARCHIVE_API = "https://archive-api.open-meteo.com/v1/archive"
 RECENT_DAYS = 90                 # history newer than this comes every 15 minutes (forecast API); older is hourly (archive)
 MAX_HISTORY_DAYS = 3650
@@ -116,13 +118,13 @@ def sun_state(direct_wm2, is_day):
 def fetch(lat, lon):
     """Current conditions at (lat, lon). Coordinates are rounded to 2 decimals (~1 km) before leaving the Pi."""
     r = requests.get(API, params={"latitude": round(lat, 2), "longitude": round(lon, 2), "timezone": "GMT",
-                                  "current": ",".join(["temperature_2m", "relative_humidity_2m", "precipitation", "wind_speed_10m",
+                                  "current": ",".join(["temperature_2m", "relative_humidity_2m", "precipitation", "wind_speed_10m", "wind_gusts_10m",
                                                       *SUN_FIELDS.values()])}, timeout=10)
     r.raise_for_status()
     cur = r.json()["current"]
     reading = {"temp_c": float(cur["temperature_2m"]), "humidity_pct": float(cur["relative_humidity_2m"]),
                "precip_mm": float(cur.get("precipitation") or 0), "wind_kmh": float(cur.get("wind_speed_10m") or 0)}
-    reading.update({k: float(cur[v]) for k, v in SUN_FIELDS.items() if cur.get(v) is not None})
+    reading.update({k: float(cur[v]) for k, v in {"gust_kmh": WX_FIELDS["gust_kmh"], **SUN_FIELDS}.items() if cur.get(v) is not None})
     return reading
 
 
@@ -242,6 +244,38 @@ def backfill(days=30, net_id=None, query=None, history=None, write=None):
         write = write or (lambda body: requests.post(config.INFLUX_WRITE_URL, data=body, timeout=30).raise_for_status())
         write("\n".join(lines))
     return len(lines)
+
+
+def fetch_gust_history(lat, lon, days):
+    """{quarter-hour end: strongest gust in km/h} for the past `days` days."""
+    block = _get(API, lat, lon, past_days=days, forecast_days=1, minutely_15=WX_FIELDS["gust_kmh"])["minutely_15"]
+    return {int(t): float(v) for t, v in zip(block["time"], block[WX_FIELDS["gust_kmh"]]) if v is not None}
+
+
+def backfill_gusts(net_id=None, ids=None, dry_run=False, query=None, history=None, write=None, now=None):
+    """Add wind gusts to the readings of this address (all its connections) that lack them, up to 92 days back. The same timestamp
+    and tags are written, so the field is added to the reading there: nothing else in it changes and no reading is created.
+    Returns {network id: how many were filled}."""
+    net_id = net_id or get_network_id()
+    where = place(net_id) if net_id != "unknown" else None
+    if not where:
+        return {}
+    query, now = query or _query_ns, now or time.time()
+    todo = {n: [r for r in query(f'SELECT temp_c, gust_kmh, "host" FROM weather WHERE time > {int(now) - 92 * 86400}s AND network_id = \'{n}\'')
+                if r.get("gust_kmh") is None and r.get("temp_c") is not None] for n in ids or same_location_ids(net_id)}
+    if not any(todo.values()):
+        return dict.fromkeys(todo, 0)
+    oldest = min(int(r["time"]) // 10**9 for rows in todo.values() for r in rows)
+    gusts = (history or fetch_gust_history)(where[0], where[1], min(92, int((now - oldest) / 86400) + 2))
+    done = {}
+    for n, rows in todo.items():
+        # each value covers the 15 minutes ending at its timestamp
+        found = [(r, gusts.get(-(-int(r["time"]) // (900 * 10**9)) * 900)) for r in rows]
+        lines = [f"weather,host={r['host']},network_id={n} gust_kmh={g} {int(r['time'])}" for r, g in found if g is not None]
+        if lines and not dry_run:
+            _write_lines(lines, write)
+        done[n] = len(lines)
+    return done
 
 
 # ------------------------------------------------------------------ sunrise/sunset and the full history
@@ -494,6 +528,9 @@ if __name__ == "__main__":
     elif len(sys.argv) >= 2 and sys.argv[1] == "backfill":
         n = backfill(int(sys.argv[2]) if len(sys.argv) > 2 else 30)
         print(f"Added sunshine to {n} earlier readings.")
+    elif len(sys.argv) >= 2 and sys.argv[1] == "gusts":
+        for net, n in backfill_gusts(dry_run="--dry-run" in sys.argv).items():
+            print(f"{net}: {'would add' if '--dry-run' in sys.argv else 'added'} gusts to {n} earlier readings.")
     elif len(sys.argv) >= 2 and sys.argv[1] == "history":
         args = sys.argv[2:]
         days = next((a for a in args if not a.startswith("--")), None)

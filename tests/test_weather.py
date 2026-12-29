@@ -197,3 +197,29 @@ def test_backfill_adds_sunshine_to_the_same_point_only_where_missing(register_ne
     sent = []
     assert weather.backfill(7, NET, query=lambda q: rows, history=lambda *a: {t + 900: sun}, write=sent.append) == 1
     assert sent[0].startswith(f"weather,host=pi,network_id={NET} solar_wm2=400.0") and sent[0].endswith(f" {ns}")
+
+
+def test_gusts_are_added_to_old_readings_without_touching_anything_else(monkeypatch):
+    T = 1796914800                                                                        # a quarter hour
+    rows = {"net-a": [{"time": T * 10**9, "temp_c": 5, "gust_kmh": None, "host": "pi"}, {"time": T * 10**9 + 7, "temp_c": 5, "gust_kmh": None, "host": "pi"},
+                      {"time": (T + 900) * 10**9, "temp_c": 5, "gust_kmh": 3.0, "host": "pi"}],
+            "net-old": [{"time": (T - 86400) * 10**9, "temp_c": 5, "gust_kmh": None, "host": "old"}]}
+    monkeypatch.setattr(weather, "place", lambda net: (41.0, -72.0, "set manually"))
+    asked, written = [], []
+
+    def run(**kw):
+        return weather.backfill_gusts("net-a", ids=list(rows), query=lambda sql: next(v for k, v in rows.items() if f"'{k}'" in sql), now=T + 1000,
+                                      history=lambda lat, lon, days: asked.append(days) or {T: 20.0, T + 900: 30.0}, write=written.append, **kw)
+    assert run(dry_run=True) == {"net-a": 2, "net-old": 0} and not written
+    assert run() == {"net-a": 2, "net-old": 0} and asked == [3, 3]                        # the old one is not in the service's answer
+    assert "".join(written).strip().split("\n") == [f"weather,host=pi,network_id=net-a gust_kmh=20.0 {T * 10**9}", f"weather,host=pi,network_id=net-a gust_kmh=30.0 {T * 10**9 + 7}"]
+    monkeypatch.setattr(weather, "place", lambda net: None)
+    assert run() == {}
+
+
+def test_a_reading_has_the_gust_when_the_service_gives_one(monkeypatch):
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"current": {"temperature_2m": 1, "relative_humidity_2m": 60, "precipitation": 0, "wind_speed_10m": 9, "wind_gusts_10m": 31}}
+    monkeypatch.setattr(weather.requests, "get", lambda *a, **kw: R())
+    assert weather.fetch(41, -72)["gust_kmh"] == 31.0

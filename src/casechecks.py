@@ -11,6 +11,7 @@ import evidence
 import hop_loss
 import known_causes
 import insights
+import rain_case
 import sun_case
 import weather as wx
 import web_check
@@ -219,7 +220,13 @@ def gather(d, query=None):
         logging.warning("case file: sunlight table unavailable: %s", e)
         sun = None
 
-    return {"weather": weather(readings, d["outages"], d.get("drop_list") or []), "sunlight": sun, "timing": timing(d), "per_server": per_server(probes), "web": web_results(probes), "other_checks": others, "equipment": equipment,
+    try:
+        rain = rain_case.gather(nid, d["since_ts"], d["end_ts"], query)
+    except Exception as e:
+        logging.warning("case file: rain and wind tables unavailable: %s", e)
+        rain = None
+
+    return {"weather": weather(readings, d["outages"], d.get("drop_list") or []), "sunlight": sun, "rain_and_wind": rain, "timing": timing(d), "per_server": per_server(probes), "web": web_results(probes), "other_checks": others, "equipment": equipment,
             "link_changes": links}
 
 
@@ -272,6 +279,8 @@ def sections(kit, c):
     sun = c.get("sunlight")
     if sun:
         sun_case.sections(sun, section, kit)
+    if c.get("rain_and_wind"):
+        rain_case.sections(c["rain_and_wind"], section, kit)
     section("Loss to each server during drops", "Independent servers run by different organisations. Similar loss to all of them points away from any one site.",
             ["SERVER", "BURSTS", "BURSTS WITH LOSS", "AVERAGE LOSS"],
             [[r["server"], r["bursts"], r["bursts_with_loss"], f"{r['average_loss_percent']}%"] for r in c["per_server"]], [2.6, 1.2, 1.6, 1.4])
