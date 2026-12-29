@@ -2,15 +2,13 @@
 import html
 import json
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import CHROME, run_chromium
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = (ROOT / "web" / "netmon-widget.js").read_text()
-CHROME = shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")
 
 STUB = r"""
 var said = [], scene = SCENE;
@@ -43,11 +41,7 @@ var config = {runsInWidget: false}, Script = {setWidget: function () {}, complet
 def run(tmp_path, scene):
     page = tmp_path / "widget_test.html"
     page.write_text("<body><script>" + STUB.replace("SCENE", json.dumps(scene)) + "(async function () {\n" + SCRIPT + "\n})();</script></body>")
-    try:
-        r = subprocess.run([CHROME, "--headless=old", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--virtual-time-budget=4000",
-                            "--dump-dom", f"file://{page}"], capture_output=True, text=True, timeout=90)
-    except subprocess.TimeoutExpired:
-        pytest.skip("Chromium did not answer in time")
+    r = run_chromium("--virtual-time-budget=4000", "--dump-dom", f"file://{page}")
     found = re.search(r'data-said="([^"]*)"', r.stdout)
     assert found, "the script did not finish"
     return " | ".join(json.loads(html.unescape(found.group(1))))

@@ -5,13 +5,12 @@ touches web/config.js, and the browser talks to no real server.
 """
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import CHROME, run_chromium
 
 ROOT = Path(__file__).resolve().parent.parent
-CHROME = shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")
 pytestmark = pytest.mark.skipif(not CHROME, reason="Chromium is not installed")
 
 STUB = r"""
@@ -127,12 +126,8 @@ def site(tmp_path_factory):
 
 
 def load(site, page, width=1300, flags=()):
-    cmd = [CHROME, "--headless=old", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--enable-logging=stderr", "--v=0",
-           "--virtual-time-budget=4000", f"--window-size={width},900", *flags, "--dump-dom", f"file://{site}/{page}"]
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
-    except subprocess.TimeoutExpired:
-        pytest.skip("Chromium did not answer in time")
+    r = run_chromium("--enable-logging=stderr", "--v=0", "--virtual-time-budget=4000", f"--window-size={width},900", *flags,
+                     "--dump-dom", f"file://{site}/{page}")
     return r.stdout, r.stderr
 
 

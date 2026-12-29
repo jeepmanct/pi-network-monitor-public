@@ -8,6 +8,7 @@ of this file.
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -33,6 +34,21 @@ import web_check  # noqa: E402
 import requests  # noqa: E402
 
 NET = "net-test0001"
+CHROME = shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")
+
+
+def run_chromium(*args):
+    """Run headless Chromium once with a throwaway profile and return the finished process.
+
+    Without a profile folder of its own, each launch leaves a new one behind in ~/.cache/chromium-headless and
+    ~/.config/chromium-headless; that filled 11 GB of the Pi's card in three weeks.
+    """
+    with tempfile.TemporaryDirectory(prefix="chromium-", dir=_TMP, ignore_cleanup_errors=True) as profile:
+        try:
+            return subprocess.run([CHROME, "--headless=old", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
+                                   f"--user-data-dir={profile}", *args], capture_output=True, text=True, timeout=90)
+        except subprocess.TimeoutExpired:
+            pytest.skip("Chromium did not answer in time")
 
 
 def pytest_sessionfinish(session, exitstatus):
