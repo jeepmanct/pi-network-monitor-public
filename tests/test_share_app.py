@@ -149,7 +149,7 @@ def test_pages_hide_controls_and_the_menu_lists_only_served_pages():
 
 
 class FakeRun:
-    def __init__(self, out="4 packets transmitted, 4 received", code=0):
+    def __init__(self, out="20 packets transmitted, 20 received", code=0):
         self.stdout, self.returncode = out, code
 
 
@@ -159,8 +159,8 @@ def test_the_ping_test_is_the_one_thing_a_full_view_may_run(client, monkeypatch)
     off, l = full_link(on=False), full_link()
     assert client.post(f"/s/{off['token']}/app/api/run/ping").status_code == 404
     r = client.post(f"/s/{l['token']}/app/api/run/ping?target=evil.example", data=b"x")
-    assert r.status_code == 200 and r.json["status"] == "success" and "4 received" in r.json["output"]
-    assert ran == [["ping", "-c", "4", "-w", "10", share_server.config.PING_TARGET]]       # fixed: nothing from the request
+    assert r.status_code == 200 and r.json["status"] == "success" and "20 received" in r.json["output"]
+    assert ran == [["ping", "-c", "20", "-i", "0.2", "-W", "1", share_server.config.PING_TARGET]]       # fixed: nothing from the request
     assert client.get(f"/s/{l['token']}/app/api/run/ping").status_code == 404
     for route in ("run/speedtest", "run/traceroute"):
         assert client.post(f"/s/{l['token']}/app/api/{route}").status_code == 404

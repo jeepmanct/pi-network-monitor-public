@@ -109,7 +109,7 @@ def run_speedtest():
 @app.route("/run/ping", methods=["POST"])
 @require_auth
 def run_ping():
-    output = run_command(["ping", "-c", "4", config.PING_TARGET])
+    output = run_command(["ping", "-c", "20", "-i", "0.2", "-W", "1", config.PING_TARGET])
     return jsonify({"action": "ping", "output": output, "status": "success"})
 
 @app.route("/run/traceroute", methods=["POST"])

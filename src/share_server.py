@@ -360,7 +360,7 @@ _ping_running = threading.Lock()     # one ping at a time, whoever asks
 
 @app.post("/s/<token>/app/api/run/ping")
 def app_ping(token):
-    """The one test a full view may run: 4 pings to the monitor's own target, a fixed command with nothing from the browser in it."""
+    """The one test a full view may run: 20 pings to the monitor's own target, a fixed command with nothing from the browser in it."""
     link, who = _gate_app(token)
     now = time.time()
     with _lock:
@@ -376,7 +376,7 @@ def app_ping(token):
     if not _ping_running.acquire(blocking=False):
         return jsonify({"action": "ping", "status": "error", "output": "A ping test is already running. Try again in a few seconds."})
     try:
-        r = subprocess.run(["ping", "-c", "4", "-w", "10", config.PING_TARGET], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        r = subprocess.run(["ping", "-c", "20", "-i", "0.2", "-W", "1", config.PING_TARGET], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, timeout=20)
         out, ok = r.stdout.strip(), r.returncode == 0
     except (OSError, subprocess.TimeoutExpired) as e:
