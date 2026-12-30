@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi Network Monitor: noise recorder (tinySA)
+
+[Service]
+WorkingDirectory=@APP_DIR@
+ExecStart=@PYTHON@ @APP_DIR@/src/noisemon.py
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

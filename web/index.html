@@ -183,6 +183,16 @@
     body.hide-graphs #graphsToolbar, body.hide-graphs #graphsWrap { display: none !important; }
     html.nv-mobile .heat { grid-template-columns: 1.8rem repeat(24, 1fr); gap: 1px; }
     .conn-axis { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-muted); margin-top: 0.25rem; }
+    .conn-rows { margin-top: 0.4rem; font-size: 0.78rem; color: var(--text-secondary); }
+    .conn-rows summary { cursor: pointer; }
+    .conn-row { margin-top: 0.4rem; }
+    .conn-row .name { display: flex; justify-content: space-between; gap: 0.6rem; }
+    .conn-row .track { position: relative; height: 12px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--text-muted) 18%, var(--surface-1)); }
+    .conn-row .track > * { position: absolute; top: 0; bottom: 0; min-width: 3px; }
+    .conn-row .track .o { background: var(--critical); opacity: 0.3; }
+    .conn-row .track .r { background: var(--serious); cursor: pointer; }
+    .conn-row .track .r:hover, .conn-row .track .r:focus { outline: 2px solid var(--text-primary); outline-offset: -2px; z-index: 1; }
+    .conn-rows .note { margin-top: 0.4rem; color: var(--text-muted); font-size: 0.72rem; }
     .conn-tip { font-size: 0.85rem; min-height: 1.3em; margin-top: 0.3rem; color: var(--text-secondary); }
     .conn-tip b { color: var(--text-primary); }
     .conn-tip a { color: var(--text-primary); }
@@ -343,8 +353,12 @@ if (window.location.protocol === 'https:') {
         <div class="conn-bar" id="connBar" role="img" aria-label="Online time in green, outages in red"></div>
         <div class="conn-axis"><span id="axL"></span><span id="axM"></span><span id="axR">now</span></div>
         <div class="conn-legend"><span><i class="lg-up"></i>Online</span><span><i class="lg-deg"></i>Degraded (loss, latency, jitter, call quality, DNS or websites)</span><span><i class="lg-burst"></i>Degraded only by repeated short drops (striped)</span><span><i class="lg-out"></i>Outage</span><span><i class="lg-gap"></i>No data</span><span><i class="lg-blip"></i>Short drop (faint = one destination only)</span></div>
-        <div class="conn-legend" id="connWhy"></div>
         <div class="conn-tip" id="connTip"></div>
+        <details class="conn-rows" id="connRowsBox" open style="display:none">
+          <summary>Degraded time by reason</summary>
+          <div id="connRows"></div>
+          <div class="note">Lined up with the bar above. Faint red marks an outage. A stretch can have several reasons, so these can add up to more than the degraded total.</div>
+        </details>
       </section>
 
       <section class="outage-banner" id="outageBanner" role="alert">
@@ -530,7 +544,7 @@ if (window.location.protocol === 'https:') {
     // ---- connectivity bar. Layers: green online, amber degraded (reasons come from the server), grey no data, red outage (from the outage log,
     // the live one pulses), thin ticks for short drops. Drag across the bar to zoom the bar and the graphs; "Reset zoom" undoes it.
     const RANGE_MS = { 'now-1h': 3600e3, 'now-3h': 3 * 3600e3, 'now-6h': 6 * 3600e3, 'now-24h': 864e5, 'now-3d': 3 * 864e5, 'now-7d': 7 * 864e5, 'now-30d': 30 * 864e5 };
-    let lastStatus = null, connSegs = [], customRange = null, dragging = false, connSeq = 0, ctxEvents = [];
+    let lastStatus = null, connSegs = [], connRowSegs = [], customRange = null, dragging = false, connSeq = 0, ctxEvents = [];
     const NOT_A_CAUSE = ['outage', 'alert', 'resolved', 'snooze', 'blip', 'followup', 'ports', 'arp', 'backup', 'recovery'];
     const parseUtc = t => new Date(t.replace(' UTC', 'Z').replace(' ', 'T')).getTime();
     function fmtWhen(ms, withDate) {
@@ -561,6 +575,40 @@ if (window.location.protocol === 'https:') {
       else tip.innerHTML = `<b>${esc(fmtWhen(g.s, dated))}</b> · short drop of ${g.est ? 'about ' : ''}${esc(g.secs)} s` +
         (g.conf ? ' · confirmed by a second destination' : g.conf === false ? ' · only one destination saw it (probably ping rate-limiting, not counted in reports)' : '') +
         (g.felt ? ' · a real connection failed too' : g.felt === false ? ' · real connections kept working' : '');
+    }
+    // One row per reason, longest first, on the same time scale as the bar. A run joins neighbouring buckets with that reason.
+    function reasonRows(have, step, t0, t1) {
+      const rows = new Map();
+      for (const k of [...have.keys()].sort((a, b) => a - b)) {
+        const b = have.get(k), s = Math.max(k, t0), e = Math.min(k + step, t1);
+        if (e <= s) continue;
+        for (const why of (b.why || [])) {
+          if (!rows.has(why)) rows.set(why, { why, ms: 0, runs: [] });
+          const row = rows.get(why), last = row.runs[row.runs.length - 1];
+          row.ms += e - s;
+          if (last && last.e >= s) { last.e = e; last.loss = Math.max(last.loss, b.loss || 0); last.lat = Math.max(last.lat, b.lat || 0); }
+          else row.runs.push({ why, s, e, loss: b.loss || 0, lat: b.lat || 0 });
+        }
+      }
+      return [...rows.values()].sort((a, b) => b.ms - a.ms);
+    }
+    function drawReasonRows(rows, out, pct, dated) {
+      const place = g => `left:${pct(g.s).toFixed(3)}%;width:${Math.max(0, pct(g.e) - pct(g.s)).toFixed(3)}%`;
+      const down = out.map(g => `<div class="o" style="${place(g)}"></div>`).join('');
+      connRowSegs = rows.flatMap(r => r.runs);
+      let i = 0;
+      document.getElementById('connRowsBox').style.display = rows.length ? '' : 'none';
+      document.getElementById('connRows').innerHTML = rows.map(r =>
+        `<div class="conn-row"><div class="name"><span>${esc(r.why[0].toUpperCase() + r.why.slice(1))}</span><span>${esc(dur(r.ms / 1000))}</span></div><div class="track">${down}${r.runs.map(g =>
+          `<div class="r" tabindex="0" data-i="${i++}" style="${place(g)}" aria-label="${esc(r.why)} ${esc(fmtWhen(g.s, dated))}"></div>`).join('')}</div></div>`).join('');
+    }
+    function showReason(i) {
+      const g = connRowSegs[i];
+      if (!g) return;
+      document.querySelectorAll('#connBar .seg.sel').forEach(el => el.classList.remove('sel'));
+      const { t0, t1 } = rangeNow(), dated = (t1 - t0) > 864e5;
+      const more = g.why === 'packet loss' ? ` (up to ${g.loss.toFixed(1)}%)` : /latency/.test(g.why) ? ` (up to ${Math.round(g.lat)} ms)` : '';
+      document.getElementById('connTip').innerHTML = `<b>${esc(fmtWhen(g.s, dated))} – ${esc(fmtWhen(g.e, dated))}</b> · ${esc(dur((g.e - g.s) / 1000))} · ${esc(g.why)}${more}`;
     }
     async function refreshConn(st) {
       if (dragging) return;
@@ -601,14 +649,7 @@ if (window.location.protocol === 'https:') {
       const degMs = runs.filter(r => r.kind === 'deg').reduce((a, g) => a + (g.e - g.s), 0), gapMs = runs.filter(r => r.kind === 'gap').reduce((a, g) => a + (g.e - g.s), 0);
       const parts = [out.length ? `${out.length} outage${out.length > 1 ? 's' : ''} · ${dur(down / 1000)} down · ${(100 * (1 - down / ms)).toFixed(2)}% uptime` : 'No outages · 100% uptime'];
       if (degMs) parts.push(`${dur(degMs / 1000)} degraded`);
-      const whyMs = {};
-      for (const k of have.keys()) {
-        const b = have.get(k), part = Math.max(0, Math.min(k + step, t1) - Math.max(k, t0));
-        for (const r of (b.why || [])) whyMs[r] = (whyMs[r] || 0) + part;
-      }
-      document.getElementById('connWhy').textContent = Object.keys(whyMs).length
-        ? 'Degraded because of: ' + Object.entries(whyMs).sort((a, b) => b[1] - a[1]).map(([r, v]) => `${r} ${dur(v / 1000)}`).join(' · ') + ' (a stretch can have several reasons, so these can add up to more than the degraded total)'
-        : '';
+      drawReasonRows(reasonRows(have, step, t0, t1), out, pct, ms > 864e5);
       if (gapMs) parts.push(`${dur(gapMs / 1000)} no data`);
       if (!customRange && ms >= 3 * 3600e3) parts.push(`previous period ${(100 * (1 - priorDown / ms)).toFixed(2)}%`);
       document.getElementById('connSummary').textContent = customRange ? `Zoomed · ${parts.join(' · ')}` : parts.join(' · ');
@@ -624,6 +665,8 @@ if (window.location.protocol === 'https:') {
       const bar = document.getElementById('connBar');
       const pick = e => { const el = e.target.closest('.seg'); if (el) showSeg(+el.dataset.i); };
       bar.addEventListener('mouseover', pick); bar.addEventListener('focusin', pick); bar.addEventListener('click', pick);
+      const rows = document.getElementById('connRows'), pickRow = e => { const el = e.target.closest('.r'); if (el) showReason(+el.dataset.i); };
+      rows.addEventListener('mouseover', pickRow); rows.addEventListener('focusin', pickRow); rows.addEventListener('click', pickRow);
       let x0 = null, sel = null;
       const frac = e => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
       bar.addEventListener('pointerdown', e => { if (e.button) return; x0 = frac(e); });

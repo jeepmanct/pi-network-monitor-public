@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Line Noise</title>
+<link rel="stylesheet" href="weather_page.css">
+<style>
+  .toolbar select { max-width: 100%; } #bandTiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); } #marks td { white-space: nowrap; } #marks td:first-child { white-space: normal; min-width: 7rem; }
+  .state { display: flex; align-items: center; gap: 0.3rem 0.5rem; font-size: 0.9rem; margin: 0 0 0.6rem; }
+  .dot { flex: none; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--text-muted); } .dot.on { background: #0ca30c; } .dot.bad { background: var(--critical); }
+  form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; font-size: 0.85rem; }
+  input[type=text] { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.6rem; border-radius: 8px; border: 1px solid var(--border); background: var(--page); color: var(--text-primary); flex: 1 1 14rem; min-width: 0; }
+  .said { font-size: 0.8rem; color: var(--text-secondary); min-height: 1.2em; margin-top: 0.3rem; }
+  .tile .big { font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .heat { image-rendering: pixelated; } .marked { stroke: var(--text-primary); stroke-dasharray: 4 3; pointer-events: none; }
+  .ramp { display: inline-block; width: 9rem; height: 0.7rem; border-radius: 2px; vertical-align: -1px; margin: 0 0.4rem; }
+  #warn { border-left: 3px solid var(--critical); padding-left: 0.6rem; font-size: 0.88rem; }
+</style>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="icons.js"></script>
+<script>
+window.NETMON = Object.assign({apiPort: 5050, httpsApiPort: 8443}, window.NETMON || {});
+if (window.location.protocol === 'https:') { window.NETMON.apiPort = window.NETMON.httpsApiPort; }
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d1b2a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NetMon">
+<script src="pwa.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <h1>Line Noise</h1>
+  <div class="subtitle">Radio noise heard by the tinySA plugged into the Pi, beside drops, sun and wind.</div>
+  <div class="toolbar">
+    <select id="span" aria-label="Time range"><option value="0.125">3 hours</option><option value="0.5">12 hours</option><option value="1" selected>24 hours</option><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option></select>
+    <select id="range" aria-label="Frequencies"><option value="low">5 to 85 MHz (modem sending)</option><option value="wide">85 to 800 MHz (every 10 minutes)</option></select>
+    <select id="level" aria-label="Level"><option value="typ">Usual level</option><option value="max">Highest level</option></select>
+    <select id="where" aria-label="Where the loop was"></select>
+    <button id="again">Refresh</button>
+  </div>
+  <div id="msg" role="status">Loading…</div>
+  <div id="body" hidden>
+    <div class="state"><span class="dot" id="dot"></span><span id="state"></span></div>
+    <p id="warn" hidden></p>
+    <div class="pair">
+      <div class="card"><h2>Mark a moment</h2>
+        <p>Press it when you switch something off or on, then leave everything alone for 10 minutes. The table below compares before and after.</p>
+        <form id="markForm"><input type="text" id="markText" maxlength="120" aria-label="What you did" placeholder="Wind generator off" required><button>Mark now</button></form>
+        <div class="said" id="markSaid" role="status"></div></div>
+      <div class="card"><h2>Where the loop is</h2>
+        <p>Save this each time you move the loop or antenna, even slightly. Readings from different places are kept apart.</p>
+        <form id="setupForm"><input type="text" id="place" maxlength="120" aria-label="Where the loop is" placeholder="Taped to the coax at the modem" required>
+          <label>Attenuation <select id="att"></select></label><label><input type="checkbox" id="lna"> Amplifier (LNA)</label><button>Save place</button></form>
+        <div class="said" id="setupSaid" role="status"></div></div>
+    </div>
+    <div id="none" class="card" hidden></div>
+    <div id="charts" hidden>
+      <div class="tiles" id="bandTiles" role="group" aria-label="Band drawn under the heat map" style="margin-top:0.9rem"></div>
+      <div class="card"><h2 id="heatName"></h2>
+        <p>Darker (lighter in dark mode) is stronger. A line across is a steady signal at one frequency; a stripe from top to bottom is a burst of noise at all of them. Dashed lines are your marks.</p>
+        <div id="heat"></div><div class="key" id="heatKey"></div></div>
+      <div class="card"><h2>Spectrum</h2><p id="specNote"></p><div id="spec"></div>
+        <div class="key"><span><i style="background:var(--fault)"></i>usual</span><span><i style="background:var(--sun)"></i>highest</span></div></div>
+      <div class="card"><h2>Before and after each mark</h2>
+        <p>Level in dBm in the 10 minutes before and after, 5 to 85 MHz: usual or highest, as chosen at the top. A drop of 3 dB is half the power, 10 dB a tenth. Changes of 1 or 2 dB are normal drift.</p>
+        <div class="scroll" id="marks"></div></div>
+      <div class="card"><h2>Do drops come when it is noisy?</h2><p id="vsNote"></p><div class="scroll" id="vs"></div></div>
+      <div class="card"><details><summary>Figures as a table</summary><div class="scroll" id="table"></div></details></div>
+    </div>
+    <div class="card"><h2>How far to trust this</h2><ul class="limits">
+      <li>These are levels at the loop, in the air beside the cable. They show noise rising and falling in one spot, not how much is inside the cable.</li>
+      <li>The modem's own signal can show up here. It comes in bursts, always at the same few frequencies.</li>
+      <li>The Pi, its power supply and the USB cable make noise too. Keep the loop a few feet from them.</li>
+      <li>Noise and drops at the same time are a clue. A source is found when switching it off makes both stop.</li>
+    </ul></div>
+  </div>
+</div>
+<div id="tip" hidden></div>
+<script src="weather_page.js"></script>
+<script>
+let d = null, band = 0, asked = 0, firstFill = true;
+const clock = t => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const RAMP = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1757ac', '#0e3d7e'].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+const isDark = () => getComputedStyle(document.documentElement).colorScheme === 'dark';
+const colour = f => { const r = isDark() ? [...RAMP].reverse() : RAMP, x = Math.max(0, Math.min(1, f)) * (r.length - 1), i = Math.min(r.length - 2, Math.floor(x)); return r[i].map((v, k) => Math.round(v + (r[i + 1][k] - v) * (x - i))); };
+const bandName = b => `${b[0]} to ${b[1]} MHz`;
+const dbm = v => `${v.toFixed(1)} dBm`;
+const middle = v => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+
+async function change(path, method, body, retry) {
+  let creds = sessionStorage.getItem('monitor_api_creds');
+  if (!creds || retry) {
+    const user = prompt('Monitor API username:', 'admin'), pass = user && prompt('Monitor API password:');
+    if (!pass) throw new Error('Sign-in cancelled');
+    creds = btoa(`${user}:${pass}`); sessionStorage.setItem('monitor_api_creds', creds);
+  }
+  const r = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Basic ${creds}` }, body: body && JSON.stringify(body) });
+  if (r.status === 401 && !retry) { sessionStorage.removeItem('monitor_api_creds'); return change(path, method, body, true); }
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(out.output || `error ${r.status}`);
+  return out;
+}
+
+function drawState() {
+  const s = d.status, st = s ? s.state : 'never';
+  $('dot').className = `dot ${st === 'recording' ? 'on' : st === 'trouble' ? 'bad' : ''}`;
+  $('state').textContent = { recording: `Recording. ${s?.sweeps ? `${s.sweeps} sweeps in the last full minute` : 'First minute under way'}. ${s?.version || ''}`,
+    trouble: `The tinySA is plugged in but cannot be read: ${s?.problem || 'unknown'}. Trying again every 10 seconds.`,
+    waiting: 'No tinySA found. Plug it into the Pi with a USB data cable and switch it on; recording starts by itself.',
+    stopped: `The recorder is not running. It last reported ${s ? clock(s.t) : ''}.`, never: 'The recorder has not started yet.' }[st] || st;
+  $('warn').hidden = !d.too_strong;
+  $('warn').textContent = d.too_strong ? `Signal too strong (${dbm(d.strongest)}): the tinySA may be adding false signals of its own. Choose more attenuation${d.setup.lna ? ' or switch the amplifier off' : ''}.` : '';
+  $('where').innerHTML = [...d.setups].reverse().map(s => `<option value="${esc(s.id)}"${s.id === d.setup.id ? ' selected' : ''}>${esc(s.place)}${s.t ? `, from ${clock(s.t)}` : ''}${s.id === d.current ? ' (now)' : ''}</option>`).join('');
+  if (firstFill) {
+    const now = d.setups.find(s => s.id === d.current) || d.setup;
+    $('att').innerHTML = d.attenuations.map(a => `<option value="${a}"${a === now.attenuation ? ' selected' : ''}>${a} dB</option>`).join('');
+    $('lna').checked = now.lna; if (now.t) $('place').value = now.place;
+    firstFill = false;
+  }
+}
+
+function drawTiles() {
+  const c = d.columns, key = `bands_${$('level').value}`;
+  $('bandTiles').innerHTML = d.bands.map((b, i) => {
+    const all = c[key].map(v => v[i]), last = all[all.length - 1], off = last - middle(all);
+    return `<button class="tile" data-b="${i}" aria-pressed="${i === band}"><b>${bandName(b)}</b><div class="big">${dbm(last)}</div><small>${Math.abs(off) < 1 ? 'about its middle level for this range' : `${Math.abs(off).toFixed(1)} dB ${off > 0 ? 'above' : 'below'} its middle level for this range`}</small></button>`;
+  }).join('');
+}
+
+function drawHeat() {
+  const c = d.columns, lv = $('level').value, z = c[lv], W = widthOf('heat'), L = 50, R = 8, H = 240, T = 6;
+  const whole = (t, round) => round(t / c.step) * c.step, t1 = whole(Math.max(c.t[c.t.length - 1] + c.step, d.setup.id === d.current ? d.to : 0), Math.ceil), t0 = whole(Math.min(Math.max(d.from, c.t[0]), t1 - 3600), Math.floor), x = t => L + (W - L - R) * (t - t0) / (t1 - t0);
+  const flat = z.flat().sort((a, b) => a - b), lo = flat[Math.floor(flat.length * 0.05)], hi = Math.max(lo + 6, flat[Math.floor((flat.length - 1) * 0.995)]);
+  const n = Math.round((t1 - t0) / c.step), cv = document.createElement('canvas');
+  cv.width = n; cv.height = d.slices;
+  const g = cv.getContext('2d'), im = g.createImageData(n, d.slices);
+  c.t.forEach((t, i) => { const col = Math.round((t - t0) / c.step); if (col < 0 || col >= n) return; z[i].forEach((v, k) => { const o = 4 * ((d.slices - 1 - k) * n + col), q = colour((v - lo) / (hi - lo)); im.data[o] = q[0]; im.data[o + 1] = q[1]; im.data[o + 2] = q[2]; im.data[o + 3] = 255; }); });
+  g.putImageData(im, 0, 0);
+  const yf = f => T + H - H * (f - d.start) / (d.stop - d.start), b = d.bands[band];
+  let s = `<image class="heat" href="${cv.toDataURL()}" x="${L}" y="${T}" width="${(W - L - R) * n * c.step / (t1 - t0)}" height="${H}" preserveAspectRatio="none"/>`;
+  [...new Set([d.start, ...d.bands.map(q => q[1])])].forEach(f => { s += `<text x="${L - 6}" y="${yf(f) + 4}" text-anchor="end">${f}</text>`; });
+  s += `<rect x="${L - 3}" y="${yf(b[1])}" width="2" height="${yf(b[0]) - yf(b[1])}" style="fill:var(--fault)"/>`;
+  const inside = t => t >= t0 && t <= t1, per = times => { const m = new Map(); times.filter(inside).forEach(t => { const k = Math.floor((t - t0) / c.step); m.set(k, (m.get(k) || 0) + 1); }); return m; };
+  const dropsPer = per(d.drops), outPer = per(d.outages), wx = d.weather.filter(w => inside(w[0]));
+  let y = T + H + 6;
+  const line = (pts, base, h, a, z1, col, gap) => { let run = [], out = ''; const flush = () => { if (run.length === 1) out += `<circle cx="${run[0][0]}" cy="${run[0][1]}" r="2" style="fill:${col}"/>`; else if (run.length) out += `<path d="M${run.map(p => p.join(',')).join('L')}" fill="none" style="stroke:${col}" stroke-width="2" stroke-linejoin="round"/>`; run = []; }; let was = null;
+    pts.forEach(([t, v]) => { if (v == null || (was != null && t - was > gap)) flush(); if (v == null) return; run.push([x(t).toFixed(1), (base - h * (v - a) / (z1 - a)).toFixed(1)]); was = t; }); flush(); return out; };
+  const lane = (name, h, a, z1, draw) => { const top = y + 18, base = top + h; s += `<text class="val" x="${L}" y="${y + 12}">${name}</text><line class="gl" x1="${L}" x2="${W - R}" y1="${base}" y2="${base}"/><line class="gl" x1="${L}" x2="${W - R}" y1="${top}" y2="${top}"/><text x="${L - 6}" y="${base + 3}" text-anchor="end">${short(a)}</text><text x="${L - 6}" y="${top + 5}" text-anchor="end">${short(z1)}</text>${draw(base, h, a, z1)}`; y = base + 6; };
+  const bl = c[`bands_${lv}`].map(v => v[band]), low = Math.floor(Math.min(...bl) - 1), high = Math.ceil(Math.max(...bl) + 1);
+  lane(`Noise, ${bandName(b)} (dBm)`, 80, low, high, (base, h, a, z1) => line(c.t.map((t, i) => [t + c.step / 2, bl[i]]), base, h, a, z1, 'var(--fault)', c.step * 1.5));
+  const bars = (m, col) => (base, h, a, z1) => [...m].map(([k, v]) => { const bw = Math.max(1.5, (W - L - R) * c.step / (t1 - t0) - 0.5); return `<rect x="${x(t0 + k * c.step).toFixed(1)}" y="${(base - h * v / z1).toFixed(1)}" width="${bw.toFixed(1)}" height="${(h * v / z1).toFixed(1)}" style="fill:${col}"/>`; }).join('');
+  const every = c.step < 3600 ? `${c.step / 60} min` : `${c.step / 3600} h`;
+  lane(`Short drops per ${every}`, 40, 0, niceTop(Math.max(1, ...dropsPer.values())), bars(dropsPer, 'var(--critical)'));
+  if (outPer.size) lane(`Outages per ${every}`, 24, 0, niceTop(Math.max(1, ...outPer.values())), bars(outPer, 'var(--critical)'));
+  if (wx.some(w => w[1] != null)) lane('Sunlight (W/m²)', 40, 0, niceTop(Math.max(100, ...wx.map(w => w[1] || 0))), (base, h, a, z1) => line(wx.map(w => [w[0], w[1]]), base, h, a, z1, 'var(--sun)', 2000));
+  if (wx.some(w => w[2] != null)) lane('Wind (mph)', 40, 0, niceTop(Math.max(10, ...wx.map(w => (w[2] || 0) * 0.6214))), (base, h, a, z1) => line(wx.map(w => [w[0], w[2] == null ? null : w[2] * 0.6214]), base, h, a, z1, 'var(--wind)', 2000));
+  d.marks.filter(m => inside(m.t)).forEach(m => { s += `<line class="marked" x1="${x(m.t)}" x2="${x(m.t)}" y1="${T}" y2="${y}"/>`; });
+  const ticks = W < 560 ? 3 : 6;
+  for (let i = 0; i <= ticks; i++) { const t = t0 + (t1 - t0) * i / ticks, w = new Date(t * 1000); s += `<text x="${x(t)}" y="${y + 10}" text-anchor="${i === 0 ? 'start' : i === ticks ? 'end' : 'middle'}">${t1 - t0 > 2 * 86400 ? w.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + hourName(w.getHours()) : w.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</text>`; }
+  $('heatName').textContent = `${lv === 'max' ? 'Highest' : 'Usual'} level by frequency (MHz) and time`;
+  $('heat').innerHTML = `<svg viewBox="0 0 ${W} ${y + 16}" role="img" aria-label="Noise by frequency and time, with drops, sun and wind below">${s}<line class="cross" id="cross2" y1="${T}" y2="${y}" visibility="hidden"/></svg>`;
+  $('heatKey').innerHTML = `<span>${dbm(lo)} or less<span class="ramp" style="background:linear-gradient(90deg,${[0, .25, .5, .75, 1].map(f => `rgb(${colour(f)})`).join(',')})"></span>${dbm(hi)} or more</span><span>Blank: not recorded</span>`;
+  $('heat').onpointermove = e => {
+    const box = $('heat').firstChild.getBoundingClientRect(), px = (e.clientX - box.left) * W / box.width, py = (e.clientY - box.top) * W / box.width, t = t0 + (px - L) / (W - L - R) * (t1 - t0);
+    if (t < t0 || t > t1) return $('heat').onpointerleave();
+    $('cross2').setAttribute('x1', px); $('cross2').setAttribute('x2', px); $('cross2').setAttribute('visibility', 'visible');
+    const i = c.t.findIndex(q => t >= q && t < q + c.step), k = Math.floor((t - t0) / c.step), near = wx.reduce((a, w) => Math.abs(w[0] - t) < 1200 && (!a || Math.abs(w[0] - t) < Math.abs(a[0] - t)) ? w : a, null), lines = [];
+    if (i < 0) lines.push('Noise not recorded');
+    else {
+      if (py >= T && py <= T + H) { const q = Math.min(d.slices - 1, Math.max(0, Math.floor((T + H - py) / H * d.slices))), w = (d.stop - d.start) / d.slices; lines.push(`${short(d.start + q * w)} to ${short(d.start + (q + 1) * w)} MHz: ${dbm(z[i][q])}`); }
+      lines.push(`${bandName(b)}: ${dbm(bl[i])}`);
+    }
+    lines.push(`${dropsPer.get(k) || 0} short drops, ${outPer.get(k) || 0} outages`);
+    if (near) lines.push(`Sun ${near[1] == null ? '–' : Math.round(near[1])} W/m², wind ${near[2] == null ? '–' : Math.round(near[2] * 0.6214)} mph${near[3] == null ? '' : `, gusts ${Math.round(near[3] * 0.6214)}`}`);
+    d.marks.filter(m => Math.abs(x(m.t) - px) < 5).forEach(m => lines.push(`Mark: ${m.text}`));
+    tip(e, clock(t), lines);
+  };
+  $('heat').onpointerleave = () => { $('cross2')?.setAttribute('visibility', 'hidden'); $('tip').hidden = true; };
+}
+
+function drawSpectrum() {
+  const c = d.columns, live = d.range === 'low' && d.latest, typ = live ? d.latest.typ : c.typ[0].map((_, k) => middle(c.typ.map(r => r[k]))), top = live ? d.latest.max : c.max[0].map((_, k) => Math.max(...c.max.map(r => r[k])));
+  $('specNote').textContent = live ? `The minute from ${clock(d.latest.t)}, every 0.1 MHz. Evenly spaced spikes usually mean a switching power supply or motor controller.` : 'Over the whole time range chosen above.';
+  const W = widthOf('spec'), L = 50, R = 8, T = 8, H = 200, n = typ.length, a = Math.floor(Math.min(...typ) / 10) * 10, z = Math.ceil(Math.max(...top) / 10) * 10, x = i => L + (W - L - R) * (i + 0.5) / n, y = v => T + H - H * (v - a) / (z - a);
+  let s = '';
+  for (let v = a; v <= z; v += z - a > 60 ? 20 : 10) s += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  const path = (v, col) => `<path d="M${v.map((q, i) => `${x(i).toFixed(1)},${y(q).toFixed(1)}`).join('L')}" fill="none" style="stroke:${col}" stroke-width="1.5" stroke-linejoin="round"/>`;
+  s += path(top, 'var(--sun)') + path(typ, 'var(--fault)');
+  const ticks = W < 560 ? 4 : 8;
+  for (let i = 0; i <= ticks; i++) s += `<text x="${L + (W - L - R) * i / ticks}" y="${T + H + 16}" text-anchor="${i === ticks ? 'end' : 'middle'}">${Math.round(d.start + (d.stop - d.start) * i / ticks)}${i === ticks ? ' MHz' : ''}</text>`;
+  $('spec').innerHTML = `<svg viewBox="0 0 ${W} ${T + H + 22}" role="img" aria-label="Level in dBm by frequency">${s}<line class="cross" id="cross3" y1="${T}" y2="${T + H}" visibility="hidden"/></svg>`;
+  $('spec').onpointermove = e => { const box = $('spec').firstChild.getBoundingClientRect(), i = Math.floor(((e.clientX - box.left) * W / box.width - L) / (W - L - R) * n); if (i < 0 || i >= n) return $('spec').onpointerleave(); $('cross3').setAttribute('x1', x(i)); $('cross3').setAttribute('x2', x(i)); $('cross3').setAttribute('visibility', 'visible'); tip(e, `${(d.start + (d.stop - d.start) * i / n).toFixed(1)} MHz`, [`Usual ${dbm(typ[i])}`, `Highest ${dbm(top[i])}`]); };
+  $('spec').onpointerleave = () => { $('cross3')?.setAttribute('visibility', 'hidden'); $('tip').hidden = true; };
+}
+
+function drawTables() {
+  const lv = $('level').value, a = lv === 'max' ? 'after_max' : 'after', b = lv === 'max' ? 'before_max' : 'before', c = d.columns;
+  $('marks').innerHTML = d.marks.length ? `<table><thead><tr><th>Mark</th><th>When</th>${d.mark_bands.map(q => `<th>${bandName(q)}</th>`).join('')}<th></th></tr></thead><tbody>${d.marks.map(m => `<tr><td>${esc(m.text)}</td><td>${clock(m.t)}</td>${m[a] ? m[a].map((v, i) => { const x = v - m[b][i]; return `<td>${m[b][i].toFixed(1)} → ${v.toFixed(1)}<br><b>${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)} dB</b></td>`; }).join('') : `<td colspan="${d.mark_bands.length}">Not enough yet: ${m.minutes[0]} minutes before, ${m.minutes[1]} after (needs 3 of each)</td>`}<td><button data-rm="${esc(m.id)}" aria-label="Remove mark ${esc(m.text)}">Remove</button></td></tr>`).join('')}</tbody></table>` : '<p>No marks in this time range.</p>';
+  const q = d.against_drops;
+  $('vsNote').textContent = q.bands ? `Over ${q.hours} hours with ${q.drops} short drops here, 5 to 85 MHz. Each band's minutes are split into the noisiest quarter and the rest, by highest level. The time of day can cause a link by itself, since drops also follow the sun.`
+    : `Too little to compare yet: ${q.hours} hours recorded here with ${q.drops} short drops. It needs 4 hours and 10 drops.`;
+  $('vs').innerHTML = q.bands ? `<table><thead><tr><th>Band</th><th>Noisiest quarter</th><th>Drops per hour then</th><th>Drops per hour otherwise</th></tr></thead><tbody>${q.bands.map((r, i) => `<tr><td>${bandName(d.mark_bands[i])}</td><td>${dbm(r.from_dbm)} or more</td><td>${r.noisy}</td><td>${r.rest}</td></tr>`).join('')}</tbody></table>` : '';
+  $('table').innerHTML = `<table><thead><tr><th>From</th>${d.bands.map(q => `<th>${bandName(q)}</th>`).join('')}</tr></thead><tbody>${c.t.map((t, i) => `<tr><td>${clock(t)}</td>${c[`bands_${lv}`][i].map(v => `<td>${v.toFixed(1)}</td>`).join('')}</tr>`).reverse().join('')}</tbody></table>`;
+}
+
+function drawAll() {
+  drawState();
+  const any = d.columns.t.length > 0;
+  $('charts').hidden = !any; $('none').hidden = any;
+  $('none').textContent = any ? '' : 'Nothing recorded here in this time range yet. The first readings appear a minute or two after the tinySA is plugged in or moved.';
+  if (any) { drawTiles(); drawHeat(); drawSpectrum(); drawTables(); }
+}
+
+async function get(setup) {
+  const mine = ++asked;
+  $('body').classList.add('busy');
+  try {
+    const r = await fetch(`${API}/insights/noise?days=${$('span').value}&range=${$('range').value}${setup ? `&setup=${encodeURIComponent(setup)}` : ''}`), got = await r.json();
+    if (mine !== asked) return;
+    if (!r.ok || !got.columns) throw new Error(got.error || `error ${r.status}`);
+    d = got; $('msg').textContent = ''; $('msg').className = ''; $('body').hidden = false; drawAll();
+  } catch (e) {
+    if (mine === asked) { $('msg').textContent = `Could not load: ${e.message}`; $('msg').className = 'err'; }
+  } finally { if (mine === asked) $('body').classList.remove('busy'); }
+}
+const same = () => d && d.setup.id !== d.current ? d.setup.id : '';      // stay on an older place when that is what is shown
+$('span').onchange = $('range').onchange = $('again').onclick = () => get(same());
+$('where').onchange = e => get(e.target.value === d.current ? '' : e.target.value);
+$('level').onchange = drawAll;
+$('bandTiles').onclick = e => { const b = e.target.closest('.tile'); if (b) { band = +b.dataset.b; drawTiles(); drawHeat(); document.querySelector(`.tile[data-b="${band}"]`).focus(); } };
+$('markForm').onsubmit = async e => { e.preventDefault(); const text = $('markText').value; try { await change('/noise/marks', 'POST', { text }); $('markSaid').textContent = `Marked "${text}" at ${clock(Date.now() / 1000)}.`; $('markText').value = ''; get(same()); } catch (x) { $('markSaid').textContent = `Not saved: ${x.message}`; } };
+$('setupForm').onsubmit = async e => { e.preventDefault(); try { await change('/noise/setup', 'POST', { place: $('place').value, attenuation: +$('att').value, lna: $('lna').checked }); $('setupSaid').textContent = 'Saved. Readings from now on belong to this place.'; get(); } catch (x) { $('setupSaid').textContent = `Not saved: ${x.message}`; } };
+$('marks').onclick = async e => { const b = e.target.closest('[data-rm]'); if (!b || !confirm('Remove this mark?')) return; try { await change(`/noise/marks/${b.dataset.rm}`, 'DELETE'); get(same()); } catch (x) { $('markSaid').textContent = `Not removed: ${x.message}`; } };
+let later, wide = innerWidth;
+addEventListener('resize', () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(later); later = setTimeout(() => d && drawAll(), 150); });
+setInterval(() => { if (!document.hidden) get(same()); }, 60000);
+get();
+</script>
+</body>
+</html>

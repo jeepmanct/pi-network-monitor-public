@@ -76,6 +76,15 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
         without_doubtful_sun: {hours: 11.8, cloud_over: 80, conditions: {sun: f(8, 53.6, 2.72, 8), other: f(12, 9.4, 0.99, 3.4), night: f(30, 5.8, 0.56, null)},
           same_hours: {drops: {times: 5.1, low: 3.1, high: 8.4}, outages: {times: null, low: null, high: null}, loss: {times: null, low: null, high: null}}}};
     })(),
+    '/insights/noise': (function () {
+      var t0 = Math.floor(now / 60) * 60 - 1200, t = Array(20).fill(0).map(function (v, i) { return t0 + i * 60; }), row = function (n, v) { return Array(n).fill(v); };
+      return {from: now - 86400, to: now, status: {t: now, state: 'recording', version: 'tinySA4_test', sweeps: 12}, range: 'low', start: 5, stop: 85, slices: 80, bands: [[5, 15], [15, 30], [30, 42], [42, 85]],
+        setup: {id: 'a1', place: '<img src=n>', attenuation: 10, lna: false, t: t0}, current: 'a1', setups: [{id: 'a1', place: '<img src=n>', attenuation: 10, lna: false, t: t0, minutes: 20}], attenuations: [0, 10, 20, 30],
+        columns: {step: 60, t: t, typ: t.map(function (x, i) { return row(80, -100 + i); }), max: t.map(function (x, i) { return row(80, -80 + i); }), bands_typ: t.map(function (x, i) { return row(4, -100 + i); }), bands_max: t.map(function (x, i) { return row(4, -80 + i); })},
+        latest: {t: t0 + 1140, s: 'a1', typ: row(800, -100), max: row(800, -80)}, too_strong: true, strongest: -12, mark_bands: [[5, 15], [15, 30], [30, 42], [42, 85]],
+        marks: [{id: 'm1', t: t0 + 600, text: 'Wind <b>off</b>', minutes: [9, 9], before: row(4, -90), after: row(4, -100.5), before_max: row(4, -70), after_max: row(4, -71)}, {id: 'm2', t: t0 + 60, text: 'Early', minutes: [1, 8], before: null, after: null, before_max: null, after_max: null}],
+        against_drops: {hours: 6.5, drops: 40, bands: row(4, 0).map(function () { return {noisy: 14.2, rest: 3.1, from_dbm: -72.5}; })}, drops: [t0 + 300, t0 + 310], outages: [t0 + 500], known: [], weather: [[t0, 350, 16.1, 30], [t0 + 900, 20, 32.2, null]]};
+    })(),
     '/insights/rain': (function () {
       var f = function (h, d, o, l) { return {hours: h, days: 6, little_data: h < 5, drops: d, outages: o, loss: l}; }, noon = new Date(2026, 11, 10, 12).getTime() / 1000;
       var r = function (t, a, b) { return {times: t, low: a, high: b}; }, band = function (x) { return Object.assign({label: x}, f(10, 21.9, 1.25, 2.5)); };
@@ -119,7 +128,7 @@ try { sessionStorage.setItem('monitor_api_creds', btoa('tailnet:none')); } catch
 """
 
 PAGES = ["index.html", "alerts.html", "devices.html", "timeline.html", "call.html", "glance.html", "diagnostics.html",
-         "insights.html", "locations.html", "incidents.html", "outage_summary.html", "status.html", "health.html", "selfimprove.html", "graphs.html", "tiles.html", "patterns.html", "sun.html", "rain.html", "router_log.html", "live_drops.html", "case_file.html", "router_wifi.html", "widget.html",
+         "insights.html", "locations.html", "incidents.html", "outage_summary.html", "status.html", "health.html", "selfimprove.html", "graphs.html", "tiles.html", "patterns.html", "sun.html", "rain.html", "noise.html", "router_log.html", "live_drops.html", "case_file.html", "router_wifi.html", "widget.html",
          "settings.html", "sharing.html", "report.html", "outside_logins.html", "about.html", "reference.html"]
 
 
@@ -160,6 +169,21 @@ def test_dashboard_renders_the_connectivity_bar_and_status(site):
     assert 'class="seg out live"' in dom or "seg out live" in dom      # the live outage
     assert "seg deg" in dom and "seg blip" in dom                      # degraded time and a short drop
     assert "Internet is DOWN" in dom and "issue" in dom                # status pill and the health indicator
+
+
+def test_dashboard_has_one_row_of_degraded_time_per_reason(site):
+    script = """<script>
+      const b = (why, loss) => ({why, loss, lat: 20}), have = new Map([[0, b(['jitter'], 0)], [10, b(['jitter', 'packet loss'], 5)], [20, b([], 0)], [30, b(['jitter'], 0)], [40, b(['packet loss'], 9)]]);
+      const rows = reasonRows(have, 10, 5, 45);
+      document.body.dataset.rows = rows.map(r => r.why + '=' + r.ms + ':' + r.runs.map(g => g.s + '-' + g.e + '@' + g.loss).join(',')).join(';');
+      document.body.dataset.none = reasonRows(new Map([[0, b([], 0)]]), 10, 0, 10).length;
+    </script></body>"""
+    (site / "index_rows.html").write_text((site / "index.html").read_text().replace("</body>", script))
+    dom, err = load(site, "index_rows.html")
+    assert not js_errors(err), "\n".join(js_errors(err))
+    # longest first; neighbouring buckets join, a gap splits them, the ends are cut to the range, and the worst loss is kept
+    assert 'data-rows="jitter=25:5-20@5,30-40@0;packet loss=15:10-20@5,40-45@9"' in dom and 'data-none="0"' in dom
+    assert "<span>Packet loss</span>" in dom and 'class="r" tabindex="0"' in dom and 'class="o"' in dom
 
 
 def test_inner_pages_get_the_shared_sidebar_and_phone_view_gets_the_tab_bar(site):
@@ -296,6 +320,17 @@ def test_rain_page_draws_the_maps_the_day_the_list_and_the_comparisons(site):
     assert len(re.findall(r'<circle class="flag" cx="\d+\.\d"', dom)) == 2 and "Part of this day is in a long run of outages" in dom
     assert "* under 5 hours: too few to rely on" in dom and ">21.9<" in dom and "<td>Gusts: none</td><td>0</td><td>6</td><td>–</td><td>–</td><td>–</td>" in dom
     assert "NaN" not in dom and "undefined" not in dom.split("<div class=\"wrap\">")[1].split("<script")[0]
+
+
+def test_noise_page_draws_the_heat_map_the_marks_and_the_comparison(site):
+    dom, err = load(site, "noise.html")
+    assert not js_errors(err), "\n".join(js_errors(err))
+    body = dom.split('<div class="wrap">')[1].split("<script")[0]
+    assert "Recording. 12 sweeps in the last full minute. tinySA4_test" in body and 'class="dot on"' in body
+    assert "Signal too strong (-12.0 dBm)" in body and 'href="data:image/png' in body and body.count('class="marked"') == 2
+    assert "Short drops per 1 min" in body and "Sunlight (W/m²)" in body and "Wind (mph)" in body
+    assert "−10.5 dB" in body and "Not enough yet: 1 minutes before, 8 after" in body and "Wind &lt;b&gt;off&lt;/b&gt;" in body and "<img src" not in body
+    assert "<td>14.2</td><td>3.1</td>" in body and "NaN" not in body and "undefined" not in body
 
 
 def test_the_old_tiles_address_lands_on_current_values(site):

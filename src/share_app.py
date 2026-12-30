@@ -38,12 +38,12 @@ READ = tuple(re.compile(p + r"\Z") for p in (
     r"router-wifi", r"known-causes", r"integrations/homeassistant",
 ))
 # GET routes the API has that are kept out on purpose: they make files or reports, start or look up something outside, or hold
-# settings. Every other method (POST, DELETE...) is never passed on. A test checks every GET route is in READ or here, so a
+# settings or private notes (/insights/noise). Every other method (POST, DELETE...) is never passed on. A test checks every GET route is in READ or here, so a
 # new route is never passed on, or silently broken, without a decision.
 ACTION = {"/mail/settings", "/settings/intervals", "/recovery", "/outage-summary/report.pdf", "/outage-summary/shares",
           "/report/outages.csv", "/report/evidence.pdf", "/incidents/<incident_id>/case.json", "/incidents/<incident_id>/case.pdf",
           "/callmode/<job_id>", "/talking-points", "/ledger/lookup", "/case-file", "/case-file/<draft_id>", "/router-log/outside/draft",
-          "/router-wifi/networks", "/selfimprove/status", "/selfimprove/prs", "/auth/status", "/static/<path:filename>"}
+          "/router-wifi/networks", "/insights/noise", "/selfimprove/status", "/selfimprove/prs", "/auth/status", "/static/<path:filename>"}
 PARAMS = ("days", "earlier", "hours", "network", "view", "kinds", "router", "metric", "months", "at", "limit", "window", "kind", "process", "q",
           "before", "type")
 

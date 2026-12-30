@@ -43,6 +43,8 @@ for f in outage_log.json events.json blips.json alert_history.json alert_setting
 done
 # monthly archives of old drop, burst and hop records (src/archive.py)
 [ -d "$APP_DIR/data/archive" ] && cp -rp "$APP_DIR/data/archive" "$WORK/data/"
+# noise readings, places and marks (src/noise.py)
+[ -d "$APP_DIR/data/noise" ] && cp -rp "$APP_DIR/data/noise" "$WORK/data/"
 
 if [ "${BACKUP_KIND:-}" = update ]; then PREFIX=netmon-update- KEEP="$BACKUP_KEEP_UPDATE"; else PREFIX=netmon- KEEP="$BACKUP_KEEP"; fi
 OUT="$BACKUP_DIR/$PREFIX$STAMP.tar.gz"

@@ -1117,11 +1117,50 @@ def insights_rain():
     import rain_page
     return _weather_page(rain_page)
 
-def _weather_page(page):
+@app.route("/insights/noise")
+def insights_noise():
+    import noise
+    import noise_page
+    kind = request.args.get("range")
+    return _weather_page(noise_page, lambda net, where, days, rows: noise_page.report(
+        net, where, days, rows, kind if kind in noise.RANGES else "low", request.args.get("setup")))
+
+def _noise_change(change):
+    try:
+        return jsonify({"status": "success", "saved": change()})
+    except ValueError as e:
+        return jsonify({"status": "error", "output": str(e)}), 400
+
+@app.route("/noise/setup", methods=["POST"])
+@require_auth
+def noise_setup():
+    import noise
+    body = request.get_json(force=True, silent=True)
+    body = body if isinstance(body, dict) else {}
+    return _noise_change(lambda: noise.add_setup(body.get("place"), body.get("attenuation", 0), body.get("lna")))
+
+@app.route("/noise/marks", methods=["POST"])
+@require_auth
+def noise_mark():
+    import noise
+    body = request.get_json(force=True, silent=True)
+    return _noise_change(lambda: noise.add_mark(body.get("text") if isinstance(body, dict) else None))
+
+@app.route("/noise/marks/<mark_id>", methods=["DELETE"])
+@require_auth
+def noise_mark_remove(mark_id):
+    import noise
+    if not noise.remove_mark(mark_id):
+        return jsonify({"status": "error", "output": "no such mark"}), 404
+    return jsonify({"status": "success"})
+
+def _weather_page(page, make=None):
     import graphs
     net = _network_param() or get_network_id()              # one place only: its weather says nothing about another's drops
     where = f"(network_id = '{net}' OR network_id = '')" if net == get_network_id() else f"network_id = '{net}'"
     rows = lambda sql: [r for _, found in graphs.influx_series(sql) for r in found]
+    if make:
+        return jsonify(make(net, where, min(parse_days(1), 90), rows))
     earlier = [n for n in same_location_ids(net) if n != net]
     return jsonify(page.report(net, where, min(parse_days(30), 90), rows, earlier=earlier, include_earlier=request.args.get("earlier") != "0"))
 
